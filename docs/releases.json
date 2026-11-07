@@ -15,9 +15,9 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at a3a985d1ca39119ea026802322ccbad67a2b16a0"
   },
   "market.kibble.near": {
-    "release": "market v1: listings, offers on any pet, wanted ads (stat offers), the kibble guarantee, fees on the premium over the kibble inside + 1% to the pet's bowl, pending sales with recover (31 Oct 2026), reproducible build",
-    "code_hash": "8y6mWAcgsVmCQREfxNsrPKRNjWodufYLUrz7dyNkXBEr",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 1d7c0b11cd9be8036705733a43085617b741580c"
+    "release": "market 7 Nov scan fix: buy needs 250 Tgas so its settle can't run short and let a moved pet undo a sale (deploy tx 7ciizooTDmehGwxGMLsErzqS2TrtvkjS92rP3kqvqLws), reproducible build",
+    "code_hash": "ExqPQhfg2caV6jddfL7C9tX9xF187g1doFq4NXw5C4x9",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 96dc74eeb49e8871686a135471da477deec236e7"
   },
   "lottery.kibble.near": {
     "release": "lottery v2: the pet is picked in its own receipt (draw asks, finish_draw picks with that later block's randomness), so no transaction can batch a draw with a claim that reverts losing picks; pay refuses in the draw's own block; a share in flight is not spare for fees (4 Nov 2026 forensic scan; deploy tx 6ZV1cUahqcFFjdyVGamzMMDC1fMs6oRaqWjZKtvc1ftQ), reproducible build",
