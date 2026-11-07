@@ -132,7 +132,7 @@ export async function proxy(request: NextRequest) {
     : NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set(ENFORCE ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only", csp);
   // no page uses the camera, microphone or location (AR opens the phone's own viewer): refuse them outright (7 Nov scan)
-  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), browsing-topics=()");
+  response.headers.set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), browsing-topics=()");
   return response;
 }
 
