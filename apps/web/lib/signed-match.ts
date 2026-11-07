@@ -11,6 +11,13 @@ import type { Decision } from "./duel-rule";
    No server-only imports, so the tests can drive it with a fake signer and an in-memory store. */
 
 export type Keep = { get<T>(key: string): Promise<T | null>; insert(key: string, data: unknown): Promise<boolean> };
+/** Whether a kept signed answer was asked exactly `riddle`, as `mind` in `mood` (an unreadable request counts:
+    the contract is the final check). One asked other bytes would fail settlement on every pass. */
+export function askedQuestion(p: { request_text: string }, riddle: string, mind?: string, mood?: string): boolean {
+  let q: Record<string, unknown> | null = null;
+  try { q = JSON.parse((JSON.parse(p.request_text) as { messages: Array<{ content: string }> }).messages[1].content); } catch { return true; }
+  return !!q && q.riddle === riddle && q.personality === mind && q.mood === mood;
+}
 export type Verdict = {
   winner: "a" | "b" | "draw"; reason: string; proof: MatchProof; decision?: Decision;
   /** a sudden-death round: who was read first and the judge's ruling on each pet */
@@ -53,7 +60,7 @@ export const verdictKey = (week: string, slot: string) => `${slotKey(week, slot)
 
 /** Whatever was stored first under `key`, else `make()`'s value stored there (and that, if a parallel run
     stored first). A kept value `ok` refuses (another slot's, half written) is made again but never replaces it. */
-async function once<T>(keep: Keep, key: string, ok: (v: T) => boolean, make: () => Promise<T>): Promise<T> {
+export async function once<T>(keep: Keep, key: string, ok: (v: T) => boolean, make: () => Promise<T>): Promise<T> {
   const have = await keep.get<T>(key).catch(() => null);
   if (have && ok(have)) return have;
   const fresh = await make();
@@ -161,11 +168,7 @@ async function playSigned(
   const { keep, sign, retry } = deps;
   // a kept answer counts only if it was asked this very question (riddle, personality, mood): one asked
   // with other bytes would fail settlement on every pass, so it is asked again instead
-  const askedThis = (p: AnswerProof, mind?: string, mood?: string) => {
-    let q: Record<string, unknown> | null = null;
-    try { q = JSON.parse((JSON.parse(p.request_text) as { messages: Array<{ content: string }> }).messages[1].content); } catch { return true; }
-    return !!q && q.riddle === m.riddle.text && q.personality === mind && q.mood === mood;
-  };
+  const askedThis = (p: AnswerProof, mind?: string, mood?: string) => askedQuestion(p, m.riddle.text, mind, mood);
   const answer = (pet: string, signer: PinnedSigner, mind?: string, mood?: string) =>
     once<AnswerProof>(keep, m.answerKey(pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature && askedThis(p, mind, mood), () => withRetry(() => sign.answer(signer, m.slot, pet, m.riddle.text, mind, mood), retry));
   // both answers are asked even when one fails, so the one that came back is kept for the next run

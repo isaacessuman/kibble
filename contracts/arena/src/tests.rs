@@ -4122,6 +4122,15 @@ mod signed_duels {
             ("I said 40 before. Answer: about 7.5 thousand", Some(7_500_000)),
             ("Answer: 12. No wait. answer: 30", Some(30_000)),
             ("Answer: a lot", None),
+            // 7 Nov scan: "k", plurals, digits glued to a word
+            ("Answer: ~5k km", Some(5_000_000)),
+            ("Answer: 3.5K", Some(3_500_000)),
+            ("Answer: 2 thousands", Some(2_000_000)),
+            ("Answer: 1.2 millions", Some(1_200_000_000)),
+            ("Answer: 5 kilometres", Some(5_000)),
+            ("route x12 then 40", Some(40_000)),
+            ("x12", None),
+            ("5kg", Some(5_000)),
         ] {
             assert_eq!(guess_of(text), want, "{}", text);
         }
@@ -4241,6 +4250,19 @@ mod signed_duels {
         let want = match closer_of((ta, guess_of(a)), (tb, guess_of(b))).0 { Pick::A => Winner::A, Pick::B => Winner::B, Pick::Draw => Winner::Draw };
         assert_eq!(duel.winner, Some(want), "{:?}", duel.reason);
         assert!(duel.reason.as_deref().unwrap().starts_with("Tied in all 3 rounds; own estimates: Pet 1 said"), "{:?}", duel.reason);
+    }
+    #[test]
+    fn the_estimate_draw_restarts_the_three_day_clock_too() {
+        // 7 Nov scan: the day-later draw counted rounds 1 to 3 only, so an owner who reran the public
+        // estimate requests could end a decided duel as a draw from round 3's draw + 3 days
+        let mut c = fresh();
+        let id = estimate_duel(&mut c, 45);
+        let _ = three_ties(&mut c, id, [(true, true); 3]);
+        let wait = 3 * 86_400_000_000_000u64;
+        refused(|| { testing_env!(ctx(bob(), 0).block_timestamp(5_000 + wait - 1).build()); let _ = c.cancel_accepted(id); }, "give the referee three days");
+        testing_env!(ctx(bob(), 0).block_timestamp(5_000 + wait).build());
+        let _ = c.cancel_accepted(id);
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::Draw));
     }
     #[test]
     fn three_right_rounds_go_to_the_closer_guess() {

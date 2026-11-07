@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPetView } from "@/lib/near";
 import { duelElo } from "@/lib/elo";
-import { takesDraw } from "@/lib/odds";
-import { duelMarketRoom, duelPrices } from "@/lib/odds-ops";
+import { duelMarketRoom, duelPrices, marketTakesDraw } from "@/lib/odds-ops";
 import { validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -18,7 +17,7 @@ export async function GET(req: Request) {
   if (!a || !b || !validPetId(a) || !validPetId(b) || a === b) return NextResponse.json({ ...room, prices: null });
   const [pa, pb] = await Promise.all([getPetView(a).catch(() => null), getPetView(b).catch(() => null)]);
   if (!pa || !pb) return NextResponse.json({ ...room, prices: null });
-  const draw = await takesDraw().catch(() => false);
+  const draw = await marketTakesDraw().catch(() => false);
   const elo = await duelElo(a, b).catch(() => undefined);
   const prices = await duelPrices(pa, pb, elo, draw);
   // Netlify's CDN keys a cached response by path only unless told to vary by the query (30 Oct gotcha)

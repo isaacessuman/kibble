@@ -663,9 +663,10 @@ pub const ESTIMATE_ROUND: u8 = 4;
 pub const MAX_GUESS: u128 = 1_000_000_000_000_000_000;
 
 /// A pet's guess, in thousandths: the first number after its last "Answer:" line (the duel prompt ends
-/// every reply with one), else the last number in the reply (lib/duel-rule.ts guessOf). A number is digits
+/// every reply with one), else the last number in the reply (lib/estimate.ts guessOf). A number is digits
 /// with "," between groups of three, one "." for a fraction (three places kept), and a following
-/// "thousand", "million" or "billion" multiplying it. None when there is none, or it is over MAX_GUESS.
+/// "thousand", "million" or "billion" (or plural), or a "k" glued to it, multiplying it. Digits glued to a
+/// word ("R2D2", "x12") are not a number. None when there is none, or it is over MAX_GUESS.
 /// Signs are ignored: every estimate's answer is a positive number.
 pub fn guess_of(text: &str) -> Option<u128> {
     let lower = text.to_ascii_lowercase();
@@ -681,8 +682,15 @@ fn numbers_in(text: &str) -> Vec<Option<u128>> {
     let mut found: Vec<Option<u128>> = vec![];
     let mut i = 0;
     while i < b.len() {
-        if !b[i].is_ascii_digit() || (i > 0 && (b[i - 1].is_ascii_alphabetic() || b[i - 1] == b'_')) {
+        if !b[i].is_ascii_digit() {
             i += 1;
+            continue;
+        }
+        // digits glued to a word ("R2D2", "x12") are part of it, not a number: skip the whole run
+        if i > 0 && (b[i - 1].is_ascii_alphabetic() || b[i - 1] == b'_') {
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
             continue;
         }
         // the whole part: digits, and "," only before exactly three digits
@@ -719,16 +727,18 @@ fn numbers_in(text: &str) -> Vec<Option<u128>> {
                 places += 1;
             }
         }
-        // a word after it scales it: "1.2 million"
+        // a word after it scales it: "1.2 million", "2 thousands"; and "k" glued to it: "5k", "~3K"
+        let glued: String = b[j..].iter().take_while(|c| c.is_ascii_alphabetic()).map(|c| c.to_ascii_lowercase() as char).collect();
         let mut k = j;
         while k < b.len() && b[k] == b' ' {
             k += 1;
         }
         let word: String = b[k..].iter().take_while(|c| c.is_ascii_alphabetic()).map(|c| c.to_ascii_lowercase() as char).collect();
-        let scale: u128 = match word.as_str() {
+        let scale: u128 = match word.trim_end_matches('s') {
             "thousand" => 1_000,
             "million" => 1_000_000,
             "billion" => 1_000_000_000,
+            _ if glued == "k" => 1_000,
             _ => 1,
         };
         let v = (whole.saturating_mul(1000).saturating_add(milli)).saturating_mul(scale);

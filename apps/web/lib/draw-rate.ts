@@ -27,6 +27,8 @@ export const drawStats = () =>
     const out: Required<DrawStats> = { same: { draws: 0, duels: 0 }, mixed: { draws: 0, duels: 0 }, personal: { same: { draws: 0, duels: 0 }, mixed: { draws: 0, duels: 0 } } };
     for (const t of ts) {
       if (!t.rounds?.length || !t.pets?.a || !t.pets?.b) continue;
+      // rule 7 (estimate round) all but never draws: its duels say nothing about the Draw price of the others
+      if (t.rule === 7) continue;
       const tier = duelTier(t.pets.a.level) === duelTier(t.pets.b.level);
       // rule 4: "same" is one size and one personality (they answer alike); rule 5 (moods): one size, whatever
       // the personalities, since one model in two moods still ties most rounds (measured ~80%)

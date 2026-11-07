@@ -23,7 +23,9 @@ function numbersIn(text: string): Array<bigint | null> {
   const found: Array<bigint | null> = [];
   let i = 0;
   while (i < text.length) {
-    if (!digit(text[i]) || (i > 0 && (letter(text[i - 1]) || text[i - 1] === "_"))) { i++; continue; }
+    if (!digit(text[i])) { i++; continue; }
+    // digits glued to a word ("R2D2", "x12") are part of it, not a number: skip the whole run
+    if (i > 0 && (letter(text[i - 1]) || text[i - 1] === "_")) { while (digit(text[i])) i++; continue; }
     let whole = 0n, over = false, j = i;
     for (;;) {
       while (digit(text[j])) { whole = whole * 10n + BigInt(text.charCodeAt(j) - 48); if (whole > MAX_GUESS) over = true; j++; }
@@ -37,11 +39,14 @@ function numbersIn(text: string): Array<bigint | null> {
       while (digit(text[j])) { if (places < 3) { milli = milli * 10n + BigInt(text.charCodeAt(j) - 48); places++; } j++; }
       while (places < 3) { milli *= 10n; places++; }
     }
+    // a word after it scales it ("1.2 million", "2 thousands"); a "k" glued to it too ("5k", "~3K")
+    let g = j, glued = "";
+    while (letter(text[g])) glued += text[g++].toLowerCase();
     let k = j;
     while (text[k] === " ") k++;
     let word = "";
     while (letter(text[k])) word += text[k++].toLowerCase();
-    const v = (whole * 1000n + milli) * (SCALES[word] ?? 1n);
+    const v = (whole * 1000n + milli) * (SCALES[word.replace(/s+$/, "")] ?? (glued === "k" ? 1000n : 1n));
     found.push(over || v > MAX_GUESS ? null : v);
     i = Math.max(j, i + 1);
   }

@@ -50,6 +50,9 @@ export async function duelRiddleFor(draw: { pool: number; root: string; size: nu
   const p = await poolForRoot(draw.root);
   if (!p || p.riddles.length !== draw.size) throw new Error("this server's riddle pools are not the ones the duel pinned on chain");
   const leaves = p.riddles.map((r) => leaf(reveal(r)));
+  // rebuilt by id from today's bank: an edit to any entry since the root was proposed would send a pet a question
+  // and a proof the arena refuses, so the whole pool must still hash to the pinned root (7 Nov scan)
+  if (merkleRoot(leaves) !== draw.root) throw new Error(`the pool's content changed since root ${draw.root.slice(0, 8)}… was proposed; restore the entries as they were`);
   return { riddle: p.riddles[draw.index], proof: merkleProof(leaves, draw.index) };
 }
 

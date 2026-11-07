@@ -23,6 +23,14 @@ describe("the estimate round is the arena's", () => {
       ["I said 40 before. Answer: about 7.5 thousand", 7_500_000n],
       ["Answer: 12. No wait. answer: 30", 30_000n],
       ["Answer: a lot", null],
+      ["Answer: ~5k km", 5_000_000n],
+      ["Answer: 3.5K", 3_500_000n],
+      ["Answer: 2 thousands", 2_000_000n],
+      ["Answer: 1.2 millions", 1_200_000_000n],
+      ["Answer: 5 kilometres", 5_000n],
+      ["route x12 then 40", 40_000n],
+      ["x12", null],
+      ["5kg", 5_000n],
     ];
     for (const [text, want] of table) expect(guessOf(text), text).toBe(want);
     expect([guessWords(1_500n), guessWords(2_400_000_000n), guessWords(206_000n), guessWords(50n)]).toEqual(["1.5", "2,400,000", "206", "0.05"]);
@@ -57,7 +65,8 @@ describe("the estimate round is the arena's", () => {
     const qs = bank.questions;
     expect(qs.length).toBeGreaterThan(100);
     for (const q of qs) {
-      expect(guessOf(q.answer), q.id).not.toBeNull();
+      // every truth a number above 0 (a 0 or unreadable one would leave the duel unsettleable)
+      expect(guessOf(q.answer) ?? 0n, q.id).toBeGreaterThan(0n);
       expect(q.text.endsWith("Give one number."), q.id).toBe(true);
     }
     expect(new Set(qs.map((q) => q.id)).size).toBe(qs.length);

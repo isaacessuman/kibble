@@ -77,6 +77,7 @@ async function read(id: number): Promise<DuelLive | null> {
   // answers and the ruling the runner kept for it. A round both pets got right goes on to the next one.
   const [first, later] = await Promise.all([duelDraw(id).catch(() => null), duelRoundDraws(id).catch(() => [])]);
   const draws = [first, ...[2, 3].map((r) => later.find((d) => d.round === r) ?? null)];
+  const draw4 = later.find((d) => d.round === 4) ?? null;
   // a judge panel duel: judges 2 (and 3 when 1 and 2 differ) count too, as the contract counts them
   const pins = await cached(`duel-pins:${id}`, 60_000, () => duelSigners(id)).catch(() => null);
   const panel = (pins?.judges?.length ?? 0) === 3;
@@ -127,6 +128,14 @@ async function read(id: number): Promise<DuelLive | null> {
   const tied = cur.correct && cur.correct.a === cur.correct.b && (cur.correct.a || personal);
   const common = { ...base, round: cur.round, rounds, riddle: cur.riddle ? { text: cur.riddle } : null, answers: cur.answers };
   // a tied round with rounds left: the next round is being drawn
+  // a rule-7 duel tied in all three: the estimate round (each pet's own question) is drawn, then answered; no
+  // judge, so it settles the moment both answers are in (7 Nov scan: it read as a draw until then)
+  if (tied && cur.round === 3 && pins?.rule === 7) {
+    const [pa, pb] = await Promise.all([duel.pet_a, duel.pet_b].map((p) => getDoc<{ answer?: string }>(duelAnswerKey(id, p, 4)).catch(() => null)));
+    const answers = { a: pa?.answer ?? null, b: pb?.answer ?? null };
+    const four = { round: 4, riddle: draw4?.seed ? "Each pet guesses its own straight-line distance" : null, answers, correct: null };
+    return { ...common, round: 4, rounds: [...rounds, four], riddle: four.riddle ? { text: four.riddle } : null, answers, step: !draw4?.seed ? "drawing" : answers.a && answers.b ? "settling" : "answering" };
+  }
   if (tied && sudden && cur.round < 3) return { ...common, step: "drawing", round: cur.round + 1, riddle: null, answers: { a: null, b: null }, verdict: { winner: "draw", reason: cur.correct!.a ? "Both right: sudden death" : "Both missed: another round", correct: cur.correct! } };
   if (cur.correct) {
     const w: "a" | "b" | "draw" = cur.correct.a && !cur.correct.b ? "a" : cur.correct.b && !cur.correct.a ? "b" : "draw";

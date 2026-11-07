@@ -24,7 +24,7 @@ import { pathPick } from "./duel-pools";
 import { ESTIMATE_ROUND, closerOf, estimateLine, estimatePicks, guessOf, guessWords } from "./estimate";
 import { MAX_ROUNDS, seedBit, seedMoods, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
 import type { Verdict } from "./signed-match";
-import { duelAnswerKey, withRetry } from "./signed-match";
+import { askedQuestion, duelAnswerKey, once, withRetry } from "./signed-match";
 import { shownAnswer } from "./signed-rules";
 import { RULE_NAMES, fight, type Fighter } from "./fight";
 
@@ -230,11 +230,16 @@ export const arenaMoods = () => cached("arena:moods", 60_000, async () => {
   const pets = roles.filter((r) => r.role.startsWith("pet_"));
   return pets.length === 3 && pets.every((r) => r.active?.moods === true);
 });
-/** Whether duels accepted now are rule 7 (three tied rounds go to an estimate round): moods signers, and the
-    pools in force have the estimate pool. Such a duel can't end level, so its market opens without a Draw. */
+/** Whether duels pinned now are rule 7 (three tied rounds go to an estimate round): moods signers, and the pools
+    in force have the estimate pool, or a waiting set that has it comes into force within the next 15 minutes
+    (a market opened just before the switch is pinned just after it). Such a duel all but never ends level, so its
+    market opens without a Draw. Fails closed: a read that errors throws, never "no", since a Draw priced on a
+    rule-7 duel loses the house pool money (7 Nov scan). */
 export const arenaEstimates = () => cached("arena:estimates", 60_000, async () => {
-  const pools = (await near().view(ARENA, "riddle_pools", {}).catch(() => null)) as { active?: { roots?: string[] } | null } | null;
-  return (pools?.active?.roots?.length ?? 0) > 3 && (await arenaMoods());
+  const pools = (await near().view(ARENA, "riddle_pools", {})) as { active?: { roots?: string[] } | null; pending?: { roots?: string[] } | null; pending_at?: string | null } | null;
+  if (!pools) throw new Error("the arena's riddle pools couldn't be read");
+  const soon = (pools.pending?.roots?.length ?? 0) > 3 && !!pools.pending_at && Number(BigInt(pools.pending_at) / 1_000_000n) <= Date.now() + 15 * 60_000;
+  return ((pools.active?.roots?.length ?? 0) > 3 || soon) && (await arenaMoods());
 });
 /** Whether the arena draws riddles for duels accepted now (pools registered). */
 export const arenaDraws = () => cached("arena:pools", 60_000, async () => {
@@ -573,7 +578,7 @@ async function playSuddenDeath(
   // rule 7: three tied rounds go to the estimate round, which always has a winner
   if (pins.rule === 7 && decided.winner === "draw" && signed.length === MAX_ROUNDS) {
     if (Date.now() > until - 12_000) throw new Error(`duel #${duelId}: the estimate round is played on the next pass`);
-    const e = await playEstimate(duelId, duel, pins, minds);
+    const e = await playEstimate(duelId, duel, pins, minds, until);
     return { ...base, verdict: { model: pins.referee.model, winner: e.view.winner, reason: estimateLine(e.view.winner, names, e.read.a, e.read.b) }, estimate: e.view, signed: { ...proofs, estimate: e.signed } };
   }
   return { ...base, verdict: { model: pins.referee.model, winner: decided.winner, reason: `${roundsLine(decided, names, personal)} ${signed[signed.length - 1].reason}` }, signed: proofs };
@@ -583,7 +588,7 @@ async function playSuddenDeath(
     estimate pool (lib/estimate.ts estimatePicks), both pets answer theirs in signed calls (each kept the moment
     it comes back, so a run cut off resumes), and the numbers are read as the contract reads them. No judge:
     the smaller proportional error wins. */
-async function playEstimate(duelId: number, duel: Duel, pins: DuelPins, minds: { a: string; b: string } | undefined) {
+async function playEstimate(duelId: number, duel: Duel, pins: DuelPins, minds: { a: string; b: string } | undefined, until: number) {
   const d = await drawOnArena(duelId, ESTIMATE_ROUND);
   const index = estimatePicks(d.seed, d.size);
   const [ga, gb] = await Promise.all([index.a, index.b].map((i) => duelRiddleFor({ pool: d.pool, root: d.root, size: d.size, index: i })));
@@ -591,14 +596,14 @@ async function playEstimate(duelId: number, duel: Duel, pins: DuelPins, minds: {
   const questions = { a: q(ga.riddle), b: q(gb.riddle) };
   const label = roundLabel(pins.label, ESTIMATE_ROUND);
   const moods = seedMoods(d.seed);
-  const answer = async (side: "a" | "b"): Promise<AnswerProof> => {
+  // each kept the moment it comes back (first write wins), and counted only if it was asked this very question
+  // in this round's mood: one asked other bytes would fail settlement on every pass (7 Nov scan)
+  const keep = { get: <T,>(k: string) => getDoc<T>(k), insert: (k: string, d: unknown) => insertDoc(k, "misc", d) };
+  const answer = (side: "a" | "b"): Promise<AnswerProof> => {
     const pet = side === "a" ? duel.pet_a : duel.pet_b;
-    const k = duelAnswerKey(duelId, pet, ESTIMATE_ROUND);
-    const have = await getDoc<AnswerProof>(k).catch(() => null);
-    if (have && have.market === label && have.pet === pet) return have;
-    const fresh = await withRetry(() => signedPetAnswer(side === "a" ? pins.pet_a : pins.pet_b, label, pet, questions[side].text, minds?.[side], moods[side]), { tries: 3, baseMs: 2_000 });
-    await insertDoc(k, "misc", fresh).catch(() => false);
-    return (await getDoc<AnswerProof>(k).catch(() => null)) ?? fresh;
+    return once<AnswerProof>(keep, duelAnswerKey(duelId, pet, ESTIMATE_ROUND),
+      (p) => p.pet === pet && p.market === label && typeof p.answer === "string" && !!p.signature && askedQuestion(p, questions[side].text, minds?.[side], moods[side]),
+      () => withRetry(() => signedPetAnswer(side === "a" ? pins.pet_a : pins.pet_b, label, pet, questions[side].text, minds?.[side], moods[side]), { tries: 3, baseMs: 2_000, until }));
   };
   const [pa, pb] = await Promise.all([answer("a"), answer("b")]);
   const truth = (r: RiddleReveal) => { const t = guessOf(r.answer); if (t === null) throw new Error(`duel #${duelId}: estimate question ${r.id} has no number for its answer`); return t; };

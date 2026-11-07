@@ -1550,7 +1550,8 @@ impl Contract {
             since = since.max(hold);
         }
         let mut drawn = false;
-        for round in 1..=MAX_ROUNDS {
+        // every round, the estimate round (4) too: its draw restarts the clock like any other (7 Nov scan)
+        for round in 1..=ESTIMATE_ROUND {
             if let Some(t) = round_draw(duel_id, round).and_then(|d| d.drawn_at) {
                 since = since.max(t);
                 drawn = true;

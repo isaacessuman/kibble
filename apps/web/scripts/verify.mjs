@@ -431,14 +431,16 @@ function numbersIn(t) {
   const MAX = 10n ** 18n, dig = (c) => c >= "0" && c <= "9", let_ = (c) => !!c && /[A-Za-z]/.test(c), out = [];
   let i = 0;
   while (i < t.length) {
-    if (!dig(t[i]) || (i > 0 && (let_(t[i - 1]) || t[i - 1] === "_"))) { i++; continue; }
+    if (!dig(t[i])) { i++; continue; }
+    if (i > 0 && (let_(t[i - 1]) || t[i - 1] === "_")) { while (i < t.length && dig(t[i])) i++; continue; }
     let w = 0n, over = false, j = i;
     for (;;) { while (j < t.length && dig(t[j])) { w = w * 10n + BigInt(t[j]); if (w > MAX) over = true; j++; } if (t[j] === "," && dig(t[j + 1] ?? "") && dig(t[j + 2] ?? "") && dig(t[j + 3] ?? "") && !dig(t[j + 4] ?? "")) j++; else break; }
     let m = 0n;
     if (t[j] === "." && dig(t[j + 1] ?? "")) { j++; let p = 0; while (j < t.length && dig(t[j])) { if (p < 3) { m = m * 10n + BigInt(t[j]); p++; } j++; } while (p < 3) { m *= 10n; p++; } }
+    let g = j, glued = ""; while (let_(t[g])) glued += t[g++].toLowerCase();
     let k = j; while (t[k] === " ") k++;
     let word = ""; while (let_(t[k])) word += t[k++].toLowerCase();
-    const v = (w * 1000n + m) * ({ thousand: 1000n, million: 1000000n, billion: 1000000000n }[word] ?? 1n);
+    const v = (w * 1000n + m) * ({ thousand: 1000n, million: 1000000n, billion: 1000000000n }[word.replace(/s+$/, "")] ?? (glued === "k" ? 1000n : 1n));
     out.push(over || v > MAX ? null : v);
     i = Math.max(j, i + 1);
   }

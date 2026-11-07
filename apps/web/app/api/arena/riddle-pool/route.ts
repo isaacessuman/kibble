@@ -12,7 +12,7 @@ export const runtime = "nodejs";
    ?duel=<id>: that duel's draw and the riddle it got.
    ?pending=1: the waiting proposal's pools instead of the ones in force. */
 type Chain = { version: number | null; active: { roots: string[]; sizes: number[] } | null; pending_version: number | null; pending: { roots: string[]; sizes: number[] } | null; pending_at: string | null } | null;
-const NAMES = ["easy", "medium", "hard"];
+const NAMES = ["easy", "medium", "hard", "estimate"];
 // Netlify's CDN keys a cached response by path only unless told to vary by the query: without this, every
 // ?root= got whichever pool was asked for first (caught by pnpm verify, 30 Oct)
 const CACHE = (seconds: number) => ({ "Cache-Control": `public, max-age=${seconds}`, "Netlify-Vary": "query=root|duel|pending" });

@@ -75,13 +75,19 @@ const STAKE = "10000000000000000000000"; // 0.01 NEAR
     is switched on (COMBAT_DUELS=1); the two house stances take turns by bell. */
 const COMBAT = process.env.COMBAT_DUELS === "1";
 const STANCES = ["aggressive", "balanced", "defensive"];
-/** The rule a duel was pinned to, or whether duels pinned now are rule 7 when it isn't pinned yet. */
-const duelRule = async (duelId: number) => {
-  const { duelSigners } = await import("./arena");
-  const p = await duelSigners(duelId);
-  if (p?.rule) return p.rule;
-  return (await arenaEstimates()) ? 7 : 5;
-};
+/** Whether a duel's market takes Draw as a third outcome: the odds contract takes it (upgrade 17), and the duel
+    isn't rule 7 (its estimate round all but never ends level: a Draw there is free money against the pool). The
+    duel's pinned rule when it has one, else whether duels pinned now are rule 7. One rule for every duel market
+    and its preview (7 Nov scan: Showtime opened with a Draw at about 50% on rule-7 duels). */
+export async function marketTakesDraw(duelId?: number): Promise<boolean> {
+  if (!(await takesDraw())) return false;
+  if (duelId !== undefined) {
+    const { duelSigners } = await import("./arena");
+    const p = await duelSigners(duelId);
+    if (p?.rule) return p.rule !== 7;
+  }
+  return !(await arenaEstimates());
+}
 /** A combat duel's opening prices [A, B]: pet A's chance over the simulator's practice fights (lib/fight.ts),
     the same for anyone who reruns it. A fight never ends level, so its market has no Draw. */
 const combatPrices = (petA: PetView, petB: PetView, rules: number, stances: [string, string]) =>
@@ -311,7 +317,7 @@ async function featured(now: number): Promise<string> {
   const stances: [string, string] | undefined = COMBAT ? [STANCES[slot % 3], STANCES[(slot + 1) % 3]] : undefined;
   // a rule-7 duel (the estimate round) is drawn only when both pets' own estimates are exactly as far off:
   // measured, 0 of 300 rounds (content/estimates-probe.json), so its market has no Draw
-  const draw = !stances && (await takesDraw()) && !(await arenaEstimates());
+  const draw = !stances && (await marketTakesDraw());
   const elo = await duelElo(petA.id, petB.id);
   const prices = stances ? combatPrices(petA, petB, HANDICAP, stances) : await duelPrices(petA, petB, elo, draw);
   if (!(await canFund((await sizing("duel", draw ? 3 : 2, prices, DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
@@ -446,7 +452,7 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     // pets' skill ratings as their records grow (31 Oct, lib/opening-odds.ts eloWeight)
     // upgrade 17: Pet A / Pet B / Draw once the contract takes it (a draw no longer voids the market)
     const fv = await duelFight(duelId);
-    const draw = !fv && (await takesDraw()) && !(await duelRule(duelId).then((r) => r === 7, () => arenaEstimates()));
+    const draw = !fv && (await marketTakesDraw(duelId));
     const elo = await duelElo(petA.id, petB.id);
     const prices = fv ? combatPrices(petA, petB, fv.rules, fv.stances) : await duelPrices(petA, petB, elo, draw);
     const { o, stake } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
@@ -1242,7 +1248,7 @@ export function nextOpenBell(now = Date.now()): number {
 
 /** Whether the house pool has room for one more duel market right now (the contract's caps). */
 export async function duelMarketRoom(): Promise<{ ok: boolean; bell: number }> {
-  const draw = (await takesDraw().catch(() => false)) && !(await arenaEstimates().catch(() => false));
+  const draw = await marketTakesDraw().catch(() => false);
   // fitted to half the room (5 Nov scan), so the stake·2 check below holds whenever a shallower one fits
   const { stake } = await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(1, 1, undefined, await drawFrom(1, 1)) : duelOpening(1, 1), DUEL_B, undefined, 2);
   // the same checks openChallengeMarket makes, so Showtime is only offered when it can open
@@ -1261,7 +1267,7 @@ export async function openChallengeMarket(duelId: number): Promise<{ bell: numbe
   const [petA, petB] = await Promise.all([getPetView(d.pet_a), getPetView(d.pet_b)]);
   if (!petA || !petB) throw new Error("One of the pets is gone.");
   const bell = nextOpenBell();
-  const draw = await takesDraw();
+  const draw = await marketTakesDraw(duelId);
   const elo = await duelElo(petA.id, petB.id);
   const prices = await duelPrices(petA, petB, elo, draw);
   const { stake, o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B, undefined, 2);
