@@ -115,3 +115,13 @@ fn escrow_balances_through_failed_feed_failed_pay_and_owed_withdrawal() {
     c.on_paid(alice(), U128(2 * NEAR - 50 * MILLI));
     assert_eq!(c.escrow, 0);
 }
+
+/// 7 Nov scan: a buy with only the fixed budgets could leave the settle short of gas; it needs 250 Tgas.
+#[test]
+#[should_panic(expected = "Attach at least 250 Tgas")]
+fn a_buy_short_of_gas_for_its_settle_is_refused() {
+    let mut c = setup();
+    list(&mut c, "3", alice(), 2 * NEAR, 7);
+    ctx_gas(bob(), 2 * NEAR, 130);
+    let _ = c.buy("3".into(), 7, U128(0));
+}

@@ -1,18 +1,18 @@
 {
   "pets.kibble.near": {
-    "release": "pets 5 Nov third scan: testnet_tools is refused on a mainnet account (at new, when announced and when applied) and the demo tools check the account themselves; nft_transfer_call gives the hand-back 30 Tgas (deploy tx Ag4xmMCQu14qRwbixpsrjXEBvS83KcJWSANsRGYm4vrM), reproducible build",
-    "code_hash": "1TJzkgBNNyGhqCfkoNx7NpXDLdK4KRoWzgBmjeiQv4Z",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2ca67394ec64bb6747f2edfd260a98dd1411d837"
+    "release": "pets 7 Nov pets-scan fixes: buy_look takes the price the owner saw (expected_price) and refuses a look repriced since; savings pools only *.poolv1.near (deploy tx 9qYeRztrUz8tbo3JgMDFXH5bzWS2ddcsraiuZ5SziRDg), reproducible build",
+    "code_hash": "9n2S5wHwXHDLzwT3ZXXLNVq1etTPwmtrMGeeefQvs5QW",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 0798caa39861a642d06294b5a72a7b882c4f9f40"
   },
   "arena.kibble.near": {
-    "release": "arena 7 Nov estimate round (rule 7): three tied rounds go to a fourth, each pet answering its own straight-line-distance question from the estimate pool, both drawn by that round's seed; the contract reads each signed answer's number and the smaller proportional error wins (deploy tx 2ugyuftq2ueRNPyMg4b7u557aop6fs8CnFoCzQem1XVG), reproducible build",
-    "code_hash": "H5VZ2WJLspHYFHiMQgzHae92K8TRGnbxvMLjX4GibNz5",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2856a9a4d4956324a1b5ff6b90a0a9ac10491931"
+    "release": "arena 7 Nov duel-scan fixes: the day-later draw counts the estimate round's draw; guess_of reads 5k, plurals and skips digits glued to a word; a duel's reason names the pets in the judge's reading order (deploy tx CyPqzCFMWa9FDggPDHVtuqoPDGfC7PZfFXWZcDYNXTG2), reproducible build",
+    "code_hash": "2kJXL1BC3RqxBjmq6iS4qE4m5b5r3rguxiQrx3gadvHN",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2b7ba262934e829fde4e5b0877ba04ac6b84f54c"
   },
   "odds.kibble.near": {
-    "release": "odds 5 Nov third scan: each new market pays for its own storage (treasury first, then the pool); withdrawals count unclaimed referral rewards; a duel market settled from the arena's record is checked (the admin can't name another winner); repin_signers only before the first trade (deploy tx 6xb23ytHRaHZQFxQkMQUtDfbVy784Gze4GXeqSQD4jBk), reproducible build",
-    "code_hash": "13Nc2hp3G8wCXRYHFQjiaujZr5KVdV9tRvSiyGG1sLoV",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2ca67394ec64bb6747f2edfd260a98dd1411d837"
+    "release": "odds 7 Nov odds-scan fix: a new market pays at its open for about 1.5 KB of storage it writes later (POST_OPEN_BYTES), so the books stop drifting below what is owed (deploy tx HDentSsADx7KVEXN1sGwVA5fDtbvnSzY1QnqBduXhXk1), reproducible build",
+    "code_hash": "GTMnqJG7wfmuDgTAcmPVwmdDxqpFhuBzwesBCAJJrFcK",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at a3a985d1ca39119ea026802322ccbad67a2b16a0"
   },
   "market.kibble.near": {
     "release": "market v1: listings, offers on any pet, wanted ads (stat offers), the kibble guarantee, fees on the premium over the kibble inside + 1% to the pet's bowl, pending sales with recover (31 Oct 2026), reproducible build",

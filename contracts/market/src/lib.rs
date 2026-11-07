@@ -50,6 +50,8 @@ pub const SPECIES: [&str; 6] = ["cat", "pup", "frog", "owl", "bot", "blob"];
 
 // each callback carries the gas of the calls it makes: checked → transfer + settled; settled → feed + fed + paid
 const GAS_VIEW: Gas = Gas::from_tgas(10);
+/// The least a `buy` attaches: the view, the transfer and the settle with room to spare.
+const BUY_GAS: Gas = Gas::from_tgas(250);
 const GAS_TRANSFER: Gas = Gas::from_tgas(20);
 const GAS_FEED: Gas = Gas::from_tgas(20);
 const GAS_SMALL: Gas = Gas::from_tgas(10);
@@ -394,6 +396,9 @@ impl Contract {
     /// book value you saw: if the pet holds less when the sale settles, it stops and you are refunded.
     #[payable]
     pub fn buy(&mut self, pet_id: PetId, approval_id: u64, min_book: U128) -> Promise {
+        // enough gas for the settle after the transfer (7 Nov scan): a buy with just the fixed budgets could leave
+        // `on_settled` short, and a buyer who then moved the pet could have `recover` undo a sale that happened
+        require!(env::prepaid_gas() >= BUY_GAS, "Attach at least 250 Tgas");
         let l = self.listings.get(&pet_id).expect("Not listed").clone();
         require!(l.approval_id == approval_id, "The listing changed since you looked: check it and buy again");
         let paid = env::attached_deposit().as_yoctonear();
