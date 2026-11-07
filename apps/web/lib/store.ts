@@ -273,7 +273,12 @@ async function syncNow(petId: string, view: PetView, owner: string): Promise<Pet
       }
       if (newFeeder || rest > FEED_MIN) fresh.push({ kind: "fed", at: now, text: `Someone fed you ${near((rest > FEED_MIN ? rest : balUp).toString())} NEAR of kibble.` });
     }
-    if (view.level > s.level) fresh.push({ kind: "level", at: now, text: `You reached level ${view.level}. You think with a ${view.level >= 10 ? "much bigger" : view.level >= 5 ? "bigger" : "small"} brain now.` });
+    // the brain only changes at level 5 and 10: saying "a bigger brain now" at level 9 was untrue (7 Nov scan)
+    if (view.level > s.level) {
+      const tier = (l: number) => (l >= 10 ? 2 : l >= 5 ? 1 : 0);
+      const grew = tier(view.level) > tier(s.level);
+      fresh.push({ kind: "level", at: now, text: `You reached level ${view.level}.${grew ? ` You think with a ${view.level >= 10 ? "much bigger" : "bigger"} brain now.` : ""}` });
+    }
     if (owner && s.owner && owner !== s.owner) {
       // a new owner: the pet keeps its life (the diary), but what it was told by the old owner stays private
       // to them, so the new owner never reads it and the pet stops drawing on it (1 Nov scan)

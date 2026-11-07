@@ -34,8 +34,9 @@ export async function snapshot(petId: string, mood: string, now = Date.now()): P
 /** The care record for a pet: every day of its life, newest last, plus the totals. */
 export async function careRecord(pet: Pick<Pet, "id" | "ageDays">, memory?: PetMemory, now = Date.now()): Promise<CareRecord> {
   const [m, snap] = await Promise.all([memory ? Promise.resolve(memory) : loadMemory(pet.id), getDoc<Snap>(snapKey(pet.id)).catch(() => null)]);
-  const bornEvent = m.events.find((e) => e.kind === "born");
-  const born = bornEvent ? bornEvent.at : now - pet.ageDays * DAY;
+  // the chain's age, as the page's header shows it: the diary's "born" line can be days off (a pet whose diary
+  // started later, or one moved between stores), which made "16 days old" sit beside "first 18 days" (7 Nov scan)
+  const born = now - pet.ageDays * DAY;
   const fed = new Set<string>(), talked = new Set<string>(), hungry = new Set<string>(), asleep = new Set<string>();
   for (const e of m.events) {
     if (e.kind === "fed") (isHungerNote(e.text) ? hungry : fed).add(dayKey(e.at));

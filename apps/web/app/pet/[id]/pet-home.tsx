@@ -256,7 +256,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   // shows the server's kibble and mood, so the two renders agree
   const kibble = mounted ? kibbleFor(balance) : initial.kibble;
   // the contract puts a pet to sleep only at an empty bowl: under one piece of kibble it is hungry, not asleep
-  const mood = !mounted ? initial.mood : balance > 0 && moodFor(kibble) === "asleep" ? "hungry" : moodFor(kibble);
+  // "sad" is the contract's neglect (no care for days), not a bowl level: kibble alone would read it as content
+  // (7 Nov scan: Isaac #6 showed "Happy and well fed" while the chain said sad)
+  const fromBowl = balance > 0 && moodFor(kibble) === "asleep" ? "hungry" : moodFor(kibble);
+  const mood = !mounted ? initial.mood : initial.mood === "sad" && fromBowl === "content" ? "sad" : fromBowl;
   const pet = { ...initial, balanceUsd: balance, kibble, mood, level };
   const tier = tierFor(level);
   const moodLabel = { content: "Content", hungry: "Hungry", sad: "Neglected", asleep: "Asleep" }[mood];

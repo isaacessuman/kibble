@@ -63,7 +63,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       <Family petId={pet.id} petName={pet.name} studFee={pet.studFee ?? null} />
       <div className="grid cols-4">
         <StatTile label="Earned" value={money(pet.earnedUsd)} />
-        <StatTile label="Duels" value={`${pet.duelWins} – ${pet.duelLosses}`} />
+        <StatTile label="Stakes won – lost" value={`${pet.duelWins} – ${pet.duelLosses}`} delta="duels with a stake, as the pets contract counts them" />
         <StatTile label="Jobs done" value={String(pet.jobsDone)} delta={pet.rating ? `${pet.rating} rating` : undefined} />
         <StatTile label="Fed by" value={`${pet.fedBy} ${pet.fedBy === 1 ? "person" : "people"}`} />
       </div>

@@ -405,7 +405,7 @@ export default function Adopt() {
             <div className="ad-rules">
               <span className="title">Rolled at birth</span>
               <ul>
-                <li><b>6 kinds</b>, <b>8 personalities</b>, a colour, and a rare trait for 1 in 5.</li>
+                <li><b>6 kinds</b>, <b>8 personalities</b> and a rare trait for 1 in 5.</li>
                 <li>All from the block that mints it. You find out the moment it&apos;s born.</li>
               </ul>
             </div>
