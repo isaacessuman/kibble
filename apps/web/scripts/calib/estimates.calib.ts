@@ -1,8 +1,9 @@
-/* Measures the estimate bank on the duel brains (7 Nov): every question asked exactly as a rule-7 duel's
-   estimate round asks it (lib/signed-rules.ts petAnswerRequest with PET_MOOD_PROMPT, a personality and a
-   mood, temperature 0), to two pets of one brain size at a time, as most duels are. For each question: how
-   often an answer has a readable number (lib/estimate.ts guessOf), how often both pets give the same number
-   (an exact tie goes to the seed), and how far off they are. Writes content/estimates-probe.json.
+/* Measures the estimate round on the duel brains (7 Nov). Plays CALIB_ROUNDS estimate rounds exactly as a
+   rule-7 duel plays them: a seed gives each pet its own question (lib/estimate.ts estimatePicks), each pet is
+   asked with lib/signed-rules.ts petAnswerRequest (PET_MOOD_PROMPT, a personality and a mood, temperature 0),
+   and lib/estimate.ts closerOf decides. Two thirds pit two pets of one brain size (most duels), one third a
+   small brain against a medium one. Reports how often a round is decided, drawn, or has an unreadable
+   answer, and who wins. Writes content/estimates-probe.json.
    npx vitest run --config scripts/calib/vitest.config.ts scripts/calib/estimates.calib.ts */
 import { test } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -18,11 +19,12 @@ const MINDS = ["grumpy", "hype", "anxious", "sage", "sleepy", "detective", "poet
 const MOODS = ["careful", "bold", "curious", "stubborn", "dreamy", "steady", "playful", "practical"];
 const PAIRS_PER_QUESTION = Number(process.env.CALIB_PAIRS ?? 3);
 
-test("calibrate the estimate bank", async () => {
+test("calibrate the estimate round", async () => {
   const { petAnswerRequest, DUEL_SIGNERS } = await import("@/lib/signed-rules");
-  const { guessOf } = await import("@/lib/estimate");
+  const { guessOf, closerOf, estimatePicks } = await import("@/lib/estimate");
+  const { createHash } = await import("node:crypto");
   const models = { small: DUEL_SIGNERS.pet_small.model, medium: DUEL_SIGNERS.pet_medium.model } as const;
-  const qs = bank.questions.slice(0, Number(process.env.CALIB_LIMIT ?? 1000));
+  const qs = bank.questions;
   const ask = async (model: string, text: string, mind: string, mood: string, pet: string) => {
     const body = petAnswerRequest(model, "calib:estimate", pet, text, mind, mood);
     for (let t = 0; t < 3; t++) {
@@ -35,34 +37,30 @@ test("calibrate the estimate bank", async () => {
     }
     return null;
   };
-  // a fixed pick of pairs per question: two different personalities or the same, always two moods
-  let s = 7;
-  const rnd = (n: number) => { s = (s * 1103515245 + 12345) % 2147483648; return s % n; };
-  const jobs = qs.flatMap((q) => (Object.keys(models) as Array<keyof typeof models>).flatMap((size) => Array.from({ length: PAIRS_PER_QUESTION }, () => {
-    const ma = MINDS[rnd(8)], mb = rnd(2) ? ma : MINDS[rnd(8)];
-    const i = rnd(8), j = (i + 1 + rnd(7)) % 8;
-    return { q, size, ma, mb, moodA: MOODS[i], moodB: MOODS[j] };
-  })));
-  type Row = { size: string; a: string | null; b: string | null; read: [boolean, boolean]; tie: boolean; err: [number | null, number | null] };
-  const out: Record<string, { text: string; answer: string; rows: Row[] }> = {};
-  let done = 0;
+  const n = Number(process.env.CALIB_ROUNDS ?? 300);
+  const jobs = Array.from({ length: n }, (_, i) => {
+    const seed = createHash("sha256").update(`calib-estimate-${i}`).digest("hex");
+    const h = Buffer.from(seed, "hex");
+    const sizes: [keyof typeof models, keyof typeof models] = i % 3 === 2 ? (h[5] & 1 ? ["small", "medium"] : ["medium", "small"]) : i % 3 === 0 ? ["small", "small"] : ["medium", "medium"];
+    const ma = MINDS[h[0] % 8], mb = h[1] & 1 ? ma : MINDS[h[2] % 8];
+    const mi = h[3] % 8, mj = (mi + 1 + (h[4] % 7)) % 8;
+    return { i, seed, sizes, ma, mb, moodA: MOODS[mi], moodB: MOODS[mj], picks: estimatePicks(seed, qs.length) };
+  });
+  type Row = { sizes: string; qa: string; qb: string; a: string | null; b: string | null; ga: string | null; gb: string | null; winner: string; by: string };
+  const rows: Row[] = [];
   const one = async (j: (typeof jobs)[number]) => {
-    const truth = Number(guessOf(j.q.answer)) / 1000;
-    const [a, b] = await Promise.all([ask(models[j.size], j.q.text, j.ma, j.moodA, "1"), ask(models[j.size], j.q.text, j.mb, j.moodB, "2")]);
-    const ga = a === null ? null : guessOf(a), gb = b === null ? null : guessOf(b);
-    const rel = (g: bigint | null) => (g === null ? null : Math.abs(Number(g) / 1000 - truth) / Math.max(truth, 1e-9));
-    (out[j.q.id] ??= { text: j.q.text, answer: j.q.answer, rows: [] }).rows.push({ size: j.size, a, b, read: [ga !== null, gb !== null], tie: ga !== null && ga === gb, err: [rel(ga), rel(gb)] });
-    if (++done % 50 === 0) console.log(`${done}/${jobs.length}`);
+    const [qa, qb] = [qs[j.picks.a], qs[j.picks.b]];
+    const [a, b] = await Promise.all([ask(models[j.sizes[0]], qa.text, j.ma, j.moodA, "1"), ask(models[j.sizes[1]], qb.text, j.mb, j.moodB, "2")]);
+    const ra = { truth: guessOf(qa.answer)!, guess: a === null ? null : guessOf(a) }, rb = { truth: guessOf(qb.answer)!, guess: b === null ? null : guessOf(b) };
+    const w = closerOf(ra, rb);
+    rows.push({ sizes: j.sizes.join("-"), qa: qa.id, qb: qb.id, a, b, ga: ra.guess?.toString() ?? null, gb: rb.guess?.toString() ?? null, winner: w.winner, by: w.by });
+    if (rows.length % 50 === 0) console.log(`${rows.length}/${jobs.length}`);
   };
   const queue = [...jobs];
   await Promise.all(Array.from({ length: 8 }, async () => { for (let j = queue.shift(); j; j = queue.shift()) await one(j); }));
-  const rows = Object.values(out).flatMap((q) => q.rows);
-  const share = (f: (r: Row) => boolean) => Math.round((1000 * rows.filter(f).length) / rows.length) / 10;
-  const summary = {
-    measured_at: new Date().toISOString(), questions: qs.length, pairs: rows.length,
-    both_read_pct: share((r) => r.read[0] && r.read[1]), exact_tie_pct: share((r) => r.tie),
-    by_size: Object.fromEntries((Object.keys(models) as string[]).map((size) => { const rs = rows.filter((r) => r.size === size); return [size, { pairs: rs.length, both_read_pct: Math.round((1000 * rs.filter((r) => r.read[0] && r.read[1]).length) / rs.length) / 10, exact_tie_pct: Math.round((1000 * rs.filter((r) => r.tie).length) / rs.length) / 10 }]; })),
-  };
-  console.log(summary);
-  writeFileSync(`${root}content/estimates-probe.json`, JSON.stringify({ summary, questions: out }, null, 1) + "\n");
+  const pct = (xs: Row[], f: (r: Row) => boolean) => Math.round((1000 * xs.filter(f).length) / Math.max(xs.length, 1)) / 10;
+  const groups = Object.fromEntries(["small-small", "medium-medium", "small-medium", "medium-small"].map((k) => { const xs = rows.filter((r) => r.sizes === k); return [k, { rounds: xs.length, decided_pct: pct(xs, (r) => r.winner !== "draw"), draw_pct: pct(xs, (r) => r.winner === "draw"), a_wins_pct: pct(xs, (r) => r.winner === "a"), unreadable_pct: pct(xs, (r) => r.ga === null || r.gb === null) }]; }));
+  const summary = { measured_at: new Date().toISOString(), questions: qs.length, rounds: rows.length, decided_pct: pct(rows, (r) => r.winner !== "draw"), by_closer_pct: pct(rows, (r) => r.by === "closer"), groups };
+  console.log(JSON.stringify(summary, null, 1));
+  writeFileSync(`${root}content/estimates-probe.json`, JSON.stringify({ summary, rows }, null, 1) + "\n");
 });

@@ -21,7 +21,7 @@ import { playSignedDuel } from "./signed-match";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { duelRiddleFor } from "./duel-pool-versions";
 import { pathPick } from "./duel-pools";
-import { ESTIMATE_ROUND, closest, estimateLine, guessOf, guessWords } from "./estimate";
+import { ESTIMATE_ROUND, closerOf, estimateLine, estimatePicks, guessOf, guessWords } from "./estimate";
 import { MAX_ROUNDS, seedBit, seedMoods, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
 import type { Verdict } from "./signed-match";
 import { duelAnswerKey, withRetry } from "./signed-match";
@@ -133,20 +133,20 @@ export type DuelRoundView = {
       round's `correct` is the agreeing ruling, or each pet's majority of the three */
   judges?: JudgeRuling[];
 };
-/** A rule-7 duel's estimate round, as people see it: the question, both answers and the numbers read from
-    them (lib/estimate.ts guessOf, as the contract reads them), and who was closer. */
+/** A rule-7 duel's estimate round, as people see it: each pet's own question, its answer and the number read
+    from it (lib/estimate.ts guessOf, as the contract reads it), and who was proportionally closer. */
 export type EstimateView = {
-  question: { id: string; text: string; answer: string };
+  questions: { a: { id: string; text: string; answer: string }; b: { id: string; text: string; answer: string } };
   moods: { a: string; b: string };
   answers: { a: string; b: string };
   guesses: { a: string | null; b: string | null };
-  winner: "a" | "b";
-  by: "closer" | "only_guess" | "seed";
+  winner: "a" | "b" | "draw";
+  by: "closer" | "only_guess" | "tie";
 };
 /** A rule-7 duel's estimate round, as settle_duel_signed checks it. */
 export type SignedEstimate = {
-  label: string; question: RiddleReveal;
-  draw: { pools_version: number; pool: number; root: string; size: number; seed: string; index: number; proof: string[] };
+  label: string; questions: { a: RiddleReveal; b: RiddleReveal };
+  draw: { pools_version: number; pool: number; root: string; size: number; seed: string; index: { a: number; b: number }; proof: { a: string[]; b: string[] } };
   answers: { a: AnswerProof; b: AnswerProof };
 };
 /** One judge's ruling on one round. */
@@ -574,18 +574,21 @@ async function playSuddenDeath(
   if (pins.rule === 7 && decided.winner === "draw" && signed.length === MAX_ROUNDS) {
     if (Date.now() > until - 12_000) throw new Error(`duel #${duelId}: the estimate round is played on the next pass`);
     const e = await playEstimate(duelId, duel, pins, minds);
-    return { ...base, verdict: { model: pins.referee.model, winner: e.view.winner, reason: estimateLine(e.view.winner, e.view.by, names, e.guesses, e.truth) }, estimate: e.view, signed: { ...proofs, estimate: e.signed } };
+    return { ...base, verdict: { model: pins.referee.model, winner: e.view.winner, reason: estimateLine(e.view.winner, names, e.read.a, e.read.b) }, estimate: e.view, signed: { ...proofs, estimate: e.signed } };
   }
   return { ...base, verdict: { model: pins.referee.model, winner: decided.winner, reason: `${roundsLine(decided, names, personal)} ${signed[signed.length - 1].reason}` }, signed: proofs };
 }
 
-/** A rule-7 duel's estimate round: its question drawn on chain from the estimate pool (round 4), both pets'
-    signed answers (each kept the moment it comes back, so a run cut off resumes), and the numbers read from
-    them as the contract reads them. No judge: the closer guess wins (lib/estimate.ts). */
+/** A rule-7 duel's estimate round: drawn on chain (round 4), its seed gives each pet its own question from the
+    estimate pool (lib/estimate.ts estimatePicks), both pets answer theirs in signed calls (each kept the moment
+    it comes back, so a run cut off resumes), and the numbers are read as the contract reads them. No judge:
+    the smaller proportional error wins. */
 async function playEstimate(duelId: number, duel: Duel, pins: DuelPins, minds: { a: string; b: string } | undefined) {
   const d = await drawOnArena(duelId, ESTIMATE_ROUND);
-  const got = await duelRiddleFor({ pool: d.pool, root: d.root, size: d.size, index: d.index });
-  const question: RiddleReveal = { id: got.riddle.id, text: got.riddle.text, answer: got.riddle.answer, accepted: [], salt: "" };
+  const index = estimatePicks(d.seed, d.size);
+  const [ga, gb] = await Promise.all([index.a, index.b].map((i) => duelRiddleFor({ pool: d.pool, root: d.root, size: d.size, index: i })));
+  const q = (r: Riddle): RiddleReveal => ({ id: r.id, text: r.text, answer: r.answer, accepted: [], salt: "" });
+  const questions = { a: q(ga.riddle), b: q(gb.riddle) };
   const label = roundLabel(pins.label, ESTIMATE_ROUND);
   const moods = seedMoods(d.seed);
   const answer = async (side: "a" | "b"): Promise<AnswerProof> => {
@@ -593,23 +596,23 @@ async function playEstimate(duelId: number, duel: Duel, pins: DuelPins, minds: {
     const k = duelAnswerKey(duelId, pet, ESTIMATE_ROUND);
     const have = await getDoc<AnswerProof>(k).catch(() => null);
     if (have && have.market === label && have.pet === pet) return have;
-    const fresh = await withRetry(() => signedPetAnswer(side === "a" ? pins.pet_a : pins.pet_b, label, pet, question.text, minds?.[side], moods[side]), { tries: 3, baseMs: 2_000 });
+    const fresh = await withRetry(() => signedPetAnswer(side === "a" ? pins.pet_a : pins.pet_b, label, pet, questions[side].text, minds?.[side], moods[side]), { tries: 3, baseMs: 2_000 });
     await insertDoc(k, "misc", fresh).catch(() => false);
     return (await getDoc<AnswerProof>(k).catch(() => null)) ?? fresh;
   };
   const [pa, pb] = await Promise.all([answer("a"), answer("b")]);
-  const truth = guessOf(question.answer);
-  if (truth === null) throw new Error(`duel #${duelId}: estimate question ${question.id} has no number for its answer`);
-  const guesses = { a: guessOf(pa.answer), b: guessOf(pb.answer) };
-  const won = closest(truth, guesses.a, guesses.b, seedBit(d.seed, "tie"));
+  const truth = (r: RiddleReveal) => { const t = guessOf(r.answer); if (t === null) throw new Error(`duel #${duelId}: estimate question ${r.id} has no number for its answer`); return t; };
+  const read = { a: { truth: truth(questions.a), guess: guessOf(pa.answer) }, b: { truth: truth(questions.b), guess: guessOf(pb.answer) } };
+  const won = closerOf(read.a, read.b);
+  const shown = (r: RiddleReveal) => ({ id: r.id, text: r.text, answer: r.answer });
   const view: EstimateView = {
-    question: { id: question.id, text: question.text, answer: question.answer }, moods,
+    questions: { a: shown(questions.a), b: shown(questions.b) }, moods,
     answers: { a: shownAnswer(pa.answer), b: shownAnswer(pb.answer) },
-    guesses: { a: guesses.a === null ? null : guessWords(guesses.a), b: guesses.b === null ? null : guessWords(guesses.b) },
+    guesses: { a: read.a.guess === null ? null : guessWords(read.a.guess), b: read.b.guess === null ? null : guessWords(read.b.guess) },
     winner: won.winner, by: won.by,
   };
-  const signed: SignedEstimate = { label, question, draw: { pools_version: d.pools_version, pool: d.pool, root: d.root, size: d.size, seed: d.seed, index: d.index, proof: got.proof }, answers: { a: pa, b: pb } };
-  return { view, signed, guesses, truth };
+  const signed: SignedEstimate = { label, questions, draw: { pools_version: d.pools_version, pool: d.pool, root: d.root, size: d.size, seed: d.seed, index, proof: { a: ga.proof, b: gb.proof } }, answers: { a: pa, b: pb } };
+  return { view, signed, read };
 }
 const readJudgeFlags = (responseText: string) => { const j = readJudge(responseText); if (j.correct1 === undefined || j.correct2 === undefined) throw new Error("a kept verdict doesn't say who was right"); return { c1: j.correct1, c2: j.correct2 }; };
 const SETTLE_TRIES = 3;
@@ -743,7 +746,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
       ? await arenaCall<{ transaction?: { hash?: string } }>(
           "settle_duel_signed",
           { duel_id: duelId, riddle: sp.riddle, answer_a: call(sp.answers.a), answer_b: call(sp.answers.b), verdict: call(sp.verdict), ...(sp.draw ? { riddle_proof: sp.draw.proof } : {}), ...(later?.length ? { sudden_death: later } : {}), ...(firstPanel ? { panel: firstPanel } : {}),
-            ...(sp.estimate ? { estimate: { question: sp.estimate.question, question_proof: sp.estimate.draw.proof, answer_a: call(sp.estimate.answers.a), answer_b: call(sp.estimate.answers.b) } } : {}) },
+            ...(sp.estimate ? { estimate: { question_a: sp.estimate.questions.a, proof_a: sp.estimate.draw.proof.a, question_b: sp.estimate.questions.b, proof_b: sp.estimate.draw.proof.b, answer_a: call(sp.estimate.answers.a), answer_b: call(sp.estimate.answers.b) } } : {}) },
           "300 Tgas",
         )
       : await arenaCall<{ transaction?: { hash?: string } }>(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import bank from "@content/estimates.json";
-import { closest, estimateLine, guessOf, guessWords } from "./estimate";
+import { closerOf, estimateLine, estimatePicks, guessOf, guessWords } from "./estimate";
+import { duelPick } from "./duel-pools";
 
 // the arena's own table (contracts/arena/src/tests.rs, the estimate round)
 describe("the estimate round is the arena's", () => {
@@ -27,18 +28,29 @@ describe("the estimate round is the arena's", () => {
     expect([guessWords(1_500n), guessWords(2_400_000_000n), guessWords(206_000n), guessWords(50n)]).toEqual(["1.5", "2,400,000", "206", "0.05"]);
   });
 
-  it("gives it to the closer guess, then any guess, then the seed", () => {
-    expect(closest(150_000n, 120_000n, 200_000n, true)).toEqual({ winner: "a", by: "closer" });
-    expect(closest(150_000n, 90_000n, 200_000n, false)).toEqual({ winner: "b", by: "closer" });
-    expect(closest(150_000n, 140_000n, 160_000n, true)).toEqual({ winner: "b", by: "seed" });
-    expect(closest(150_000n, 150_000n, 150_000n, false)).toEqual({ winner: "a", by: "seed" });
-    expect(closest(150_000n, null, 9_000_000n, false)).toEqual({ winner: "b", by: "only_guess" });
-    expect(closest(150_000n, 1n, null, true)).toEqual({ winner: "a", by: "only_guess" });
-    expect(closest(150_000n, null, null, true)).toEqual({ winner: "b", by: "seed" });
+  it("gives it to the smaller proportional error, then any guess, then a draw", () => {
+    const k = (x: number) => BigInt(x) * 1000n;
+    const p = (t: number, g: number | null) => ({ truth: k(t), guess: g === null ? null : g === 0 ? 0n : k(g) });
+    expect(closerOf(p(100, 120), p(5000, 5500))).toEqual({ winner: "b", by: "closer" });
+    expect(closerOf(p(100, 50), p(100, 200))).toEqual({ winner: "draw", by: "tie" });
+    expect(closerOf(p(100, 50), p(100, 190))).toEqual({ winner: "b", by: "closer" });
+    expect(closerOf(p(344, 344), p(5103, 5000))).toEqual({ winner: "a", by: "closer" });
+    expect(closerOf(p(344, null), p(5103, 90_000))).toEqual({ winner: "b", by: "only_guess" });
+    expect(closerOf(p(344, 0), p(5103, 90_000))).toEqual({ winner: "b", by: "only_guess" });
+    expect(closerOf({ truth: k(344), guess: 1n }, p(5103, null))).toEqual({ winner: "a", by: "only_guess" });
+    expect(closerOf(p(344, null), p(5103, null))).toEqual({ winner: "draw", by: "tie" });
     const n = { a: "Maple", b: "Judge" };
-    expect(estimateLine("a", "closer", n, { a: 120_000n, b: 200_000n }, 150_000n)).toBe("Tied in all 3 rounds; closest guess: Maple said 120, Judge said 200, the answer is 150; Maple wins.");
-    expect(estimateLine("b", "seed", n, { a: 140_000n, b: 160_000n }, 150_000n)).toBe("Tied in all 3 rounds; closest guess: Maple said 140, Judge said 160, the answer is 150; an exact tie, so the draw picked Judge.");
-    expect(estimateLine("b", "only_guess", n, { a: null, b: 1_000n }, 150_000n)).toBe("Tied in all 3 rounds; closest guess: Maple said no number, Judge said 1, the answer is 150; Judge wins.");
+    expect(estimateLine("a", n, p(5103, 4500), p(4712, 9000))).toBe("Tied in all 3 rounds; own estimates: Maple said 4,500 (it is 5,103), Judge said 9,000 (it is 4,712); Maple was closer.");
+    expect(estimateLine("draw", n, p(100, 50), p(100, 200))).toBe("Tied in all 3 rounds; own estimates: Maple said 50 (it is 100), Judge said 200 (it is 100); just as close; a draw, stakes back.");
+    for (let x = 0; x < 256; x++) {
+      const seed = x.toString(16).padStart(2, "0").repeat(32);
+      const { a, b } = estimatePicks(seed, 7);
+      expect(a).toBe(duelPick(seed, 7));
+      expect(a !== b && b < 7).toBe(true);
+    }
+    expect(estimatePicks("09".repeat(32), 1)).toEqual({ a: 0, b: 0 });
+    // the arena's own vectors (contracts/arena/src/tests.rs)
+    expect([estimatePicks("07".repeat(32), 1540), estimatePicks("ab".repeat(32), 1540), estimatePicks("00".repeat(32), 5)]).toEqual([{ a: 1102, b: 1222 }, { a: 1032, b: 793 }, { a: 3, b: 4 }]);
   });
 
   it("has a readable number for every question in the bank, and stable ids", () => {

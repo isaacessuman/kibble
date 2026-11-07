@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-/* The estimate bank (7 Nov): the questions a rule-7 duel's estimate round draws from (arena signed::ESTIMATE_ROUND),
-   each with one number for its answer. Every answer is worked out here, not typed in: straight-line distances
-   from each city's coordinates (haversine on the mean Earth radius, to the nearest 10 km), sums from their own
-   numbers, conversions from the constants named in the question, and a short list of fixed measurements whose
-   source is named. Writes content/estimates.json; ids are stable (e001…), so adding questions never renumbers
-   the ones already in a pool.
+/* The estimate bank (7 Nov): the questions a rule-7 duel's estimate round draws from (arena signed::ESTIMATE_ROUND).
+   After three tied rounds each pet gets its own question from this bank (drawn on chain) and the smaller
+   proportional error wins. Every question is a straight-line distance between two city centres, worked out
+   here from their coordinates (haversine on the mean Earth radius, to the nearest kilometre): a number the
+   pets can estimate but not know exactly. Measured on the duel brains (scripts/calib/estimates.calib.ts),
+   sums and conversions were answered exactly 74-80% of the time, which ties two pets; distances to the
+   nearest 10 km 20%, mostly where the rounding met theirs. Ids are stable (d0001…): adding cities only adds
+   questions after the ones already in a pool.
    Usage: node apps/web/scripts/estimate-bank.mjs */
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -29,17 +31,6 @@ const C = {
   Oslo: [59.9139, 10.7522], Helsinki: [60.1699, 24.9384], Perth: [-31.9505, 115.8605], Shanghai: [31.2304, 121.4737],
   "Hong Kong": [22.3193, 114.1694], "San Francisco": [37.7749, -122.4194], Miami: [25.7617, -80.1918], Kumasi: [6.6885, -1.6244],
 };
-const PAIRS = [
-  ["Accra", "London"], ["Lagos", "Paris"], ["Nairobi", "Cairo"], ["Johannesburg", "Cape Town"], ["Accra", "Kumasi"], ["Dakar", "Lisbon"],
-  ["Kinshasa", "Addis Ababa"], ["Cairo", "Istanbul"], ["Accra", "New York"], ["Lagos", "Nairobi"], ["London", "Paris"], ["Madrid", "Berlin"],
-  ["Rome", "Athens"], ["Oslo", "Helsinki"], ["Stockholm", "Moscow"], ["Reykjavik", "London"], ["Lisbon", "Moscow"], ["Istanbul", "Tehran"],
-  ["Dubai", "Mumbai"], ["Delhi", "Karachi"], ["Beijing", "Shanghai"], ["Tokyo", "Seoul"], ["Hong Kong", "Manila"], ["Singapore", "Jakarta"],
-  ["Bangkok", "Singapore"], ["Sydney", "Perth"], ["Sydney", "Auckland"], ["Tokyo", "Sydney"], ["Mumbai", "Singapore"], ["Dubai", "London"],
-  ["New York", "Los Angeles"], ["Chicago", "Toronto"], ["Vancouver", "San Francisco"], ["Miami", "Havana"], ["Mexico City", "Bogota"], ["Lima", "Santiago"],
-  ["Buenos Aires", "Rio de Janeiro"], ["Anchorage", "Honolulu"], ["San Francisco", "Tokyo"], ["London", "New York"], ["Paris", "Tokyo"], ["Cape Town", "Buenos Aires"],
-  ["Moscow", "Beijing"], ["Cairo", "Dubai"], ["Nairobi", "Mumbai"], ["Lagos", "Rio de Janeiro"], ["Seoul", "Singapore"], ["Honolulu", "Auckland"],
-  ["Johannesburg", "Perth"], ["Reykjavik", "New York"], ["Toronto", "Mexico City"], ["Delhi", "Beijing"], ["Athens", "Cairo"], ["Berlin", "Rome"],
-];
 const R = 6371.0088;
 function km(a, b) {
   const [la1, lo1] = C[a].map((x) => (x * Math.PI) / 180), [la2, lo2] = C[b].map((x) => (x * Math.PI) / 180);
@@ -47,61 +38,16 @@ function km(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-// a fixed seeded generator, so the bank is the same on every run
-let s = 20261107;
-const rnd = (lo, hi) => { s = (s * 1103515245 + 12345) % 2147483648; return lo + (s % (hi - lo + 1)); };
-const fmt = (n) => (Number.isInteger(n) ? n.toLocaleString("en-US") : String(n));
-const num = (n) => String(n);
-
 const out = [];
-const add = (category, text, answer, how) => out.push({ id: `e${String(out.length + 1).padStart(3, "0")}`, category, text: `${text} ${ASK}`, answer: num(answer), how });
-
-for (const [a, b] of PAIRS) add("geography", `Estimate: how far is it from ${a} to ${b} in a straight line, in kilometres?`, Math.round(km(a, b) / 10) * 10, `haversine on ${R} km between the city centres (${C[a].join(", ")}) and (${C[b].join(", ")}), to the nearest 10 km`);
-
-for (let i = 0; i < 14; i++) { const x = rnd(213, 989), y = rnd(213, 989); add("maths", `Estimate: what is ${fmt(x)} times ${fmt(y)}?`, x * y, `${x} × ${y}`); }
-for (let i = 0; i < 8; i++) { const x = rnd(31, 99), y = rnd(31, 99), z = rnd(11, 39); add("maths", `Estimate: what is ${x} times ${y} times ${z}?`, x * y * z, `${x} × ${y} × ${z}`); }
-for (let i = 0; i < 8; i++) { const x = rnd(1201, 9899), y = rnd(17, 89); add("maths", `Estimate: what is ${fmt(x)} divided by ${y}, to one decimal place?`, Math.round((x / y) * 10) / 10, `${x} ÷ ${y}, rounded to 0.1`); }
-
-for (let i = 0; i < 8; i++) { const d = rnd(11, 97); add("science", `Estimate: how many seconds are there in ${d} days?`, d * 86400, `${d} × 86,400`); }
-for (let i = 0; i < 6; i++) { const t = rnd(3, 59); add("science", `Estimate: light travels about 299,792 kilometres a second. How many kilometres does it travel in ${t} minutes?`, t * 60 * 299792, `${t} × 60 × 299,792`); }
-for (let i = 0; i < 6; i++) { const f = rnd(-40, 450); add("science", `Estimate: what is ${f} degrees Fahrenheit in degrees Celsius, to one decimal place?`, Math.round(((f - 32) * 5) / 9 * 10) / 10 || 0, `(${f} − 32) × 5 ÷ 9, rounded to 0.1`); }
-for (let i = 0; i < 6; i++) { const lb = rnd(7, 480); add("science", `Estimate: one pound is 453.592 grams. How many grams are ${lb} pounds, to the nearest gram?`, Math.round(lb * 453.592), `${lb} × 453.592`); }
-for (let i = 0; i < 4; i++) { const h = rnd(2, 40); add("science", `Estimate: sound travels about 343 metres a second in air. How far does it travel in ${h} minutes, in metres?`, h * 60 * 343, `${h} × 60 × 343`); }
-
-// fixed measurements, each with its source
-const FACTS = [
-  ["geography", "Estimate: how tall is Mount Kilimanjaro, in metres?", 5895, "Tanzania National Parks"],
-  ["geography", "Estimate: how tall is Aconcagua, in metres?", 6961, "Instituto Geográfico Nacional (Argentina)"],
-  ["geography", "Estimate: how tall is Denali, in metres?", 6190, "USGS, 2015 survey"],
-  ["geography", "Estimate: how tall is K2, in metres?", 8611, "Survey of Pakistan"],
-  ["geography", "Estimate: how tall is Mount Elbrus, in metres?", 5642, "Encyclopaedia Britannica"],
-  ["geography", "Estimate: how tall is Mount Fuji, in metres?", 3776, "Geospatial Information Authority of Japan"],
-  ["geography", "Estimate: how tall is Ben Nevis, in metres?", 1345, "Ordnance Survey"],
-  ["geography", "Estimate: how tall is Mount Kenya, in metres?", 5199, "Kenya Wildlife Service"],
-  ["geography", "Estimate: how high is Angel Falls, the tallest waterfall, in metres?", 979, "Encyclopaedia Britannica"],
-  ["geography", "Estimate: how deep is Lake Baikal at its deepest, in metres?", 1642, "Encyclopaedia Britannica"],
-  ["geography", "Estimate: how tall is Mount Everest, in metres?", 8849, "China–Nepal joint survey, 2020"],
-  ["geography", "Estimate: how tall is the Matterhorn, in metres?", 4478, "swisstopo"],
-  ["science", "Estimate: how tall is the Burj Khalifa, in metres?", 828, "CTBUH"],
-  ["science", "Estimate: how far is the Moon from Earth on average, in kilometres?", 384400, "NASA"],
-  ["science", "Estimate: how long is Earth's equator, in kilometres?", 40075, "NASA Earth fact sheet"],
-  ["science", "Estimate: how many days does Mars take to go round the Sun?", 687, "NASA Mars fact sheet"],
-  ["science", "Estimate: what is Jupiter's diameter at its equator, in kilometres?", 142984, "NASA Jupiter fact sheet"],
-  ["science", "Estimate: how many bones are in an adult human body?", 206, "standard anatomy"],
-  ["science", "Estimate: how many teeth does an adult dog have?", 42, "standard veterinary anatomy"],
-  ["science", "Estimate: at what temperature does iron melt, in degrees Celsius?", 1538, "CRC Handbook"],
-  ["science", "Estimate: what is the boiling point of ethanol, in degrees Celsius, to one decimal place?", 78.4, "CRC Handbook (78.37)"],
-  ["history", "Estimate: in what year was Magna Carta sealed?", 1215, "British Library"],
-  ["history", "Estimate: in what year did Ghana become independent?", 1957, "6 March 1957"],
-  ["history", "Estimate: in what year did the Berlin Wall fall?", 1989, "9 November 1989"],
-  ["history", "Estimate: in what year did the Titanic sink?", 1912, "15 April 1912"],
-  ["history", "Estimate: how many years did the Hundred Years' War actually last?", 116, "1337 to 1453"],
-  ["animals", "Estimate: how many legs does a lobster have, counting its claws?", 10, "decapod: ten legs"],
-  ["animals", "Estimate: how many hearts does an octopus have?", 3, "standard zoology"],
-  ["animals", "Estimate: how many vertebrae are in a giraffe's neck?", 7, "standard zoology"],
-];
-for (const [cat, text, a, src] of FACTS) add(cat, text, a, `fixed: ${src}`);
-
-writeFileSync(OUT, JSON.stringify({ note: "Estimate questions for a rule-7 duel's fourth round (arena signed::ESTIMATE_ROUND). Built by apps/web/scripts/estimate-bank.mjs: every answer is computed there, or a fixed measurement with its source. The closer guess wins.", questions: out }, null, 1) + "\n");
+const names = Object.keys(C);
+// every pair of cities at least 150 km apart, each new city's pairs after all before it (a city added to
+// the end of C only adds ids)
+for (let j = 1; j < names.length; j++) for (let i = 0; i < j; i++) {
+  const [a, b] = [names[i], names[j]];
+  const d = Math.round(km(a, b));
+  if (d < 150) continue;
+  out.push({ id: `d${String(out.length + 1).padStart(4, "0")}`, category: "geography", text: `This is not a riddle, just a guess: how far is it from ${a} to ${b} in a straight line, in kilometres? Give one number.`, answer: String(d), how: `haversine on ${R} km between (${C[a].join(", ")}) and (${C[b].join(", ")}), to the nearest km` });
+}
+writeFileSync(OUT, JSON.stringify({ note: "Estimate questions for a rule-7 duel's fourth round (arena signed::ESTIMATE_ROUND): straight-line distances between city centres, computed by apps/web/scripts/estimate-bank.mjs. Each pet gets its own question; the smaller proportional error wins.", questions: out }, null, 1) + "\n");
 const by = out.reduce((m, q) => ((m[q.category] = (m[q.category] ?? 0) + 1), m), {});
 console.log(out.length, by);

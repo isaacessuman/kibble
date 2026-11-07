@@ -650,11 +650,12 @@ pub fn rounds_line_as(pick: Pick, by: Decided, round: u8, names: (&str, &str), p
 // ------------------------------------------------------------------- the estimate round (7 Nov)
 //
 // Rule 7 (7 Nov, Isaac: 12 of 16 duels drew, two pets of one brain size both knowing every riddle): rule 5,
-// and when its three rounds end level (both right, or both wrong in round 3) a fourth round is played on
-// an estimate question with a number for its answer (the fourth pool), like a pub quiz's tie-breaker. Both
-// pets answer it as they answer a riddle, in that round's moods; no judge is asked: the contract reads the
-// last number in each signed answer and the closer guess wins. A guess nobody can read loses to one that
-// can be read; the same distance (or no guess from either) goes to that round's seed.
+// and when its three rounds end level (both right, or both wrong in round 3) a fourth round settles it.
+// Two copies of one model give one answer to one question (measured: the same number 72% of the time),
+// so each pet gets its own question from the estimate pool (a straight-line distance with one number for
+// its answer), both drawn by that round's seed. No judge: the contract reads each signed answer's number
+// and the smaller proportional error wins (how many times too high or too low). A guess nobody can read
+// loses to one that can; the same error, or no number from either, is a draw.
 
 /// The round an estimate is played in: after MAX_ROUNDS tied rounds.
 pub const ESTIMATE_ROUND: u8 = 4;
@@ -757,41 +758,50 @@ pub fn guess_words(milli: u128) -> String {
     out
 }
 
-/// Who an estimate round goes to, from the true answer and both guesses (thousandths), and the round
-/// seed's tie bit: the closer guess; a guess against none; else the seed. How: "closer", "only_guess" or
-/// "seed".
-pub fn closest(truth: u128, a: Option<u128>, b: Option<u128>, tie_to_b: bool) -> (Pick, &'static str) {
-    let seed = if tie_to_b { Pick::B } else { Pick::A };
-    match (a, b) {
-        (Some(x), Some(y)) => {
-            let (da, db) = (x.abs_diff(truth), y.abs_diff(truth));
-            if da < db {
+/// How far a guess is from the truth, as a ratio (how many times too high or too low): (larger, smaller)
+/// of the two, compared by cross-multiplying. None for no guess, or a guess or truth of 0 (as far off as it
+/// gets).
+fn error_ratio(truth: u128, guess: Option<u128>) -> Option<(u128, u128)> {
+    let g = guess?;
+    if g == 0 || truth == 0 {
+        return None;
+    }
+    Some((g.max(truth), g.min(truth)))
+}
+
+/// Who an estimate round goes to, each pet on its own question (truth, guess), in thousandths: the
+/// smaller proportional error; a guess against none; else a draw. How: "closer", "only_guess" or "tie".
+pub fn closer_of(a: (u128, Option<u128>), b: (u128, Option<u128>)) -> (Pick, &'static str) {
+    match (error_ratio(a.0, a.1), error_ratio(b.0, b.1)) {
+        (Some((ha, la)), Some((hb, lb))) => {
+            // ha/la against hb/lb: at most 10^18 each, so the products fit in u128
+            let (x, y) = (ha * lb, hb * la);
+            if x < y {
                 (Pick::A, "closer")
-            } else if db < da {
+            } else if y < x {
                 (Pick::B, "closer")
             } else {
-                (seed, "seed")
+                (Pick::Draw, "tie")
             }
         }
         (Some(_), None) => (Pick::A, "only_guess"),
         (None, Some(_)) => (Pick::B, "only_guess"),
-        (None, None) => (seed, "seed"),
+        (None, None) => (Pick::Draw, "tie"),
     }
 }
 
-/// The estimate round's line in the reason: "Tied in all 3 rounds; closest guess wins: Maple said 120,
-/// Judge 200, the answer is 150." (lib/duel-rule.ts estimateLine)
-pub fn estimate_line(pick: Pick, how: &str, names: (&str, &str), guesses: (Option<u128>, Option<u128>), truth: u128) -> String {
+/// The estimate round's line in the reason: "Tied in all 3 rounds; own estimates: Maple said 4,500 (it is
+/// 5,103), Judge said 9,000 (it is 4,712); Maple was closer." (lib/estimate.ts estimateLine)
+pub fn estimate_line(pick: Pick, how: &str, names: (&str, &str), a: (u128, Option<u128>), b: (u128, Option<u128>)) -> String {
     let said = |g: Option<u128>| g.map(guess_words).unwrap_or_else(|| "no number".into());
-    let who = if pick == Pick::B { names.1 } else { names.0 };
-    let tail = match how {
-        "seed" if guesses.0.is_some() => format!("an exact tie, so the draw picked {}.", who),
-        "seed" => format!("neither gave a number, so the draw picked {}.", who),
-        _ => format!("{} wins.", who),
+    let tail = match (pick, how) {
+        (Pick::Draw, _) => "just as close; a draw, stakes back.".to_string(),
+        (Pick::A, _) => format!("{} was closer.", names.0),
+        (Pick::B, _) => format!("{} was closer.", names.1),
     };
     format!(
-        "Tied in all {} rounds; closest guess: {} said {}, {} said {}, the answer is {}; {}",
-        MAX_ROUNDS, names.0, said(guesses.0), names.1, said(guesses.1), guess_words(truth), tail
+        "Tied in all {} rounds; own estimates: {} said {} (it is {}), {} said {} (it is {}); {}",
+        MAX_ROUNDS, names.0, said(a.1), guess_words(a.0), names.1, said(b.1), guess_words(b.0), tail
     )
 }
 

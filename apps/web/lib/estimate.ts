@@ -1,8 +1,12 @@
-/* The estimate round (arena rule 7, 7 Nov): when a moods duel's three rounds end level, both pets answer one
-   question with a number for its answer (content/estimates.json, the arena's fourth pool) and the closer guess
-   wins, like a pub quiz's tie-breaker. No judge: the contract reads each signed answer's number. These are its
-   rules byte for byte (contracts/arena/src/signed.rs guess_of, closest, estimate_line), so the app shows what
-   the chain decides; lib/estimate.test.ts holds the contract's test table. */
+/* The estimate round (arena rule 7, 7 Nov): when a moods duel's three rounds end level, each pet answers its
+   own question with a number for its answer (content/estimates.json, the arena's fourth pool: straight-line
+   distances), both drawn by the round's seed, and the smaller proportional error wins. One shared question
+   doesn't do it: two pets of one brain gave the same number 72% of the time (content/estimates-probe.json).
+   No judge: the contract reads each signed answer's number. These are its rules byte for byte
+   (contracts/arena/src/signed.rs guess_of, closer_of, estimate_line; draw.rs estimate_picks), so the app shows
+   what the chain decides; lib/estimate.test.ts holds the contract's test table. */
+import { createHash } from "node:crypto";
+import { duelPick, roundPick } from "./duel-pools";
 
 /** The round an estimate is played in: after the three tied rounds. */
 export const ESTIMATE_ROUND = 4;
@@ -62,25 +66,33 @@ export function guessWords(milli: bigint): string {
   return frac > 0n ? `${whole}.${frac.toString().padStart(3, "0").replace(/0+$/, "")}` : whole;
 }
 
-const dist = (x: bigint, y: bigint) => (x > y ? x - y : y - x);
+/** The round's two questions (`draw::estimate_picks`): pet A's the seed's pick, pet B's from sha256(seed ‖ "b"),
+    never A's while the pool has another. */
+export function estimatePicks(seedHex: string, size: number): { a: number; b: number } {
+  const a = duelPick(seedHex, size);
+  const bSeed = createHash("sha256").update(Buffer.concat([Buffer.from(seedHex, "hex"), Buffer.from("b")])).digest("hex");
+  return { a, b: roundPick(bSeed, size, [a]) };
+}
 
-/** Who the estimate goes to (`signed::closest`): the closer guess; a guess against none; else the round
-    seed's tie bit. */
-export function closest(truth: bigint, a: bigint | null, b: bigint | null, tieToB: boolean): { winner: "a" | "b"; by: "closer" | "only_guess" | "seed" } {
-  const seed = tieToB ? "b" : "a";
-  if (a !== null && b !== null) {
-    const da = dist(a, truth), db = dist(b, truth);
-    return da < db ? { winner: "a", by: "closer" } : db < da ? { winner: "b", by: "closer" } : { winner: seed, by: "seed" };
+/** A guess's error as a ratio (larger, smaller), or null for none, or a 0 (as far off as it gets). */
+const ratio = (truth: bigint, guess: bigint | null): [bigint, bigint] | null => (guess === null || guess === 0n || truth === 0n ? null : guess > truth ? [guess, truth] : [truth, guess]);
+
+/** Who the estimate goes to (`signed::closer_of`), each pet on its own question: the smaller proportional
+    error; a guess against none; else a draw. */
+export function closerOf(a: { truth: bigint; guess: bigint | null }, b: { truth: bigint; guess: bigint | null }): { winner: "a" | "b" | "draw"; by: "closer" | "only_guess" | "tie" } {
+  const ra = ratio(a.truth, a.guess), rb = ratio(b.truth, b.guess);
+  if (ra && rb) {
+    const x = ra[0] * rb[1], y = rb[0] * ra[1];
+    return x < y ? { winner: "a", by: "closer" } : y < x ? { winner: "b", by: "closer" } : { winner: "draw", by: "tie" };
   }
-  if (a !== null) return { winner: "a", by: "only_guess" };
-  if (b !== null) return { winner: "b", by: "only_guess" };
-  return { winner: seed, by: "seed" };
+  if (ra) return { winner: "a", by: "only_guess" };
+  if (rb) return { winner: "b", by: "only_guess" };
+  return { winner: "draw", by: "tie" };
 }
 
 /** The estimate's line in the duel's reason (`signed::estimate_line`). */
-export function estimateLine(winner: "a" | "b", by: "closer" | "only_guess" | "seed", names: { a: string; b: string }, guesses: { a: bigint | null; b: bigint | null }, truth: bigint): string {
+export function estimateLine(winner: "a" | "b" | "draw", names: { a: string; b: string }, a: { truth: bigint; guess: bigint | null }, b: { truth: bigint; guess: bigint | null }): string {
   const said = (g: bigint | null) => (g === null ? "no number" : guessWords(g));
-  const who = winner === "b" ? names.b : names.a;
-  const tail = by === "seed" ? (guesses.a !== null ? `an exact tie, so the draw picked ${who}.` : `neither gave a number, so the draw picked ${who}.`) : `${who} wins.`;
-  return `Tied in all 3 rounds; closest guess: ${names.a} said ${said(guesses.a)}, ${names.b} said ${said(guesses.b)}, the answer is ${guessWords(truth)}; ${tail}`;
+  const tail = winner === "draw" ? "just as close; a draw, stakes back." : `${names[winner]} was closer.`;
+  return `Tied in all 3 rounds; own estimates: ${names.a} said ${said(a.guess)} (it is ${guessWords(a.truth)}), ${names.b} said ${said(b.guess)} (it is ${guessWords(b.truth)}); ${tail}`;
 }

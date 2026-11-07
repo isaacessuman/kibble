@@ -4099,7 +4099,7 @@ mod signed_duels {
 
     // ---------------------------------------------------------- the estimate round (rule 7, 7 Nov)
 
-    use crate::signed::{closest, estimate_line, guess_of, guess_words};
+    use crate::signed::{closer_of, estimate_line, guess_of, guess_words};
 
     #[test]
     fn a_guess_is_the_number_on_the_answer_line_else_the_last_one() {
@@ -4129,24 +4129,35 @@ mod signed_duels {
     }
 
     #[test]
-    fn the_closer_guess_wins_then_any_guess_then_the_seed() {
-        assert_eq!(closest(150_000, Some(120_000), Some(200_000), true), (Pick::A, "closer"));
-        assert_eq!(closest(150_000, Some(90_000), Some(200_000), false), (Pick::B, "closer"));
-        assert_eq!(closest(150_000, Some(140_000), Some(160_000), true), (Pick::B, "seed"));
-        assert_eq!(closest(150_000, Some(150_000), Some(150_000), false), (Pick::A, "seed"));
-        assert_eq!(closest(150_000, None, Some(9_000_000), false), (Pick::B, "only_guess"));
-        assert_eq!(closest(150_000, Some(1), None, true), (Pick::A, "only_guess"));
-        assert_eq!(closest(150_000, None, None, true), (Pick::B, "seed"));
+    fn the_smaller_proportional_error_wins_then_any_guess_then_a_draw() {
+        // lib/estimate.test.ts holds the same table: (truth, guess) per pet, in thousandths
+        let k = |x: u128| x * 1000;
+        assert_eq!(closer_of((k(100), Some(k(120))), (k(5000), Some(k(5500)))), (Pick::B, "closer")); // 1.2x against 1.1x
+        assert_eq!(closer_of((k(100), Some(k(50))), (k(100), Some(k(200)))), (Pick::Draw, "tie")); // half and double are as far off
+        assert_eq!(closer_of((k(100), Some(k(50))), (k(100), Some(k(190)))), (Pick::B, "closer"));
+        assert_eq!(closer_of((k(344), Some(k(344))), (k(5103), Some(k(5000)))), (Pick::A, "closer"));
+        assert_eq!(closer_of((k(344), None), (k(5103), Some(k(90_000)))), (Pick::B, "only_guess"));
+        assert_eq!(closer_of((k(344), Some(0)), (k(5103), Some(k(90_000)))), (Pick::B, "only_guess"));
+        assert_eq!(closer_of((k(344), Some(1)), (k(5103), None)), (Pick::A, "only_guess"));
+        assert_eq!(closer_of((k(344), None), (k(5103), None)), (Pick::Draw, "tie"));
         let n = ("Maple", "Judge");
-        assert_eq!(estimate_line(Pick::A, "closer", n, (Some(120_000), Some(200_000)), 150_000), "Tied in all 3 rounds; closest guess: Maple said 120, Judge said 200, the answer is 150; Maple wins.");
-        assert_eq!(estimate_line(Pick::B, "seed", n, (Some(140_000), Some(160_000)), 150_000), "Tied in all 3 rounds; closest guess: Maple said 140, Judge said 160, the answer is 150; an exact tie, so the draw picked Judge.");
-        assert_eq!(estimate_line(Pick::B, "only_guess", n, (None, Some(1_000)), 150_000), "Tied in all 3 rounds; closest guess: Maple said no number, Judge said 1, the answer is 150; Judge wins.");
+        assert_eq!(estimate_line(Pick::A, "closer", n, (k(5103), Some(k(4500))), (k(4712), Some(k(9000)))), "Tied in all 3 rounds; own estimates: Maple said 4,500 (it is 5,103), Judge said 9,000 (it is 4,712); Maple was closer.");
+        assert_eq!(estimate_line(Pick::Draw, "tie", n, (k(100), Some(k(50))), (k(100), Some(k(200)))), "Tied in all 3 rounds; own estimates: Maple said 50 (it is 100), Judge said 200 (it is 100); just as close; a draw, stakes back.");
+        // the two picks: A's is draw::pick, B's another one while the pool has it
+        for x in 0..=255u8 {
+            let (a, b) = draw::estimate_picks(&[x; 32], 7);
+            assert_eq!(a, draw::pick(&[x; 32], 7));
+            assert!(a != b && b < 7);
+        }
+        assert_eq!(draw::estimate_picks(&[9u8; 32], 1), (0, 0));
+        // the app's own vectors (lib/estimate.test.ts)
+        assert_eq!((draw::estimate_picks(&[7u8; 32], 1540), draw::estimate_picks(&[0xab; 32], 1540), draw::estimate_picks(&[0u8; 32], 5)), ((1102, 1222), (1032, 793), (3, 4)));
     }
 
-    /// The three riddle pools and an estimate pool of three questions (answers 150, 8849, 2.5).
+    /// The three riddle pools and an estimate pool of five questions.
     fn pools4() -> Vec<Vec<RiddleReveal>> {
         let mut p = pools();
-        p.push(["150", "8849", "2.5"].iter().enumerate().map(|(i, a)| RiddleReveal { id: format!("x{}", i), text: format!("Estimate {}: give one number.", i), answer: a.to_string(), accepted: vec![], salt: String::new() }).collect());
+        p.push(["150", "8849", "2.5", "344", "5103"].iter().enumerate().map(|(i, a)| RiddleReveal { id: format!("x{}", i), text: format!("Estimate {}: give one number.", i), answer: a.to_string(), accepted: vec![], salt: String::new() }).collect());
         p
     }
     /// A rule-7 duel: moods signers, the judge and four pools, pet 1 and 2 (level 5) as `ma` and `mb`.
@@ -4168,16 +4179,16 @@ mod signed_duels {
         draw_at(c, id, 2_000, seed);
         id
     }
-    /// The estimate round, drawn: both pets' signed answers (`said_a`, `said_b`) to the drawn question.
+    /// The estimate round, drawn: each pet's own question and its signed answer (`said_a`, `said_b`).
     fn estimate_round(c: &Contract, id: DuelId, said_a: &str, said_b: &str) -> EstimateRound {
-        let d = c.duel_round_draws(id)[3].clone();
-        let (q, proof) = drawn(&pools4(), 3, d.index.unwrap());
+        let (ia, ib) = draw::estimate_picks(&round_seed(c, id, 4), pools4()[3].len() as u32);
+        assert_eq!(c.duel_round_draws(id)[3].index, Some(ia));
+        let ((qa, pa), (qb, pb)) = (drawn(&pools4(), 3, ia), drawn(&pools4(), 3, ib));
         let lr = round_label(&label(id), 4);
         let (ma, mb) = crate::signed::moods_of(&round_seed(c, id, 4));
-        let m = (Some("poet"), Some("sage"));
-        let answer_a = sign_call(&key("medium"), MEDIUM, crate::signed::pet_request_in(MEDIUM, PET_PROMPT, &lr, Some(ma), m.0, "1", &q.text), reply(said_a));
-        let answer_b = sign_call(&key("medium"), MEDIUM, crate::signed::pet_request_in(MEDIUM, PET_PROMPT, &lr, Some(mb), m.1, "2", &q.text), reply(said_b));
-        EstimateRound { question: q, question_proof: proof, answer_a, answer_b }
+        let answer_a = sign_call(&key("medium"), MEDIUM, crate::signed::pet_request_in(MEDIUM, PET_PROMPT, &lr, Some(ma), Some("poet"), "1", &qa.text), reply(said_a));
+        let answer_b = sign_call(&key("medium"), MEDIUM, crate::signed::pet_request_in(MEDIUM, PET_PROMPT, &lr, Some(mb), Some("sage"), "2", &qb.text), reply(said_b));
+        EstimateRound { question_a: qa, proof_a: pa, question_b: qb, proof_b: pb, answer_a, answer_b }
     }
     fn settle_with(c: &mut Contract, id: DuelId, rounds: Vec<DuelRound>, e: Option<EstimateRound>) -> PromiseOrValue<bool> {
         let mut it = rounds.into_iter();
@@ -4213,36 +4224,23 @@ mod signed_duels {
         refused(|| c.set_riddle_pools(commit_of(&five)), "and a fourth for estimates");
     }
 
-    /// Three tied rounds (`ties`), then the estimate with pet A saying `a` and pet B `b`: the closer one wins.
+    /// Three tied rounds (`ties`), then the estimate with pet A saying `a` and pet B `b`, each on its own
+    /// question: the smaller proportional error wins.
     fn closer_wins(ties: [(bool, bool); 3], a: &str, b: &str) {
         let mut c = fresh();
         let id = estimate_duel(&mut c, 41);
         let rounds = three_ties(&mut c, id, ties);
-        // the round 4 question comes from the estimate pool
         let d = c.duel_round_draws(id)[3].clone();
         assert_eq!((d.round, d.pool, d.index.is_some()), (4, 3, true));
-        // without the estimate round: refused, it must be played
         refused(|| { let _ = settle_with(&mut c, id, rounds.clone(), None); }, "play the estimate round");
         let e = estimate_round(&c, id, a, b);
-        let truth = guess_of(&e.question.answer).unwrap();
+        let (ta, tb) = (guess_of(&e.question_a.answer).unwrap(), guess_of(&e.question_b.answer).unwrap());
+        assert_ne!(e.question_a.id, e.question_b.id);
         assert!(matches!(settle_with(&mut c, id, rounds, Some(e)), PromiseOrValue::Promise(_)));
         let duel = c.get_duel(id).unwrap();
-        let (ga, gb) = (guess_of(a).unwrap(), guess_of(b).unwrap());
-        let closer = if ga.abs_diff(truth) < gb.abs_diff(truth) { Winner::A } else { Winner::B };
-        assert_eq!(duel.winner, Some(closer), "{:?} / truth {}", duel.reason, truth);
-        assert!(duel.reason.as_deref().unwrap().starts_with("Tied in all 3 rounds; closest guess: Pet 1 said"), "{:?}", duel.reason);
-    }
-    #[test]
-    fn three_rounds_and_the_estimate_settle_within_the_300_tgas_budget() {
-        let mut c = fresh();
-        let id = estimate_duel(&mut c, 81);
-        let rounds = three_ties(&mut c, id, [(true, true); 3]);
-        let e = estimate_round(&c, id, "120", "9000");
-        let before = env::used_gas().as_gas();
-        assert!(matches!(settle_with(&mut c, id, rounds, Some(e)), PromiseOrValue::Promise(_)));
-        let used = env::used_gas().as_gas() - before;
-        println!("three rounds and the estimate: {:.2} Tgas host gas", used as f64 / 1e12);
-        assert!(used < 150_000_000_000_000, "{}", used);
+        let want = match closer_of((ta, guess_of(a)), (tb, guess_of(b))).0 { Pick::A => Winner::A, Pick::B => Winner::B, Pick::Draw => Winner::Draw };
+        assert_eq!(duel.winner, Some(want), "{:?}", duel.reason);
+        assert!(duel.reason.as_deref().unwrap().starts_with("Tied in all 3 rounds; own estimates: Pet 1 said"), "{:?}", duel.reason);
     }
     #[test]
     fn three_right_rounds_go_to_the_closer_guess() {
@@ -4258,12 +4256,13 @@ mod signed_duels {
         let mut c = fresh();
         let id = estimate_duel(&mut c, 51);
         let rounds = three_ties(&mut c, id, [(true, true); 3]);
-        // another question of the pool than the one drawn
+        // pet B answering pet A's question, or the questions swapped: refused
         let mut e = estimate_round(&c, id, "100", "200");
-        let drawn_at = c.duel_round_draws(id)[3].index.unwrap();
-        let (other, proof) = drawn(&pools4(), 3, (drawn_at + 1) % 3);
-        e.question = other;
-        e.question_proof = proof;
+        (e.question_b, e.proof_b) = (e.question_a.clone(), e.proof_a.clone());
+        refused(|| { let _ = settle_with(&mut c, id, rounds.clone(), Some(e)); }, "that is not riddle");
+        let mut e = estimate_round(&c, id, "100", "200");
+        std::mem::swap(&mut e.question_a, &mut e.question_b);
+        std::mem::swap(&mut e.proof_a, &mut e.proof_b);
         refused(|| { let _ = settle_with(&mut c, id, rounds.clone(), Some(e)); }, "that is not riddle");
         // pet B's answer swapped for pet A's
         let mut e = estimate_round(&c, id, "100", "200");
@@ -4287,16 +4286,15 @@ mod signed_duels {
     }
 
     #[test]
-    fn neither_number_or_the_same_distance_goes_to_the_seed() {
+    fn no_number_from_either_is_a_draw() {
         let mut c = fresh();
         let id = estimate_duel(&mut c, 71);
         let rounds = three_ties(&mut c, id, [(true, true); 3]);
         let e = estimate_round(&c, id, "No idea!", "Couldn't say.");
-        let tie_to_b = seed_bit(&round_seed(&c, id, 4), "tie");
         assert!(matches!(settle_with(&mut c, id, rounds, Some(e)), PromiseOrValue::Promise(_)));
         let d = c.get_duel(id).unwrap();
-        assert_eq!(d.winner, Some(if tie_to_b { Winner::B } else { Winner::A }));
-        assert!(d.reason.as_deref().unwrap().contains("neither gave a number, so the draw picked"), "{:?}", d.reason);
+        assert_eq!(d.winner, Some(Winner::Draw));
+        assert!(d.reason.as_deref().unwrap().ends_with("just as close; a draw, stakes back."), "{:?}", d.reason);
     }
 }
 

@@ -356,9 +356,9 @@ const RULE_MOODS: u8 = 5;
 /// what the pets contract recorded for them when the duel was pinned, on a seed drawn on chain after
 /// betting closes (`fight_duel`), and the fight's result settles the duel in the same receipt.
 const RULE_COMBAT: u8 = 6;
-/// Rule 7 (7 Nov, Isaac: 12 of 16 duels drew): rule 5, and three tied rounds go to an estimate round (the
-/// fourth pool's number question): the closer guess wins (`signed::closest`). Pinned where rule 5 would
-/// be, when the pools pinned have the estimate pool.
+/// Rule 7 (7 Nov, Isaac: 12 of 16 duels drew): rule 5, and three tied rounds go to an estimate round: each
+/// pet answers its own number question from the fourth pool, and the smaller proportional error wins
+/// (`signed::closer_of`). Pinned where rule 5 would be, when the pools pinned have the estimate pool.
 const RULE_ESTIMATE: u8 = 7;
 /// What `fight_duel` must be given: the fight, its event and the settlement's payouts.
 pub const FIGHT_GAS: Gas = Gas::from_tgas(200);
@@ -841,14 +841,16 @@ pub struct DuelRound {
     pub panel: Option<JudgePanel>,
 }
 
-/// A rule-7 duel's estimate round at settlement (signed::ESTIMATE_ROUND): the question drawn for it from the
-/// estimate pool with its Merkle proof, and both pets' signed answers, naming "<label>:round:4". No judge:
-/// the contract reads each answer's last number.
+/// A rule-7 duel's estimate round at settlement (signed::ESTIMATE_ROUND): the two questions its seed drew
+/// from the estimate pool (`draw::estimate_picks`), each with its Merkle proof, and each pet's signed
+/// answer to its own, naming "<label>:round:4". No judge: the contract reads each answer's number.
 #[near(serializers = [json])]
 #[derive(Clone, Debug)]
 pub struct EstimateRound {
-    pub question: RiddleReveal,
-    pub question_proof: Vec<String>,
+    pub question_a: RiddleReveal,
+    pub proof_a: Vec<String>,
+    pub question_b: RiddleReveal,
+    pub proof_b: Vec<String>,
     pub answer_a: SignedCall,
     pub answer_b: SignedCall,
 }
@@ -1740,28 +1742,33 @@ impl Contract {
             }
             let (pick, by, decided_in) = signed::decide_rounds_as(&flags, personal).unwrap_or_else(|e| env::panic_str(&e));
             let names: (String, String) = side_get(StorageKey::DuelNames, &duel_id).unwrap_or_else(|| (format!("pet {}", duel.pet_a), format!("pet {}", duel.pet_b)));
-            // rule 7: three tied rounds go to the estimate round, which always has a winner
+            // rule 7: three tied rounds go to the estimate round, each pet on its own question
             let tied = pick == signed::Pick::Draw && decided_in == MAX_ROUNDS;
             if rule == Some(RULE_ESTIMATE) && tied {
                 let e = estimate.unwrap_or_else(|| env::panic_str("Tied in all 3 rounds: play the estimate round (draw_duel_riddle with round 4) and pass it as `estimate`"));
                 let r = ESTIMATE_ROUND;
                 let at = |x: String| -> ! { env::panic_str(&format!("Estimate round: {}", x)) };
                 let d = round_draw(duel_id, r).filter(|d| d.seed.is_some()).unwrap_or_else(|| at("draw it first (draw_duel_riddle with round 4)".into()));
-                check_drawn(&d, r, &e.question, &e.question_proof);
                 let seed = seed_of(&d);
+                // each pet's own question, both from the round's seed
+                let (ia, ib) = draw::estimate_picks(&seed, pool_version(d.pools).sizes[d.pool as usize]);
+                check_drawn(&DuelDraw { index: Some(ia), ..d.clone() }, r, &e.question_a, &e.proof_a);
+                check_drawn(&DuelDraw { index: Some(ib), ..d.clone() }, r, &e.question_b, &e.proof_b);
                 let lr = signed::round_label(&label, r);
                 let moods = signed::moods_of(&seed);
-                let (ans_a, ca) = signed::check_answer_in(&sa, &e.answer_a, &lr, Some(moods.0), mind_a, &duel.pet_a, &e.question.text).unwrap_or_else(|x| at(format!("Pet A: {}", x)));
-                let (ans_b, cb) = signed::check_answer_in(&sb, &e.answer_b, &lr, Some(moods.1), mind_b, &duel.pet_b, &e.question.text).unwrap_or_else(|x| at(format!("Pet B: {}", x)));
-                let truth = signed::guess_of(&e.question.answer).unwrap_or_else(|| at("the question's answer is not a number".into()));
+                let (ans_a, ca) = signed::check_answer_in(&sa, &e.answer_a, &lr, Some(moods.0), mind_a, &duel.pet_a, &e.question_a.text).unwrap_or_else(|x| at(format!("Pet A: {}", x)));
+                let (ans_b, cb) = signed::check_answer_in(&sb, &e.answer_b, &lr, Some(moods.1), mind_b, &duel.pet_b, &e.question_b.text).unwrap_or_else(|x| at(format!("Pet B: {}", x)));
+                let truth = |q: &RiddleReveal| signed::guess_of(&q.answer).unwrap_or_else(|| at(format!("question {}'s answer is not a number", q.id)));
+                let (ta, tb) = (truth(&e.question_a), truth(&e.question_b));
                 let (ga, gb) = (signed::guess_of(&ans_a), signed::guess_of(&ans_b));
-                let (won, how) = signed::closest(truth, ga, gb, signed::seed_bit(&seed, "tie"));
+                let (won, how) = signed::closer_of((ta, ga), (tb, gb));
                 let winner = winner_of(won);
+                let q = |x: &RiddleReveal, i: u32, t: u128, g: Option<u128>, c: &signed::Checked| near_sdk::serde_json::json!({"question_id":x.id,"question_hash":signed::seal(x),"index":i,"truth":U128(t),"guess":g.map(U128),"answer":c.log()});
                 log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_settled_signed","data":{
                     "duel_id":duel_id,"winner":winner,"riddle_id":rounds[0].riddle.id,"riddle_hash":committed,"level_a":pin.level_a,"level_b":pin.level_b,
                     "rule":rule,"minds":minds,"decided_by":"estimate","decided_in":r,"rounds":logs,
-                    "estimate":{"question_id":e.question.id,"question_hash":signed::seal(&e.question),"index":d.index,"moods":moods,"truth":U128(truth),"guess_a":ga.map(U128),"guess_b":gb.map(U128),"by":how,"answer_a":ca.log(),"answer_b":cb.log()}}}));
-                let line = signed::estimate_line(won, how, (&names.0, &names.1), (ga, gb), truth);
+                    "estimate":{"moods":moods,"by":how,"a":q(&e.question_a, ia, ta, ga, &ca),"b":q(&e.question_b, ib, tb, gb, &cb)}}}));
+                let line = signed::estimate_line(won, how, (&names.0, &names.1), (ta, ga), (tb, gb));
                 return self.settle(duel_id, committed, None, winner, signed::byte_cut(&line, 200));
             }
             require!(estimate.is_none(), "The rounds decided the duel: pass no estimate round");
@@ -3116,7 +3123,8 @@ impl Contract {
             let d = if round == ESTIMATE_ROUND {
                 // the estimate round: one question from the estimate pool, by this seed
                 let pool = draw::ESTIMATE_POOL as u8;
-                DuelDraw { pools: first.pools, pool, seed: Some(signed::hex(&seed)), index: Some(draw::pick(&seed, pools.sizes[pool as usize])), drawn_at: Some(now) }
+                // the index shown is pet A's question; pet B's follows from the seed (draw::estimate_picks)
+                DuelDraw { pools: first.pools, pool, seed: Some(signed::hex(&seed)), index: Some(draw::estimate_picks(&seed, pools.sizes[pool as usize]).0), drawn_at: Some(now) }
             } else if is_personal(rule) {
                 // rule 4: the round's pool follows how the rounds before it were tied, which the judges rule
                 // after this draw, so only the seed is drawn; settlement works out the riddle (draw::path_pool)
