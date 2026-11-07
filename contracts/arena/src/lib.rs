@@ -19,7 +19,7 @@ mod signed;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod testsig;
 
-use signed::{RiddleReveal, SignedCall, Signer, MAX_ROUNDS, ROLES, ROLE_JUDGE, ROLE_REFEREE};
+use signed::{RiddleReveal, SignedCall, Signer, ESTIMATE_ROUND, MAX_ROUNDS, ROLES, ROLE_JUDGE, ROLE_REFEREE};
 
 pub type PetId = String;
 pub type DuelId = u64;
@@ -356,6 +356,10 @@ const RULE_MOODS: u8 = 5;
 /// what the pets contract recorded for them when the duel was pinned, on a seed drawn on chain after
 /// betting closes (`fight_duel`), and the fight's result settles the duel in the same receipt.
 const RULE_COMBAT: u8 = 6;
+/// Rule 7 (7 Nov, Isaac: 12 of 16 duels drew): rule 5, and three tied rounds go to an estimate round: each
+/// pet answers its own number question from the fourth pool, and the smaller proportional error wins
+/// (`signed::closer_of`). Pinned where rule 5 would be, when the pools pinned have the estimate pool.
+const RULE_ESTIMATE: u8 = 7;
 /// What `fight_duel` must be given: the fight, its event and the settlement's payouts.
 pub const FIGHT_GAS: Gas = Gas::from_tgas(200);
 /// The fight's own receipt (`finish_fight`): the fight itself is a few thousand integer steps; the payouts
@@ -425,7 +429,15 @@ fn fight_terms(duel_id: DuelId, rules: u8, f: &(fight::Fighter, fight::Fighter))
 }
 /// Whether a duel's rule plays more than one round (sudden death, rule 3, 4 or 5).
 fn plays_rounds(rule: Option<u8>) -> bool {
-    matches!(rule, Some(RULE_SUDDEN_DEATH) | Some(RULE_PERSONAL) | Some(RULE_MOODS))
+    matches!(rule, Some(RULE_SUDDEN_DEATH) | Some(RULE_PERSONAL) | Some(RULE_MOODS) | Some(RULE_ESTIMATE))
+}
+/// Whether a duel's pets answer as their personalities and both wrong plays on (rule 4, 5 and 7).
+fn is_personal(rule: Option<u8>) -> bool {
+    matches!(rule, Some(RULE_PERSONAL) | Some(RULE_MOODS) | Some(RULE_ESTIMATE))
+}
+/// Whether each round's seed gives the pets moods (rule 5 and 7).
+fn is_moody(rule: Option<u8>) -> bool {
+    matches!(rule, Some(RULE_MOODS) | Some(RULE_ESTIMATE))
 }
 /// How a signer version answers: 0 plainly, 1 in character, 2 in character with moods.
 fn signer_mind(v: u32) -> u8 {
@@ -451,7 +463,7 @@ fn draw_asked(duel_id: DuelId, round: u8) -> Option<u64> {
 /// Is a draw of any of the duel's rounds asked for and (as far as anyone can tell) still on its way?
 /// One older than DRAW_RETRY_BLOCKS never landed and holds nothing up.
 fn draw_under_way(duel_id: DuelId) -> bool {
-    (1..=MAX_ROUNDS).any(|r| draw_asked(duel_id, r).is_some_and(|at| env::block_height() < at + DRAW_RETRY_BLOCKS))
+    (1..=ESTIMATE_ROUND).any(|r| draw_asked(duel_id, r).is_some_and(|at| env::block_height() < at + DRAW_RETRY_BLOCKS))
 }
 /// A drawn round's 32-byte seed.
 fn seed_of(d: &DuelDraw) -> Vec<u8> {
@@ -554,10 +566,10 @@ fn clear_duel_sides(duel_id: DuelId) {
     for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt, StorageKey::DuelPins, StorageKey::DuelDraws, StorageKey::DrawHolds, StorageKey::DuelRules, StorageKey::DuelNames, StorageKey::DuelPanels, StorageKey::DuelFrozen, StorageKey::DuelMinds, StorageKey::CombatDuels, StorageKey::DuelFights, StorageKey::FightAsks, StorageKey::FightSeeds] {
         side_del(key, &duel_id);
     }
-    for round in 2..=MAX_ROUNDS {
+    for round in 2..=ESTIMATE_ROUND {
         side_del(StorageKey::DuelRounds, &(duel_id, round));
     }
-    for round in 1..=MAX_ROUNDS {
+    for round in 1..=ESTIMATE_ROUND {
         side_del(StorageKey::DrawAsks, &(duel_id, round));
     }
 }
@@ -778,7 +790,7 @@ pub struct DuelDrawView {
     pub drawn_at: Option<U64>,
     /// the earliest time it may be drawn: its Odds market's close, if one was registered
     pub not_before: Option<U64>,
-    /// the round this riddle is for (1, or 2 and 3 in a sudden-death duel). A personal or moods duel's (rule 4, 5)
+    /// the round this riddle is for (1, or 2 and 3 in a sudden-death duel, and 4 a rule-7 duel's estimate question). A personal or moods duel's (rule 4, 5)
     /// later round has a seed and no index: its pool follows the rounds before it (`draw::path_pool`),
     /// so `pool`, `root` and `size` are then the duel's first pool's, not the round's
     pub round: u8,
@@ -827,6 +839,20 @@ pub struct DuelRound {
     pub verdict: SignedCall,
     /// with a judge panel pinned: judges 2 (and 3) on this round
     pub panel: Option<JudgePanel>,
+}
+
+/// A rule-7 duel's estimate round at settlement (signed::ESTIMATE_ROUND): the two questions its seed drew
+/// from the estimate pool (`draw::estimate_picks`), each with its Merkle proof, and each pet's signed
+/// answer to its own, naming "<label>:round:4". No judge: the contract reads each answer's number.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct EstimateRound {
+    pub question_a: RiddleReveal,
+    pub proof_a: Vec<String>,
+    pub question_b: RiddleReveal,
+    pub proof_b: Vec<String>,
+    pub answer_a: SignedCall,
+    pub answer_b: SignedCall,
 }
 
 /// The riddle pools in force and any change waiting out its day.
@@ -1609,6 +1635,7 @@ impl Contract {
         riddle_proof: Option<Vec<String>>,
         sudden_death: Option<Vec<DuelRound>>,
         panel: Option<JudgePanel>,
+        estimate: Option<EstimateRound>,
     ) -> PromiseOrValue<bool> {
         self.assert_brain();
         let duel = self.duels.get(&duel_id).cloned().expect("No such duel");
@@ -1619,6 +1646,7 @@ impl Contract {
         let more = sudden_death.unwrap_or_default();
         require!(more.is_empty() || plays_rounds(rule), "Only a sudden-death duel plays more rounds");
         require!(panel.is_none() || plays_rounds(rule), "This duel has one judge: pass no panel");
+        require!(estimate.is_none() || rule == Some(RULE_ESTIMATE), "Only a rule-7 duel plays an estimate round");
         let committed = match side_get::<u64, DuelDraw>(StorageKey::DuelDraws, &duel_id) {
             Some(d) => {
                 check_drawn(&d, 1, &riddle, &riddle_proof.unwrap_or_default());
@@ -1635,8 +1663,8 @@ impl Contract {
         if plays_rounds(rule) {
             // rule 4 and 5: each pet is asked as the personality recorded at accept, and both wrong plays
             // on; rule 5: and in the mood each round's seed gives it
-            let personal = matches!(rule, Some(RULE_PERSONAL) | Some(RULE_MOODS));
-            let moody = rule == Some(RULE_MOODS);
+            let personal = is_personal(rule);
+            let moody = is_moody(rule);
             let minds: Option<(String, String)> = if personal { side_get(StorageKey::DuelMinds, &duel_id) } else { None };
             let (mind_a, mind_b) = minds.as_ref().map_or((None, None), |(a, b)| (Some(a.as_str()), Some(b.as_str())));
             let judges = side_get::<u64, (u32, u32)>(StorageKey::DuelPanels, &duel_id).map(|(j2, j3)| (signer_version(j2), signer_version(j3)));
@@ -1713,8 +1741,38 @@ impl Contract {
                 }
             }
             let (pick, by, decided_in) = signed::decide_rounds_as(&flags, personal).unwrap_or_else(|e| env::panic_str(&e));
-            let winner = winner_of(pick);
             let names: (String, String) = side_get(StorageKey::DuelNames, &duel_id).unwrap_or_else(|| (format!("pet {}", duel.pet_a), format!("pet {}", duel.pet_b)));
+            // rule 7: three tied rounds go to the estimate round, each pet on its own question
+            let tied = pick == signed::Pick::Draw && decided_in == MAX_ROUNDS;
+            if rule == Some(RULE_ESTIMATE) && tied {
+                let e = estimate.unwrap_or_else(|| env::panic_str("Tied in all 3 rounds: play the estimate round (draw_duel_riddle with round 4) and pass it as `estimate`"));
+                let r = ESTIMATE_ROUND;
+                let at = |x: String| -> ! { env::panic_str(&format!("Estimate round: {}", x)) };
+                let d = round_draw(duel_id, r).filter(|d| d.seed.is_some()).unwrap_or_else(|| at("draw it first (draw_duel_riddle with round 4)".into()));
+                let seed = seed_of(&d);
+                // each pet's own question, both from the round's seed
+                let (ia, ib) = draw::estimate_picks(&seed, pool_version(d.pools).sizes[d.pool as usize]);
+                check_drawn(&DuelDraw { index: Some(ia), ..d.clone() }, r, &e.question_a, &e.proof_a);
+                check_drawn(&DuelDraw { index: Some(ib), ..d.clone() }, r, &e.question_b, &e.proof_b);
+                let lr = signed::round_label(&label, r);
+                let moods = signed::moods_of(&seed);
+                let (ans_a, ca) = signed::check_answer_in(&sa, &e.answer_a, &lr, Some(moods.0), mind_a, &duel.pet_a, &e.question_a.text).unwrap_or_else(|x| at(format!("Pet A: {}", x)));
+                let (ans_b, cb) = signed::check_answer_in(&sb, &e.answer_b, &lr, Some(moods.1), mind_b, &duel.pet_b, &e.question_b.text).unwrap_or_else(|x| at(format!("Pet B: {}", x)));
+                let truth = |q: &RiddleReveal| signed::guess_of(&q.answer).unwrap_or_else(|| at(format!("question {}'s answer is not a number", q.id)));
+                let (ta, tb) = (truth(&e.question_a), truth(&e.question_b));
+                let (ga, gb) = (signed::guess_of(&ans_a), signed::guess_of(&ans_b));
+                let (won, how) = signed::closer_of((ta, ga), (tb, gb));
+                let winner = winner_of(won);
+                let q = |x: &RiddleReveal, i: u32, t: u128, g: Option<u128>, c: &signed::Checked| near_sdk::serde_json::json!({"question_id":x.id,"question_hash":signed::seal(x),"index":i,"truth":U128(t),"guess":g.map(U128),"answer":c.log()});
+                log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_settled_signed","data":{
+                    "duel_id":duel_id,"winner":winner,"riddle_id":rounds[0].riddle.id,"riddle_hash":committed,"level_a":pin.level_a,"level_b":pin.level_b,
+                    "rule":rule,"minds":minds,"decided_by":"estimate","decided_in":r,"rounds":logs,
+                    "estimate":{"moods":moods,"by":how,"a":q(&e.question_a, ia, ta, ga, &ca),"b":q(&e.question_b, ib, tb, gb, &cb)}}}));
+                let line = signed::estimate_line(won, how, (&names.0, &names.1), (ta, ga), (tb, gb));
+                return self.settle(duel_id, committed, None, winner, signed::byte_cut(&line, 200));
+            }
+            require!(estimate.is_none(), "The rounds decided the duel: pass no estimate round");
+            let winner = winner_of(pick);
             log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_settled_signed","data":{
                 "duel_id":duel_id,"winner":winner,"riddle_id":rounds[0].riddle.id,"riddle_hash":committed,"level_a":pin.level_a,"level_b":pin.level_b,
                 "rule":rule,"minds":minds,"decided_by":by.name(),"decided_in":decided_in,"rounds":logs}}));
@@ -2727,7 +2785,9 @@ impl Contract {
             // both with moods: rule 5
             let mind = signer_mind(signer_a).min(signer_mind(signer_b));
             let personal = mind >= 1;
-            side_set(StorageKey::DuelRules, duel_id, match mind { 0 => RULE_SUDDEN_DEATH, 1 => RULE_PERSONAL, _ => RULE_MOODS });
+            // with moods and the estimate pool in the pools pinned: rule 7, three tied rounds go to an estimate
+            let estimates = pools.is_some_and(|v| pool_version(v).roots.len() > draw::ESTIMATE_POOL);
+            side_set(StorageKey::DuelRules, duel_id, match mind { 0 => RULE_SUDDEN_DEATH, 1 => RULE_PERSONAL, _ if estimates => RULE_ESTIMATE, _ => RULE_MOODS });
             side_set(StorageKey::DuelNames, duel_id, names);
             if personal {
                 side_set(StorageKey::DuelMinds, duel_id, minds);
@@ -3060,7 +3120,12 @@ impl Contract {
             d
         } else {
             let rule = side_get::<u64, u8>(StorageKey::DuelRules, &duel_id);
-            let d = if matches!(rule, Some(RULE_PERSONAL) | Some(RULE_MOODS)) {
+            let d = if round == ESTIMATE_ROUND {
+                // the estimate round: one question from the estimate pool, by this seed
+                let pool = draw::ESTIMATE_POOL as u8;
+                // the index shown is pet A's question; pet B's follows from the seed (draw::estimate_picks)
+                DuelDraw { pools: first.pools, pool, seed: Some(signed::hex(&seed)), index: Some(draw::estimate_picks(&seed, pools.sizes[pool as usize]).0), drawn_at: Some(now) }
+            } else if is_personal(rule) {
                 // rule 4: the round's pool follows how the rounds before it were tied, which the judges rule
                 // after this draw, so only the seed is drawn; settlement works out the riddle (draw::path_pool)
                 DuelDraw { pools: first.pools, pool: first.pool, seed: Some(signed::hex(&seed)), index: None, drawn_at: Some(now) }
@@ -3081,8 +3146,8 @@ impl Contract {
 
     /// Can `round` of the duel be drawn now? Its round-1 record (pinned pools and pool) if so.
     fn drawable(&self, duel_id: DuelId, round: u8) -> Result<DuelDraw, String> {
-        if !(1..=MAX_ROUNDS).contains(&round) {
-            return Err("round is 1, 2 or 3".into());
+        if !(1..=ESTIMATE_ROUND).contains(&round) {
+            return Err("round is 1, 2 or 3 (or 4, a rule-7 duel's estimate)".into());
         }
         let duel = self.duels.get(&duel_id).ok_or("No such duel")?;
         if duel.status != DuelStatus::Accepted {
@@ -3102,8 +3167,12 @@ impl Contract {
                 return Err("Draw in a block after the accept".into());
             }
         } else {
-            if !plays_rounds(side_get::<u64, u8>(StorageKey::DuelRules, &duel_id)) {
+            let rule = side_get::<u64, u8>(StorageKey::DuelRules, &duel_id);
+            if !plays_rounds(rule) {
                 return Err("Only a sudden-death duel plays more rounds".into());
+            }
+            if round == ESTIMATE_ROUND && rule != Some(RULE_ESTIMATE) {
+                return Err("Only a rule-7 duel plays an estimate round".into());
             }
             if round_draw(duel_id, round).is_some() {
                 return Err("Already drawn".into());
@@ -3293,7 +3362,7 @@ impl Contract {
     /// Every round's draw of a duel, in order: round 1 (as `duel_draw`), then rounds 2 and 3 of a
     /// sudden-death duel once drawn.
     pub fn duel_round_draws(&self, duel_id: DuelId) -> Vec<DuelDrawView> {
-        (1..=MAX_ROUNDS).map_while(|r| self.round_view(duel_id, r)).collect()
+        (1..=ESTIMATE_ROUND).map_while(|r| self.round_view(duel_id, r)).collect()
     }
 
     fn round_view(&self, duel_id: DuelId, round: u8) -> Option<DuelDrawView> {

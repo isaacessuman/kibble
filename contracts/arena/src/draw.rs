@@ -12,7 +12,7 @@ use crate::signed::{self, RiddleReveal};
 use near_sdk::env;
 use near_sdk::near;
 
-/// Easy, medium and hard; at most 4096 riddles a pool (30 Oct: the bank grows by about 100 a week). A
+/// Easy, medium and hard (and the estimate pool, ESTIMATE_POOL); at most 4096 riddles a pool (30 Oct: the bank grows by about 100 a week). A
 /// proof is then at most 12 hashes, and a draw is one hash whatever the size.
 pub const POOLS: usize = 3;
 pub const MAX_POOL: u32 = 4096;
@@ -27,9 +27,23 @@ pub struct RiddlePools {
     pub sizes: Vec<u32>,
 }
 
+/// The estimate pool (7 Nov): a fourth pool, of questions with a number for an answer, that a rule-7 duel
+/// plays after three tied rounds (signed::ESTIMATE_ROUND). A pool set may have it or not.
+pub const ESTIMATE_POOL: usize = 3;
+
+/// The estimate round's two questions from its seed: pet A's `pick(seed)`, pet B's from sha256(seed ‖ "b"),
+/// never A's while the pool has another (lib/estimate.ts estimatePicks).
+pub fn estimate_picks(seed: &[u8], size: u32) -> (u32, u32) {
+    let a = pick(seed, size);
+    let mut s = seed.to_vec();
+    s.extend_from_slice(b"b");
+    (a, pick_fresh(&env::sha256_array(&s), size, &[a]))
+}
+
 pub fn check_pools(p: &RiddlePools) -> Result<(), &'static str> {
-    if p.roots.len() != POOLS || p.sizes.len() != POOLS {
-        return Err("Pass three pools (easy, medium, hard): one root and one size each");
+    let n = p.roots.len();
+    if !(n == POOLS || n == POOLS + 1) || p.sizes.len() != n {
+        return Err("Pass three pools (easy, medium, hard), and a fourth for estimates if any: one root and one size each");
     }
     if !p.roots.iter().all(|r| signed::is_hex(r, 64) && *r == r.to_ascii_lowercase()) {
         return Err("Each pool root is 64 lowercase hex characters");

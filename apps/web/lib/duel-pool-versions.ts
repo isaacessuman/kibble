@@ -1,9 +1,10 @@
 import "server-only";
 import { getDoc, putDoc } from "./db";
 import { duelPools, poolsOf, reveal } from "./duel-pools";
-import { leaf, merkleProof } from "./riddle-pool-math";
+import { leaf, merkleProof, merkleRoot } from "./riddle-pool-math";
 import { inPlay } from "./riddle-quality-math";
 import type { Riddle } from "./riddles";
+import estimates from "@content/estimates.json";
 
 /* Versioned duel pools (30 Oct). Version 1 is content/riddles.json and never changes, so every duel pinned
    to it still finds its riddle. Each later version is the checked bank (content/riddles.json plus every
@@ -13,15 +14,22 @@ import type { Riddle } from "./riddles";
    any duel, the public page and pnpm verify can rebuild the very pool a duel was pinned to.
    From 31 Oct each new version is the bank in play (lib/riddle-quality.ts): retired riddles left out, the
    rest filed by their measured difficulty. Retired riddles stay in the checked bank, so an older version
-   that still lists them rebuilds as before. */
+   that still lists them rebuilds as before.
+   From 7 Nov a version may have a fourth pool, the estimate bank (content/estimates.json, every question in id
+   order): a rule-7 duel's estimate round draws from it (lib/estimate.ts). It is proposed once the arena takes
+   four pools; before that upgrade the arena refuses them, and the three are proposed as before. */
 
 const MAX_POOL = 4096;
 const key = (root: string) => `misc-duel-pool-${root}`;
 type Saved = { root: string; size: number; difficulty: number; ids: string[]; at: number };
 
+/** The estimate bank as pool entries: no accepted variants or hint (the contract reads the number). */
+export const estimateList = (): Riddle[] =>
+  estimates.questions.map((q) => ({ id: q.id, text: q.text, answer: q.answer, accepted: [], hint: "", difficulty: 4, category: q.category } as unknown as Riddle)).sort((a, b) => (a.id < b.id ? -1 : 1));
+
 async function bankById(): Promise<Map<string, Riddle>> {
   const { checkedBank } = await import("./riddle-factory");
-  return new Map((await checkedBank()).map((r) => [r.id, r]));
+  return new Map([...(await checkedBank()), ...estimateList()].map((r) => [r.id, r]));
 }
 
 /** The riddles of the pool with this root, in pool order, or null when this server never saw it. */
@@ -45,12 +53,18 @@ export async function duelRiddleFor(draw: { pool: number; root: string; size: nu
   return { riddle: p.riddles[draw.index], proof: merkleProof(leaves, draw.index) };
 }
 
-/** The pools the checked bank in play gives now: easy, medium, hard, each in id order, at most 4096 (the newest). */
-export async function currentPools(): Promise<{ lists: Riddle[][]; roots: string[]; sizes: number[] }> {
+/** The pools the checked bank in play gives now: easy, medium, hard, each in id order, at most 4096 (the
+    newest); with `estimates`, the estimate bank as a fourth. */
+export async function currentPools(estimates = false): Promise<{ lists: Riddle[][]; roots: string[]; sizes: number[] }> {
   const { checkedBank } = await import("./riddle-factory");
   const { riddleQuality } = await import("./riddle-quality");
-  return poolsOf(inPlay(await checkedBank(), await riddleQuality()), MAX_POOL);
+  const three = poolsOf(inPlay(await checkedBank(), await riddleQuality()), MAX_POOL);
+  if (!estimates) return three;
+  const list = estimateList().slice(-MAX_POOL);
+  return { lists: [...three.lists, list], roots: [...three.roots, merkleRoot(list.map((r) => leaf(reveal(r))))], sizes: [...three.sizes, list.length] };
 }
+/** The arena before the estimate upgrade refuses a fourth pool. */
+const refusesFour = (e: unknown) => /Pass three pools/.test(e instanceof Error ? e.message : String(e));
 
 /** Propose the checked bank as the next pool version when it differs from the pools in force and from any
     waiting proposal. Saves each pool's list under its root first, so nothing can be pinned to a pool this
@@ -60,15 +74,27 @@ export async function proposeIfGrown(): Promise<Record<string, unknown>> {
   const { arenaCall } = await import("./arena");
   const chain = (await near().view(ARENA, "riddle_pools", {}).catch(() => null)) as { active: { roots: string[] } | null; pending: { roots: string[] } | null } | null;
   if (!chain) return { proposed: false, why: "could not read the arena's pools" };
-  const next = await currentPools();
+  // four pools (the estimate bank) when the arena takes them; three when it doesn't yet
+  let next = await currentPools(true);
   const same = (r?: { roots: string[] } | null) => !!r && r.roots.join() === next.roots.join();
   if (same(chain.active) || same(chain.pending)) return { proposed: false, why: "the pools in force or waiting are already the checked bank", sizes: next.sizes };
   // a newer proposal would replace the waiting one and restart its day; with the quality verdict moving
   // every hour that could keep any version from ever coming into force, so one waits its day first
   if (chain.pending) return { proposed: false, why: "a proposal is waiting out its day; the next one goes after it", sizes: next.sizes };
-  for (let i = 0; i < 3; i++) {
-    await putDoc(key(next.roots[i]), "misc", { root: next.roots[i], size: next.sizes[i], difficulty: i + 1, ids: next.lists[i].map((r) => r.id), at: Date.now() } satisfies Saved);
+  const save = async (n: typeof next) => {
+    for (let i = 0; i < n.roots.length; i++) {
+      await putDoc(key(n.roots[i]), "misc", { root: n.roots[i], size: n.sizes[i], difficulty: i + 1, ids: n.lists[i].map((r) => r.id), at: Date.now() } satisfies Saved);
+    }
+  };
+  await save(next);
+  try {
+    await arenaCall("propose_riddle_pools", { pools: { roots: next.roots, sizes: next.sizes } }, "30 Tgas");
+  } catch (e) {
+    if (!refusesFour(e)) throw e;
+    next = await currentPools(false);
+    if (same(chain.active) || same(chain.pending)) return { proposed: false, why: "the arena takes three pools only; those in force are already the checked bank", sizes: next.sizes };
+    await save(next);
+    await arenaCall("propose_riddle_pools", { pools: { roots: next.roots, sizes: next.sizes } }, "30 Tgas");
   }
-  await arenaCall("propose_riddle_pools", { pools: { roots: next.roots, sizes: next.sizes } }, "30 Tgas");
   return { proposed: true, sizes: next.sizes };
 }

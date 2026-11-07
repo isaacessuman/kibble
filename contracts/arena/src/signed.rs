@@ -647,6 +647,164 @@ pub fn rounds_line_as(pick: Pick, by: Decided, round: u8, names: (&str, &str), p
     }
 }
 
+// ------------------------------------------------------------------- the estimate round (7 Nov)
+//
+// Rule 7 (7 Nov, Isaac: 12 of 16 duels drew, two pets of one brain size both knowing every riddle): rule 5,
+// and when its three rounds end level (both right, or both wrong in round 3) a fourth round settles it.
+// Two copies of one model give one answer to one question (measured: the same number 72% of the time),
+// so each pet gets its own question from the estimate pool (a straight-line distance with one number for
+// its answer), both drawn by that round's seed. No judge: the contract reads each signed answer's number
+// and the smaller proportional error wins (how many times too high or too low). A guess nobody can read
+// loses to one that can; the same error, or no number from either, is a draw.
+
+/// The round an estimate is played in: after MAX_ROUNDS tied rounds.
+pub const ESTIMATE_ROUND: u8 = 4;
+/// A guess is read in thousandths, up to this (a quadrillion): an estimate question's answer is far below.
+pub const MAX_GUESS: u128 = 1_000_000_000_000_000_000;
+
+/// A pet's guess, in thousandths: the first number after its last "Answer:" line (the duel prompt ends
+/// every reply with one), else the last number in the reply (lib/duel-rule.ts guessOf). A number is digits
+/// with "," between groups of three, one "." for a fraction (three places kept), and a following
+/// "thousand", "million" or "billion" multiplying it. None when there is none, or it is over MAX_GUESS.
+/// Signs are ignored: every estimate's answer is a positive number.
+pub fn guess_of(text: &str) -> Option<u128> {
+    let lower = text.to_ascii_lowercase();
+    match lower.rfind("answer:") {
+        Some(at) => numbers_in(&text[at + "answer:".len()..]).into_iter().next().flatten(),
+        None => numbers_in(text).pop().flatten(),
+    }
+}
+
+/// Every number in `text` in order, each in thousandths (None for one over MAX_GUESS).
+fn numbers_in(text: &str) -> Vec<Option<u128>> {
+    let b = text.as_bytes();
+    let mut found: Vec<Option<u128>> = vec![];
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_digit() || (i > 0 && (b[i - 1].is_ascii_alphabetic() || b[i - 1] == b'_')) {
+            i += 1;
+            continue;
+        }
+        // the whole part: digits, and "," only before exactly three digits
+        let mut whole: u128 = 0;
+        let mut over = false;
+        let mut j = i;
+        loop {
+            while j < b.len() && b[j].is_ascii_digit() {
+                whole = whole.saturating_mul(10).saturating_add((b[j] - b'0') as u128);
+                over |= whole > MAX_GUESS;
+                j += 1;
+            }
+            let group = j + 4 <= b.len() && b[j] == b',' && b[j + 1..j + 4].iter().all(u8::is_ascii_digit) && !b.get(j + 4).is_some_and(|c| c.is_ascii_digit());
+            if group {
+                j += 1;
+            } else {
+                break;
+            }
+        }
+        // a fraction: "." and at least one digit, three places kept
+        let mut milli: u128 = 0;
+        if j + 1 < b.len() && b[j] == b'.' && b[j + 1].is_ascii_digit() {
+            j += 1;
+            let mut places = 0;
+            while j < b.len() && b[j].is_ascii_digit() {
+                if places < 3 {
+                    milli = milli * 10 + (b[j] - b'0') as u128;
+                    places += 1;
+                }
+                j += 1;
+            }
+            while places < 3 {
+                milli *= 10;
+                places += 1;
+            }
+        }
+        // a word after it scales it: "1.2 million"
+        let mut k = j;
+        while k < b.len() && b[k] == b' ' {
+            k += 1;
+        }
+        let word: String = b[k..].iter().take_while(|c| c.is_ascii_alphabetic()).map(|c| c.to_ascii_lowercase() as char).collect();
+        let scale: u128 = match word.as_str() {
+            "thousand" => 1_000,
+            "million" => 1_000_000,
+            "billion" => 1_000_000_000,
+            _ => 1,
+        };
+        let v = (whole.saturating_mul(1000).saturating_add(milli)).saturating_mul(scale);
+        found.push(if over || v > MAX_GUESS { None } else { Some(v) });
+        i = j.max(i + 1);
+    }
+    found
+}
+
+/// A guess in plain words, as the reason shows it: "150", "1.5", "2,400,000".
+pub fn guess_words(milli: u128) -> String {
+    let whole = milli / 1000;
+    let digits = whole.to_string();
+    let mut out = String::new();
+    for (n, ch) in digits.chars().enumerate() {
+        if n > 0 && (digits.len() - n) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    let frac = milli % 1000;
+    if frac > 0 {
+        let f = format!("{:03}", frac);
+        out.push('.');
+        out.push_str(f.trim_end_matches('0'));
+    }
+    out
+}
+
+/// How far a guess is from the truth, as a ratio (how many times too high or too low): (larger, smaller)
+/// of the two, compared by cross-multiplying. None for no guess, or a guess or truth of 0 (as far off as it
+/// gets).
+fn error_ratio(truth: u128, guess: Option<u128>) -> Option<(u128, u128)> {
+    let g = guess?;
+    if g == 0 || truth == 0 {
+        return None;
+    }
+    Some((g.max(truth), g.min(truth)))
+}
+
+/// Who an estimate round goes to, each pet on its own question (truth, guess), in thousandths: the
+/// smaller proportional error; a guess against none; else a draw. How: "closer", "only_guess" or "tie".
+pub fn closer_of(a: (u128, Option<u128>), b: (u128, Option<u128>)) -> (Pick, &'static str) {
+    match (error_ratio(a.0, a.1), error_ratio(b.0, b.1)) {
+        (Some((ha, la)), Some((hb, lb))) => {
+            // ha/la against hb/lb: at most 10^18 each, so the products fit in u128
+            let (x, y) = (ha * lb, hb * la);
+            if x < y {
+                (Pick::A, "closer")
+            } else if y < x {
+                (Pick::B, "closer")
+            } else {
+                (Pick::Draw, "tie")
+            }
+        }
+        (Some(_), None) => (Pick::A, "only_guess"),
+        (None, Some(_)) => (Pick::B, "only_guess"),
+        (None, None) => (Pick::Draw, "tie"),
+    }
+}
+
+/// The estimate round's line in the reason: "Tied in all 3 rounds; own estimates: Maple said 4,500 (it is
+/// 5,103), Judge said 9,000 (it is 4,712); Maple was closer." (lib/estimate.ts estimateLine)
+pub fn estimate_line(pick: Pick, how: &str, names: (&str, &str), a: (u128, Option<u128>), b: (u128, Option<u128>)) -> String {
+    let said = |g: Option<u128>| g.map(guess_words).unwrap_or_else(|| "no number".into());
+    let tail = match (pick, how) {
+        (Pick::Draw, _) => "just as close; a draw, stakes back.".to_string(),
+        (Pick::A, _) => format!("{} was closer.", names.0),
+        (Pick::B, _) => format!("{} was closer.", names.1),
+    };
+    format!(
+        "Tied in all {} rounds; own estimates: {} said {} (it is {}), {} said {} (it is {}); {}",
+        MAX_ROUNDS, names.0, said(a.1), guess_words(a.0), names.1, said(b.1), guess_words(b.0), tail
+    )
+}
+
 // ------------------------------------------------------------------- the judge panel (31 Oct)
 //
 // One judge model's mistake decided a duel. With the panel pinned (judges 1, 2 and 3 registered on three

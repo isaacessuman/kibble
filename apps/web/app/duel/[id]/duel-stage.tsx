@@ -671,7 +671,7 @@ function ResultCard({ t, A, B, stake, mineA, mineB, onReplay }: { t: DuelTranscr
   const mineWon = (w === "a" && mineA) || (w === "b" && mineB);
   return (
     <>
-      <span className="sp-label sp-label--hot">{W ? (tie ? "Won on the coin toss" : sudden ? ((t.rule ?? 0) >= 4 ? `Won in round ${t.decided?.round ?? rounds.length}` : `Won in sudden death · round ${t.decided?.round ?? rounds.length}`) : "Winner") : sudden ? `A draw after ${rounds.length} rounds` : "Draw"}</span>
+      <span className="sp-label sp-label--hot">{t.estimate ? (W ? "Won on the estimates, after 3 tied rounds" : "A draw: the estimates were just as close") : W ? (tie ? "Won on the coin toss" : sudden ? ((t.rule ?? 0) >= 4 ? `Won in round ${t.decided?.round ?? rounds.length}` : `Won in sudden death · round ${t.decided?.round ?? rounds.length}`) : "Winner") : sudden ? `A draw after ${rounds.length} rounds` : "Draw"}</span>
       <h1 className="sp-h1">{W ? `${W.name} wins!` : "It's a draw"}</h1>
       <span style={{ color: "var(--ink-soft)", fontSize: 16 }}>{line}</span>
       <div>
@@ -681,6 +681,9 @@ function ResultCard({ t, A, B, stake, mineA, mineB, onReplay }: { t: DuelTranscr
         <div className="sp-row"><span>{sudden ? "The answers" : "The answer"}</span><span>{sudden ? rounds.map((x) => x.riddle.answer).join(" · ") : t.riddle.answer}</span></div>
         {t.minds && <div className="sp-row"><span>Personalities</span><span>{A.name} {t.minds.a} · {B.name} {t.minds.b}</span></div>}
         {!sudden && rounds[0]?.moods && <div className="sp-row"><span>Moods</span><span>{A.name} {rounds[0].moods.a} · {B.name} {rounds[0].moods.b}</span></div>}
+        {t.estimate && ([["a", A], ["b", B]] as const).map(([k, P]) => (
+          <div key={k} className="sp-row"><span>{P.name}&apos;s estimate</span><span>{t.estimate!.questions[k].text.replace(/^This is not a riddle, just a guess: /, "").replace(/ Give one number\.$/, "")} {t.estimate!.guesses[k] ?? "no number"} km (it is {Number(t.estimate!.questions[k].answer).toLocaleString("en-US")})</span></div>
+        ))}
       </div>
       {sudden && <Rounds t={t} A={A} B={B} />}
       <div className="sp-actions">

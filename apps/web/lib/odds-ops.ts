@@ -10,7 +10,7 @@ import { spotlightPets } from "./spotlight";
 import { autoAcceptOf } from "./auto-accept";
 import { PAIR_CAP, autoAcceptRefusal } from "./auto-accept-rules";
 import { HANDICAP, fightOdds, fighterOf } from "./fight";
-import { arenaCall, arenaDraws, arenaMoods, arenaPersonal, commitDuelRiddle, commitPosted, drawHold, duelFight, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
+import { arenaCall, arenaDraws, arenaEstimates, arenaMoods, arenaPersonal, commitDuelRiddle, commitPosted, drawHold, duelFight, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { dropSnapUnlessOpened, snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { BARRED_CAP, fitBarred } from "./odds-field";
 import { duelIdFromOutcome } from "./guard-rules";
@@ -75,6 +75,13 @@ const STAKE = "10000000000000000000000"; // 0.01 NEAR
     is switched on (COMBAT_DUELS=1); the two house stances take turns by bell. */
 const COMBAT = process.env.COMBAT_DUELS === "1";
 const STANCES = ["aggressive", "balanced", "defensive"];
+/** The rule a duel was pinned to, or whether duels pinned now are rule 7 when it isn't pinned yet. */
+const duelRule = async (duelId: number) => {
+  const { duelSigners } = await import("./arena");
+  const p = await duelSigners(duelId);
+  if (p?.rule) return p.rule;
+  return (await arenaEstimates()) ? 7 : 5;
+};
 /** A combat duel's opening prices [A, B]: pet A's chance over the simulator's practice fights (lib/fight.ts),
     the same for anyone who reruns it. A fight never ends level, so its market has no Draw. */
 const combatPrices = (petA: PetView, petB: PetView, rules: number, stances: [string, string]) =>
@@ -302,7 +309,9 @@ async function featured(now: number): Promise<string> {
   // so a market that then fails to open would strand the duel and its stake until it expires
   // with Draw as a third outcome (upgrade 17) a market's worst case is b·ln 3: size it as a three-way one
   const stances: [string, string] | undefined = COMBAT ? [STANCES[slot % 3], STANCES[(slot + 1) % 3]] : undefined;
-  const draw = !stances && (await takesDraw());
+  // a rule-7 duel (the estimate round) is drawn only when both pets' own estimates are exactly as far off:
+  // measured, 0 of 300 rounds (content/estimates-probe.json), so its market has no Draw
+  const draw = !stances && (await takesDraw()) && !(await arenaEstimates());
   const elo = await duelElo(petA.id, petB.id);
   const prices = stances ? combatPrices(petA, petB, HANDICAP, stances) : await duelPrices(petA, petB, elo, draw);
   if (!(await canFund((await sizing("duel", draw ? 3 : 2, prices, DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
@@ -437,7 +446,7 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     // pets' skill ratings as their records grow (31 Oct, lib/opening-odds.ts eloWeight)
     // upgrade 17: Pet A / Pet B / Draw once the contract takes it (a draw no longer voids the market)
     const fv = await duelFight(duelId);
-    const draw = !fv && (await takesDraw());
+    const draw = !fv && (await takesDraw()) && !(await duelRule(duelId).then((r) => r === 7, () => arenaEstimates()));
     const elo = await duelElo(petA.id, petB.id);
     const prices = fv ? combatPrices(petA, petB, fv.rules, fv.stances) : await duelPrices(petA, petB, elo, draw);
     const { o, stake } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
@@ -1233,7 +1242,7 @@ export function nextOpenBell(now = Date.now()): number {
 
 /** Whether the house pool has room for one more duel market right now (the contract's caps). */
 export async function duelMarketRoom(): Promise<{ ok: boolean; bell: number }> {
-  const draw = await takesDraw().catch(() => false);
+  const draw = (await takesDraw().catch(() => false)) && !(await arenaEstimates().catch(() => false));
   // fitted to half the room (5 Nov scan), so the stake·2 check below holds whenever a shallower one fits
   const { stake } = await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(1, 1, undefined, await drawFrom(1, 1)) : duelOpening(1, 1), DUEL_B, undefined, 2);
   // the same checks openChallengeMarket makes, so Showtime is only offered when it can open
