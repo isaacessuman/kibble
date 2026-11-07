@@ -514,7 +514,7 @@ function IntentSteps({ st }: { st: string }) {
 /** A dry run's answer (1 Nov): the real 1Click quote, and where the money would sit at every step,
     including where it goes if the swap is REFUNDED or FAILED. Nothing here can be sent: a dry quote has no
     deposit address. */
-function DryPath({ q, tok, name, account }: { q: { amountIn: string; out: string; outUsd: string; shares: number; secs: number; placeholder: boolean; belowMin: boolean }; tok: Tok | null; name: string; account: string | null }) {
+function DryPath({ q, tok, name, account, before }: { q: { amountIn: string; out: string; outUsd: string; shares: number; secs: number; placeholder: boolean; belowMin: boolean }; tok: Tok | null; name: string; /** the outcome's price now, to show what the swap's NEAR buys against it (7 Nov scan) */ before?: number; account: string | null }) {
   const mins = Math.max(1, Math.round(q.secs / 60));
   // a token's label is "USDC on Base": the chain is the part after "on"
   const chain = tok ? (tok.label.split(" on ")[1] ?? tok.label) : null;
@@ -525,8 +525,10 @@ function DryPath({ q, tok, name, account }: { q: { amountIn: string; out: string
         <div><span>You would send</span><b>{q.amountIn} {tok?.symbol}</b></div>
         <div><span>Arrives as</span><b>{nearFmt(Number(q.out))} NEAR (${Number(q.outUsd).toFixed(2)})</b></div>
         <div><span>Buys about</span><b>{nearFmt(q.shares)} {name} shares</b></div>
+        {before !== undefined && q.shares > 0 && <><div><span>Average price</span><b>{(Number(q.out) / q.shares).toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impactPct(before, Number(q.out) / q.shares, "buy")) ? "is-warn" : ""}>{impactPct(before, Number(q.out) / q.shares, "buy").toFixed(2)}%</b></div></>}
         <div><span>Takes about</span><b>{mins} min</b></div>
       </div>
+      {before !== undefined && q.shares > 0 && <ImpactNote pct={impactPct(before, Number(q.out) / q.shares, "buy")} side="buy" />}
       <span className="ko-lbl">Where your money would be</span>
       <ol className="ko-steps" aria-label="Where the money would be">
         <li>In your wallet on {chain ?? "your chain"}: {q.amountIn} {tok?.symbol}</li>
@@ -667,7 +669,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
           <input className="ko-input" aria-label={`Refund address on ${tok?.label ?? "that chain"}`} placeholder={`Refund address on ${tok?.label ?? "that chain"}${dry ? " (optional on a dry run)" : ""}`} value={refundTo} onChange={(e) => setRefundTo(e.target.value.trim())} />
           {tok && !tok.price && <span className="ko-small">No live price for {tok.label} right now, so a dollar amount can’t be turned into a deposit. Pick another token.</span>}
           <span className="ko-small">The shares are bought for {wallet.account ?? "your NEAR account"} when the deposit lands, at the price then. The quote already includes Kibble&rsquo;s 0.25% cross-chain fee, taken in the swap. If the market has closed by then, it is refunded.</span>
-          {dry && dryQ && <DryPath q={dryQ} tok={tok} name={name} account={wallet.account} />}
+          {dry && dryQ && <DryPath q={dryQ} tok={tok} name={name} account={wallet.account} before={m.prices[i] / 1e6} />}
         </div>
       )}
       {barredMe && <div className="ko-note">{wallet.account} owns a pet in this market, so it can’t trade it: owners never bet on their own pets. Use another account, or pick a different market.</div>}

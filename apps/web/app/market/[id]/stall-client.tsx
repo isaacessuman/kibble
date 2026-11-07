@@ -42,6 +42,8 @@ export function StallClient({ pet, book, savings, toBowl = "0", marketApproved =
   const [msg, setMsg] = useState<Msg | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"offer" | "list" | null>(null);
+  // Escape closes the sheet, as it does the feed sheet (7 Nov scan)
+  useEffect(() => { if (!sheet) return; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setSheet(null); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [sheet]);
   const [amount, setAmount] = useState("");
   const [days, setDays] = useState(7);
   const [price, setPrice] = useState("");

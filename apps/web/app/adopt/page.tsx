@@ -333,7 +333,7 @@ export default function Adopt() {
                 <button type="button" role="radio" aria-checked={way === "wallet"} className="ad-way" onClick={() => setWay("wallet")}><i aria-hidden="true">👛</i><span><b>My NEAR wallet</b><small>{total.toFixed(2).replace(/0$/, "")} NEAR · one transaction</small></span></button>
                 <button type="button" role="radio" aria-checked={way === "telegram"} className="ad-way" onClick={() => setWay("telegram")}><i aria-hidden="true">✈️</i><span><b>Telegram Stars</b><small>{inTelegram && starsPrice ? `${starsPrice} Stars, right here` : "in the Kibble mini app"}</small></span></button>
                 <button type="button" role="radio" aria-checked={way === "code"} className="ad-way" onClick={() => setWay("code")}><i aria-hidden="true">🎟️</i><span><b>Adoption code</b><small>free · no wallet needed</small></span></button>
-                <button type="button" role="radio" aria-checked={way === "chain"} className="ad-way" onClick={() => setWay("chain")}><i aria-hidden="true">🪙</i><span><b>Another chain</b><small>USDC, SOL, ETH and more, via NEAR Intents · {+(mintFee + minFood).toFixed(2)} NEAR and up, paid in your coin</small></span></button>
+                <button type="button" role="radio" aria-checked={way === "chain"} className="ad-way" onClick={() => setWay("chain")}><i aria-hidden="true">🪙</i><span><b>Another chain</b><small>USDC, SOL, ETH and more, via NEAR Intents · about {+(mintFee + minFood + 0.12).toFixed(2)} NEAR and up with its account and gas, paid in your coin</small></span></button>
               </div>
             </div>
 
@@ -367,7 +367,7 @@ export default function Adopt() {
                   <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} />
                   <span className="small muted">Its NEAR account will be <span className="num">{slug}.guests.kibble.near</span>, made for you. {ownerKey ? <>Its play keys are made here and stay in this browser; your {nearAuth?.via} sign-in holds its full key, so it opens on any device.</> : "Its keys are made here and stay in this browser."}</span>
                 </div>
-                <span className="small muted">With a code, the pet and its first bowl are on us. Each code adopts one pet. About five seconds, two transactions on NEAR.</span>
+                <span className="small muted">With a code, the pet and its first bowl are on us. Each code adopts one pet. About ten seconds, two transactions on NEAR.</span>
               </div>
             )}
             {way === "chain" && <ChainDetails c={chain} petName={name.trim()} slug={slug} nick={nick} setNick={setNick} />}
@@ -389,7 +389,7 @@ export default function Adopt() {
               ) : (
                 <Button size="lg" type="submit" disabled={!nameOk || (way === "code" && code.trim().length < 6)}>{way === "code" ? `Adopt ${name.trim() || "your pet"} with the code` : wallet.account ? `Adopt ${name.trim() || "your pet"} · ${+total.toFixed(4)} NEAR` : `Connect a wallet and adopt ${name.trim() || "your pet"}`}</Button>
               )}
-              <span className="small muted" style={{ textAlign: "center" }}>{way === "chain" && chain.pending ? "Nothing more to press: the page watches for your deposit." : !nameOk ? "Pick a free name first." : way === "chain" ? (!chain.refundTo.trim() ? "Add a refund address on that chain." : "You get an address and the exact total; nothing moves until you send.") : way === "code" ? (code.trim().length < 6 ? "Enter your code. No code? Ask for one in @" + TG_BOT + ", or adopt with a wallet." : "Ready.") : way === "wallet" ? "Your wallet opens to sign; nothing moves until you confirm." : "Ready."}</span>
+              <span className="small muted" style={{ textAlign: "center" }}>{way === "chain" && chain.pending ? "Nothing more to press: the page watches for your deposit." : !nameOk ? "Pick a free name first." : way === "chain" ? (!chain.refundTo.trim() ? "Add a refund address on that chain." : "You get an address and the exact total; nothing moves until you send.") : way === "code" ? (code.trim().length < 6 ? "Enter your code. No code? Ask for one in @" + TG_BOT + ", or adopt with a wallet." : "Ready.") : way === "wallet" ? "Your wallet opens to sign; nothing moves until you confirm." : "Open the bot and adopt there; the pet comes with its own NEAR account."}</span>
             </div>
           </form>
 

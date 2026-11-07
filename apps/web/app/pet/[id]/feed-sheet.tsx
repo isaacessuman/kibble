@@ -38,8 +38,8 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
     return () => { window.removeEventListener("keydown", onKey); opener?.focus?.(); };
   }, [onClose]);
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="feed-title" style={{ position: "fixed", inset: 0, zIndex: 90, display: "grid", placeItems: "center", padding: 16, background: "rgba(31,26,46,.45)" }} onClick={onClose}>
-      <div className="card stack" style={{ width: "100%", maxWidth: 560, gap: 20, background: "var(--cream-000)", boxShadow: "var(--shadow-pop)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+    <div role="dialog" aria-modal="true" aria-labelledby="feed-title" style={{ position: "fixed", inset: 0, zIndex: 90, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", placeItems: "center", padding: 16, background: "rgba(31,26,46,.45)" }} onClick={onClose}>
+      <div className="card stack" style={{ width: "100%", maxWidth: 560, boxSizing: "border-box", minWidth: 0, gap: 20, background: "var(--cream-000)", boxShadow: "var(--shadow-pop)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div className="stack" style={{ gap: 4 }}>
             <span className="label" style={{ color: "var(--sky)" }}>Feed from NEAR or another chain</span>
@@ -101,7 +101,7 @@ function WalletTab({ petId, petName, onFed, feeBps }: { petId: string; petName: 
         <span className="small" style={{ flex: 1, minWidth: 160 }}><b>One tap:</b> 0.05 NEAR is about forty thoughts for a young pet.</span>
         {account ? <Button size="sm" onClick={() => feed("0.05")} disabled={busy}>Feed 0.05 NEAR</Button> : <Button size="sm" onClick={connect}>Connect a wallet to feed</Button>}
       </div>
-      <p className="body muted">Or pick an amount. Works with HOT, Meteor, Nightly and any WalletConnect wallet.</p>
+      <p className="body muted">Or pick an amount. Works with HOT, Meteor, Nightly, MyNearWallet, Ledger and the other NEAR wallets in the picker.</p>
       <div className="stack" style={{ gap: 8 }}>
         <span className="small">Amount</span>
         <div className="row" style={{ gap: 8 }}>
