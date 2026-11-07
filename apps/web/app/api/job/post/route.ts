@@ -22,7 +22,8 @@ export async function POST(req: Request) {
   }
   // anyone can store a brief; the bounty comes later from a wallet, so cap the free writes per address
   try {
-    await rateLimit("job-post", callerIp(req), 30, 60 * 60 * 1000);
+    // 10 an hour per caller: at 30, about 14 callers could use up the site's daily 400 for everyone (7 Nov scan)
+    await rateLimit("job-post", callerIp(req), 10, 60 * 60 * 1000);
     // and a cap for the whole site: each brief costs a model call, and the bounty comes only later
     await rateLimit("job-post-all", "site", 400, 24 * 60 * 60 * 1000, "The jobs board has read a lot of briefs today; try again tomorrow.");
   } catch (e) {

@@ -20,7 +20,7 @@ const PAGE = 48;
 export default async function Town() {
   // the neighbourhood: a window over the collection that moves every hour
   const hour = Math.floor(Date.now() / 3_600_000);
-  const { total, pets } = await swr(`page:town:${hour}`, 30_000, async () => {
+  const { total, pets } = await swr("page:town", 30_000, async () => {
     const [total, house] = await Promise.all([getTotalPets().catch(() => 0), getPetsOf(HOUSE).catch(() => [])]);
     const offset = total > PAGE ? (hour * 17) % Math.max(1, total - PAGE) : 0;
     const page = await getPetsPage(offset, PAGE).catch(() => [] as PetView[]);

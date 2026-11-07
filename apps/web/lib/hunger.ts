@@ -116,7 +116,8 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
         legs: await retryOwedLegs().catch((e: unknown) => `leg retry failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
         // short-lived store rows: rate-limit buckets (the longest window is a day) and spent sign-in nonces
         // (a signed message is good for ten minutes), both kept two days to be safe
-        store: await Promise.all(["misc-rate-", "misc-nep413-"].map((p) => deleteOlder(p, now - 2 * 86_400_000))).then(([rate, nonces]) => ({ rate, nonces })).catch((e: unknown) => `store clean-up failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+        // and hourly claims: a sponsored meal's feed run (misc-feedclaim-) and a pair's meet (misc-meet-), one per hour
+        store: await Promise.all(["misc-rate-", "misc-nep413-", "misc-feedclaim-", "misc-meet-"].map((p) => deleteOlder(p, now - 2 * 86_400_000))).then(([rate, nonces, feedclaims, meets]) => ({ rate, nonces, feedclaims, meets })).catch((e: unknown) => `store clean-up failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
       };
     case "rivals":
       return {

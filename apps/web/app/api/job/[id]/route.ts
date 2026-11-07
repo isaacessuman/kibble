@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { getJob, readBrief, readJobText } from "@/lib/arena";
 
 export const runtime = "nodejs";
@@ -13,6 +14,6 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     const text = (await readJobText(id)) ?? (await readBrief(job.brief_hash));
     return NextResponse.json({ job, brief: text?.brief ?? null, output: text?.output ?? null });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The jobs board did not answer" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "The jobs board did not answer") }, { status: 502 });
   }
 }

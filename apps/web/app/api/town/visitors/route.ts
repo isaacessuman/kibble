@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { readToken } from "@/lib/auth";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { arrive, leave, nftsOf, report, visitorsNow, allowedCollections } from "@/lib/visitors";
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
     if (!cached || Date.now() - cached.at > 15_000) cached = { at: Date.now(), visitors: await visitorsNow() };
     return NextResponse.json({ visitors: cached.visitors }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    const m = e instanceof Error ? e.message : "Could not read";
+    const m = publicError(e, "Could not read");
     return NextResponse.json({ error: m }, { status: /slow down|too many|again in/i.test(m) ? 429 : 502 });
   }
 }
@@ -53,6 +54,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not do that" }, { status: 400 });
+    return NextResponse.json({ error: publicError(e, "Could not do that") }, { status: 400 });
   }
 }

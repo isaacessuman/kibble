@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { MARKET, offersBy } from "@/lib/market";
 import { near } from "@/lib/near";
 
@@ -13,6 +14,6 @@ export async function GET(req: Request) {
     const [offers, owed] = await Promise.all([offersBy(account), (near().view(MARKET, "owed_to", { account_id: account }) as Promise<string>).catch(() => "0")]);
     return NextResponse.json({ offers, owed }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The market did not answer" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "The market did not answer") }, { status: 502 });
   }
 }

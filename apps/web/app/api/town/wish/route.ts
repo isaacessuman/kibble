@@ -1,4 +1,5 @@
 import { NO_CLAIM, claimMatches } from "@/lib/claim-code";
+import { publicError } from "@/lib/public-error";
 import { NextResponse } from "next/server";
 import { feedTxUsed, markFeedTx, requireOwner, type Session } from "@/lib/auth";
 import { think } from "@/lib/brain";
@@ -22,13 +23,13 @@ export async function POST(req: Request) {
   const petId = String(body.petId ?? ""), txHash = String(body.txHash ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   let s: Session;
-  try { s = await requireOwner(body.token, petId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only a pet's owner can make it wish" }, { status: 403 }); }
+  try { s = await requireOwner(body.token, petId); } catch (e) { return NextResponse.json({ error: publicError(e, "Only a pet's owner can make it wish") }, { status: 403 }); }
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) return NextResponse.json({ error: "Bad transaction hash" }, { status: 400 });
   if (await feedTxUsed(txHash)) return NextResponse.json({ error: "That coin was already used" }, { status: 409 });
   try {
     await rateLimit("wish", s.accountId, 10, 60 * 60 * 1000, "Ten wishes an hour. Let some come true first.");
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   let tx: Awaited<ReturnType<typeof finalTx>>;
   try {

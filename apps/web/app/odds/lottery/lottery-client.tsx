@@ -131,7 +131,7 @@ function Board({ week, pets, pick, onPick, open }: { week: LotteryWeek; pets: Re
       <div className="lt-board__head">
         <div>
           <h2 id="lt-board-h" className="lt-h2">This week&apos;s pets</h2>
-          <p className="lt-muted lt-small">{n} pets in the draw, each with the same 1 in {n} chance: buying tickets on a pet never makes it likelier to be drawn. {total.toString()} ticket{total === 1n ? "" : "s"} sold. A pet with few tickets pays more per ticket if it is drawn;{open ? ` the payouts move as tickets sell, until ${utcDay(ms(week.closes_at))}.` : " sales are closed, so these are final."} {week.drawn ? "" : `The draw: ${utcDay(ms(week.draw_at))}, fixed on chain when the week opened.`}</p>
+          <p className="lt-muted lt-small">{n} pets in the draw, each with the same 1 in {n} chance: buying tickets on a pet never makes it likelier to be drawn. {total.toString()} ticket{total === 1n ? "" : "s"} sold. A pet with few tickets pays more per ticket if it is drawn;{open ? ` the payouts move as tickets sell, until ${utcDay(ms(week.closes_at))}.` : " sales are closed, so these are final."} {week.drawn || (!open && total === 0n) ? "" : `The draw: ${utcDay(ms(week.draw_at))}, fixed on chain when the week opened.`}</p>
         </div>
         <div className="lt-seg" role="group" aria-label="Sort">
           <button type="button" aria-pressed={sort === "payout"} onClick={() => setSort("payout")}>Biggest payout</button>

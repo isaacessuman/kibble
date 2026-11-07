@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { validPetId } from "@/lib/ratelimit";
 import { sponsorshipsOf } from "@/lib/hired";
 
@@ -14,6 +15,6 @@ export async function GET(req: Request) {
   try {
     return NextResponse.json({ sponsorships: await sponsorshipsOf(pet, poster) }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not read" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Could not read") }, { status: 502 });
   }
 }

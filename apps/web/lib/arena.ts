@@ -1063,7 +1063,8 @@ async function deliverJobNow(jobId: number): Promise<JobText> {
     await putDoc(deliveryKey(jobId), "misc", pending);
   }
   const gate = retryGate(pending.attempts, pending.lastAt, Date.now(), DELIVER_TRIES);
-  if (gate.spent) throw new Error(`Delivering this job failed ${DELIVER_TRIES} times (${pending.error ?? "unknown"}); it waits for the admin.`);
+  // the saved error stays in the log: it can be an RPC's or the model's own text (7 Nov scan)
+  if (gate.spent) { console.error(`[jobs] job #${jobId} delivery failed ${DELIVER_TRIES} times: ${pending.error ?? "unknown"}`); throw new Error(`Delivering this job failed ${DELIVER_TRIES} times; it waits for the admin.`); }
   if (!gate.ok) throw new Error(`Delivering this job failed; it is tried again in ${Math.ceil(gate.waitMs / 60_000)} minutes.`);
   try {
     await arenaCall("deliver", { job_id: jobId, output_hash: pending.outputHash }, "30 Tgas");

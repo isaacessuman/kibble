@@ -191,7 +191,7 @@ export const jobLabel = (id: string | null | undefined): string => jobKind(id)?.
 export const jobInstruction = (id: string): string => jobKind(id)?.instruction ?? jobKind(familyOf(id))!.instruction;
 export const jobMaxTokens = (id: string): number => jobKind(id)?.maxTokens ?? 260;
 
-/** The poster attaches the bounty; on accept the arena keeps 5% and credits the rest to the pet's bowl. */
+/** The poster attaches the bounty; on accept the arena keeps its job fee (job_fee_bps, 10% today) and credits the rest to the pet's bowl. */
 export function jobCost(bountyNear: number) {
   const r = (n: number) => Math.round(n * 10_000) / 10_000;
   const fee = r((bountyNear * JOB_FEE_PERCENT) / 100);

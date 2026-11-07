@@ -128,8 +128,9 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
     done[`draw ${x}`] = await call("draw", { week: String(x) }, "150 Tgas");
     break;
   }
-  // this week's own draw once its draw time (fixed on chain when it opened: the close plus the delay) has come
-  if (cur && !cur.drawn && BigInt(cur.tickets) > 0n && now >= Number(BigInt(cur.draw_at) / 1_000_000n)) done[`draw ${w}`] = await call("draw", { week: String(w) }, "150 Tgas");
+  // this week's own draw once its draw time (fixed on chain when it opened: the close plus the delay) has come, and
+  // 30 s more: the block clock can trail ours, and a "Not yet" refusal marked the step failed (7 Nov scan)
+  if (cur && !cur.drawn && BigInt(cur.tickets) > 0n && now >= Number(BigInt(cur.draw_at) / 1_000_000n) + 30_000) done[`draw ${w}`] = await call("draw", { week: String(w) }, "150 Tgas");
   forget(`lottery:week:${w}`);
   // pay the winners of the last few drawn weeks
   let paid = 0;
