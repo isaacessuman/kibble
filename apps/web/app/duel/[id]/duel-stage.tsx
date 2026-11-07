@@ -213,6 +213,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
             winner={t ? t.referee.winner : null}
             market={live?.market ?? null}
             personal={t ? (t.rule ?? 0) >= 4 : !!live?.personal}
+            estimates={t ? t.rule === 7 : !!live?.estimates}
           />
         )}
       </div>
@@ -435,7 +436,7 @@ type CrowdState = { watching: number; cheers: { a: number; b: number }; picks: {
 
 /* The crowd: how many are watching, cheers for each pet, and a free "who will win?" pick (no money),
    open until the riddle is drawn; after the result, whether your pick was right. */
-function CrowdBar({ duelId, A, B, live, pickOpen, winner, market, personal = false }: { duelId: number; A: Lite; B: Lite; live: boolean; pickOpen: boolean; winner: Side | "draw" | null; market?: string | null; personal?: boolean }) {
+function CrowdBar({ duelId, A, B, live, pickOpen, winner, market, personal = false, estimates = false }: { duelId: number; A: Lite; B: Lite; live: boolean; pickOpen: boolean; winner: Side | "draw" | null; market?: string | null; personal?: boolean; estimates?: boolean }) {
   const [c, setC] = useState<CrowdState | null>(null);
   const [burst, setBurst] = useState<{ a: number; b: number }>({ a: 0, b: 0 });
   const [pickNote, setPickNote] = useState<string | null>(null);
@@ -483,7 +484,7 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner, market, personal = fal
             <span style={{ fontWeight: 800 }}>{p.name} <span className="sp-num small muted">{pct(s)}%</span></span>
             {pickOpen && !c.mine && <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => doPick(s)}>Pick {p.name}</button>}
             {c.mine === s && <span className="small" style={{ fontWeight: 800, color: called === false ? "var(--coral)" : "var(--mint)" }}>{called === true ? "Your pick. You called it!" : called === false ? "Your pick. Not this time." : "Your pick"}</span>}
-            {live && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" onClick={() => doCheer(s)} aria-label={`Cheer for ${p.name}`}>Cheer {p.name} · <span className="sp-num">{c.cheers[s] + burst[s]}</span></button>}
+            {live && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" onClick={() => doCheer(s)} aria-label={`Cheer for ${p.name}`} style={{ whiteSpace: "nowrap" }}>Cheer · <span className="sp-num">{c.cheers[s] + burst[s]}</span></button>}
           </div>
         ))}
       </div>
@@ -492,7 +493,7 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner, market, personal = fal
           <span style={{ fontWeight: 800 }}>Draw <span className="sp-num small muted">{pct("draw")}%</span></span>
           {pickOpen && !c.mine && <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => doPick("draw")}>Pick a draw</button>}
           {c.mine === "draw" && <span className="small" style={{ fontWeight: 800, color: called === false ? "var(--coral)" : "var(--mint)" }}>{called === true ? "Your pick. You called it!" : called === false ? "Your pick. Not this time." : "Your pick"}</span>}
-          <span className="small muted">{personal ? "three tied rounds in a row" : "both miss a round, or both right three times"}</span>
+          <span className="small muted">{estimates ? "only if, after three ties, both estimates are just as close: rare" : personal ? "three tied rounds in a row" : "both miss a round, or both right three times"}</span>
         </div>
       )}
       {pickNote && <span className="sp-fine" role="status">{pickNote}</span>}
@@ -663,7 +664,7 @@ function Show({ duelId, rounds, final, personal, estimates = false, locking, A, 
                 </div>
               )}
               {beat === "judging" && est && <span style={{ fontWeight: 800 }}>No judge this round: the contract reads each number and measures how many times too high or too low it is</span>}
-              {beat === "judging" && !est && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Three judge models (GLM, Qwen 35B, Qwen 27B) read both answers; for each pet, the ruling two of them agree on counts"}</span>}
+              {beat === "judging" && !est && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Judge models (GLM, Qwen 35B, Qwen 27B) read both answers: two at first, the third only if they disagree; for each pet, the ruling two of them agree on counts"}</span>}
               {beat === "ruling" && est && (
                 <span style={{ fontWeight: 800 }}>{est.winner === "draw" ? "Just as close: a draw, and both stakes go back." : `${est.winner === "a" ? A.name : B.name} was closer!`}{!final && ready ? " Settling on NEAR…" : ""}</span>
               )}

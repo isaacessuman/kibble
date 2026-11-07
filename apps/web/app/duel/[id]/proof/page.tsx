@@ -5,7 +5,7 @@ import { duelExists, getArenaFeeBps } from "@/lib/arena";
 import { getPetView } from "@/lib/near";
 import { duelProof, type DuelProof } from "@/lib/duel-proof";
 import { modelName, short, type Role } from "@/lib/duel-proof-check";
-import { seedMoods } from "@/lib/duel-rule";
+import { nameReplies, seedMoods } from "@/lib/duel-rule";
 import { ProofStory, type Step } from "./proof-story";
 import "../spotlight.css";
 import "./proof.css";
@@ -39,7 +39,7 @@ export default async function DuelProofPage({ params }: { params: Promise<{ id: 
       <Nav active="Arena" />
       <ProofStory duelId={id} names={names} steps={stepsOf(p, names, feeBps)} signed={!!p.signed} settled={p.duel.status === "settled"} note={noteOf(p)}
         pets={{ a: { id: p.duel.pet_a, species: va?.species ?? "pup", palette: va?.palette }, b: { id: p.duel.pet_b, species: vb?.species ?? "cat", palette: vb?.palette } }}
-        verdict={{ winner: (p.duel.status === "settled" ? p.duel.winner ?? null : null) as "a" | "b" | "draw" | null, reason: p.duel.reason ?? null }}
+        verdict={{ winner: (p.duel.status === "settled" ? p.duel.winner ?? null : null) as "a" | "b" | "draw" | null, reason: p.named_reason ?? p.duel.reason ?? null }}
         draws={(p.signed?.rounds?.length ? p.signed.rounds : p.signed ? [{ round: 1, draw: p.signed.draw, riddle: p.signed.riddle }] : []).filter((r) => r.draw).map((r) => ({ round: r.round, text: r.riddle.text, ...("correct" in r ? { correct: r.correct as { a: boolean; b: boolean } } : {}) }))} />
     </>
   );
@@ -119,7 +119,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
           steps.push({ key: `j${j}-${r.round}`, group: `round-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `The referee (${modelName(v.model)}) ${W ? `picked ${W}` : "called a draw"}`, body: "On this early rule the referee read both answers and picked the winner itself (later duels have judges that only say who was right).", call: v, role: `j${j}` as Role });
           continue;
         }
-        steps.push({ key: `j${j}-${r.round}`, group: `round-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `${tag}Judge ${j} (${modelName(v.model)}) ruled: ${ruling ? said(ruling.correct, n) : said(r.correct, n)}`, body: ruling?.reason ?? "The judge only says whether each answer is right; it never picks the winner.", call: v, role: `j${j}` as Role });
+        steps.push({ key: `j${j}-${r.round}`, group: `round-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `${tag}Judge ${j} (${modelName(v.model)}) ruled: ${ruling ? said(ruling.correct, n) : said(r.correct, n)}`, body: ruling?.reason ? nameReplies(ruling.reason, "order" in r && r.order ? r.order : "a_first", n) : "The judge only says whether each answer is right; it never picks the winner.", call: v, role: `j${j}` as Role });
       }
       if (rule1) continue;
       const both = r.correct.a && r.correct.b;
@@ -154,7 +154,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
       key: "settled", group: "payout", at: p.recorded_at ?? null, icon: "coin",
       title: W ? `arena.kibble.near paid ${W}` : "arena.kibble.near returned both stakes",
       // a signed duel's fee is today's 10%; an older one may have paid the old 5%, so no exact figure there
-      body: `${d.reason ?? ""} ${W ? (p.signed ? `${W}'s bowl got ${NEAR(stake * 2n - (stake * BigInt(feeBps)) / 10_000n)} NEAR: its own stake back and the other's, less the ${feeBps / 100}% referee fee on the loser's stake (the arena's fee today).` : `${W}'s bowl got both stakes, less the referee's fee.`) : "A draw: each stake went back to its pet's bowl."}${p.signed ? " Before paying, the contract re-checked every signature above against the keys it pinned." : ""}`,
+      body: `${p.named_reason ?? d.reason ?? ""} ${W ? (p.signed ? `${W}'s bowl got ${NEAR(stake * 2n - (stake * BigInt(feeBps)) / 10_000n)} NEAR: its own stake back and the other's, less the arena's ${feeBps / 100}% fee on the loser's stake, which goes to Kibble's treasury.` : `${W}'s bowl got both stakes, less the referee's fee.`) : "A draw: each stake went back to its pet's bowl."}${p.signed ? " Before paying, the contract re-checked every signature above against the keys it pinned." : ""}`,
       links: p.settled_tx ? [{ href: `https://nearblocks.io/txns/${p.settled_tx}`, label: `The payout on NearBlocks (tx ${short(p.settled_tx)})`, ext: true }] : [{ href: "https://nearblocks.io/address/arena.kibble.near", label: "arena.kibble.near on NearBlocks", ext: true }],
     });
   }

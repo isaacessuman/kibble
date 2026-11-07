@@ -1669,6 +1669,7 @@ impl Contract {
             let minds: Option<(String, String)> = if personal { side_get(StorageKey::DuelMinds, &duel_id) } else { None };
             let (mind_a, mind_b) = minds.as_ref().map_or((None, None), |(a, b)| (Some(a.as_str()), Some(b.as_str())));
             let judges = side_get::<u64, (u32, u32)>(StorageKey::DuelPanels, &duel_id).map(|(j2, j3)| (signer_version(j2), signer_version(j3)));
+            let names: (String, String) = side_get(StorageKey::DuelNames, &duel_id).unwrap_or_else(|| (format!("pet {}", duel.pet_a), format!("pet {}", duel.pet_b)));
             let mut rounds = vec![DuelRound { riddle, riddle_proof: vec![], answer_a, answer_b, verdict, panel }];
             rounds.extend(more);
             require!(rounds.len() <= MAX_ROUNDS as usize, "A duel plays at most 3 rounds");
@@ -1732,7 +1733,8 @@ impl Contract {
                 let (correct_a, correct_b) = signed::panel_flags(&ruled.iter().map(|x| x.1).collect::<Vec<_>>()).unwrap_or_else(|e| at(e));
                 flags.push((correct_a, correct_b));
                 // the reason of the first judge whose ruling stands
-                why = ruled.iter().find(|x| x.1 == (correct_a, correct_b)).map(|x| x.2.clone()).unwrap_or_else(|| ruled[0].2.clone());
+                // with the pets' own names for the judge's "pet 1" / "pet 2", in this round's reading order
+                why = signed::name_replies(&ruled.iter().find(|x| x.1 == (correct_a, correct_b)).map(|x| x.2.clone()).unwrap_or_else(|| ruled[0].2.clone()), b_first, (&names.0, &names.1));
                 let panel_log: Vec<_> = ruled.iter().map(|x| near_sdk::serde_json::json!({"judge":x.0,"correct_a":x.1 .0,"correct_b":x.1 .1,"verdict":x.3})).collect();
                 logs.push(near_sdk::serde_json::json!({"round":r,"riddle_id":round.riddle.id,"riddle_hash":signed::seal(&round.riddle),"pool":d.pool,"index":d.index,"moods":moods,"order":if b_first { "b_first" } else { "a_first" },
                     "correct_a":correct_a,"correct_b":correct_b,"answer_a":ca.log(),"answer_b":cb.log(),"verdict":ruled[0].3,"judges":panel_log}));
@@ -1742,7 +1744,6 @@ impl Contract {
                 }
             }
             let (pick, by, decided_in) = signed::decide_rounds_as(&flags, personal).unwrap_or_else(|e| env::panic_str(&e));
-            let names: (String, String) = side_get(StorageKey::DuelNames, &duel_id).unwrap_or_else(|| (format!("pet {}", duel.pet_a), format!("pet {}", duel.pet_b)));
             // rule 7: three tied rounds go to the estimate round, each pet on its own question
             let tied = pick == signed::Pick::Draw && decided_in == MAX_ROUNDS;
             if rule == Some(RULE_ESTIMATE) && tied {

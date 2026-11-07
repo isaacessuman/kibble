@@ -647,6 +647,46 @@ pub fn rounds_line_as(pick: Pick, by: Decided, round: u8, names: (&str, &str), p
     }
 }
 
+/// The judge names the replies by reading order ("pet 1", "reply_2"), which a round's seed may have set B first:
+/// the duel's reason puts the pets' own names in, so it says who answered what (7 Nov scan: duels #97 and #101
+/// read "pet 1 answered…" for the pet read second). lib/duel-rule.ts nameReplies: "pet", "reply" or "answer"
+/// (any case), an optional " ", "_" or "-", then 1 or 2, as a whole word.
+pub fn name_replies(reason: &str, b_first: bool, names: (&str, &str)) -> String {
+    let (first, second) = if b_first { (names.1, names.0) } else { (names.0, names.1) };
+    let b = reason.as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut out = String::with_capacity(reason.len());
+    let (mut i, mut last) = (0, 0);
+    while i < b.len() {
+        if i > 0 && word(b[i - 1]) {
+            i += 1;
+            continue;
+        }
+        let hit = ["pet", "reply", "answer"].iter().find_map(|w| {
+            let n = w.len();
+            if i + n > b.len() || !b[i..i + n].eq_ignore_ascii_case(w.as_bytes()) {
+                return None;
+            }
+            let mut j = i + n;
+            if j < b.len() && matches!(b[j], b' ' | b'_' | b'-') && j + 1 < b.len() && matches!(b[j + 1], b'1' | b'2') {
+                j += 1;
+            }
+            (j < b.len() && matches!(b[j], b'1' | b'2') && (j + 1 == b.len() || !word(b[j + 1]))).then_some((j, b[j]))
+        });
+        match hit {
+            Some((j, d)) => {
+                out.push_str(&reason[last..i]);
+                out.push_str(if d == b'1' { first } else { second });
+                i = j + 1;
+                last = i;
+            }
+            None => i += 1,
+        }
+    }
+    out.push_str(&reason[last..]);
+    out
+}
+
 // ------------------------------------------------------------------- the estimate round (7 Nov)
 //
 // Rule 7 (7 Nov, Isaac: 12 of 16 duels drew, two pets of one brain size both knowing every riddle): rule 5,

@@ -143,3 +143,16 @@ describe("moods (rule 5, 3 Nov): the arena's moods_of", () => {
     expect(seen.size).toBe(MOODS.length);
   });
 });
+
+// the arena's own table (contracts/arena/src/tests.rs the_reason_names_the_pets_in_the_judges_reading_order)
+describe("nameReplies is the arena's name_replies", () => {
+  it("names the pets in the judge's reading order", async () => {
+    const { nameReplies } = await import("./duel-rule");
+    const n = { a: "Dozer", b: "Crumb" };
+    const r = "The answer is a raise, which pet 2 gave, while pet 1 answered a deal.";
+    expect(nameReplies(r, "b_first", n)).toBe("The answer is a raise, which Dozer gave, while Crumb answered a deal.");
+    expect(nameReplies(r, "a_first", n)).toBe("The answer is a raise, which Crumb gave, while Dozer answered a deal.");
+    expect(nameReplies("Reply_1 and ANSWER-2 and answer 1; pet12, carpet 1, pet 3, mypet_1 stay", "a_first", n)).toBe("Dozer and Crumb and Dozer; pet12, carpet 1, pet 3, mypet_1 stay");
+    expect(nameReplies("pet1. Pet 2", "b_first", n)).toBe("Crumb. Dozer");
+  });
+});

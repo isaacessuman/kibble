@@ -52,6 +52,9 @@ async function build(id: number) {
     signed,
     // a rule-7 duel's estimate round as the transcript read it (the numbers off each signed reply)
     transcript_estimate: t?.estimate ? { guesses: t.estimate.guesses } : null,
+    // the reason with the pets' names: a judge says "pet 1" in its reading order, which a round's seed may
+    // have set B first; arena code before 8 Nov recorded that sentence as it was (7 Nov scan, #97 and #101)
+    named_reason: t?.referee?.reason ?? null,
     hardware,
   };
 }

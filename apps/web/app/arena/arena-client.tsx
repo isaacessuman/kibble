@@ -315,7 +315,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                 return (
                   <a key={t.duelId} href={`/duel/${t.duelId}`} className="sp-row" style={{ textDecoration: "none", color: "inherit" }}>
                     <span>{w === "draw" ? `${t.pets.a.name} and ${t.pets.b.name} drew` : `${w === "a" ? t.pets.a.name : t.pets.b.name} beat ${w === "a" ? t.pets.b.name : t.pets.a.name}`}</span>
-                    <span className="small muted">{t.riddle.answer}</span>
+                    <span className="small muted">{t.estimate ? "on the estimates" : (t.rounds?.length ? t.rounds[t.rounds.length - 1].riddle.answer : t.riddle.answer)}</span>
                   </a>
                 );
               })}

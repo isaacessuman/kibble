@@ -4138,6 +4138,18 @@ mod signed_duels {
     }
 
     #[test]
+    fn the_reason_names_the_pets_in_the_judges_reading_order() {
+        // lib/duel-rule.test.ts holds the same table
+        use crate::signed::name_replies;
+        let n = ("Dozer", "Crumb");
+        let r = "The answer is a raise, which pet 2 gave, while pet 1 answered a deal.";
+        assert_eq!(name_replies(r, true, n), "The answer is a raise, which Dozer gave, while Crumb answered a deal.");
+        assert_eq!(name_replies(r, false, n), "The answer is a raise, which Crumb gave, while Dozer answered a deal.");
+        assert_eq!(name_replies("Reply_1 and ANSWER-2 and answer 1; pet12, carpet 1, pet 3, mypet_1 stay", false, n), "Dozer and Crumb and Dozer; pet12, carpet 1, pet 3, mypet_1 stay");
+        assert_eq!(name_replies("pet1. Pet 2", true, n), "Crumb. Dozer");
+    }
+
+    #[test]
     fn the_smaller_proportional_error_wins_then_any_guess_then_a_draw() {
         // lib/estimate.test.ts holds the same table: (truth, guess) per pet, in thousandths
         let k = |x: u128| x * 1000;
