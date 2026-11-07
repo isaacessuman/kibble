@@ -110,6 +110,10 @@
 .sp-flip__seal { color: var(--ink-soft); font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px; }
 .sp-flip__text { font-size: 16px; font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; }
 .sp-flip__front .sp-tag { align-self: flex-start; }
+/* the estimate round (option A, Isaac 7 Nov): the pet's own route, its guess big, then the truth */
+.sp-flip__route { font-size: 13px; font-weight: 700; color: var(--ink-soft); overflow-wrap: anywhere; }
+.sp-flip__guess { font-size: 26px; font-weight: 900; line-height: 1.1; }
+.sp-flip__truth { font-size: 13px; font-weight: 700; color: var(--ink-soft); }
 .sp-same { position: absolute; left: 50%; top: -12px; z-index: 2; transform: translateX(-50%) rotate(-4deg); background: var(--kibble); color: #1f1a2e; font-family: var(--font-display); font-weight: 700; font-size: 14px; padding: 4px 12px; border-radius: 10px; white-space: nowrap; box-shadow: 0 4px 10px rgba(80, 50, 10, .25); }
 .sp-tag { border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 800; white-space: nowrap; }
 .sp-tag--right { background: var(--mint-soft); color: var(--mint); }

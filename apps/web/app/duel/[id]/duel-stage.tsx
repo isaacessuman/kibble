@@ -189,13 +189,13 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     <main className="sp">
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
         {duel.status === "open" && !t && showtimeAt && <ShowtimeStrip at={showtimeAt} market={live?.market ?? null} />}
-        {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} personal={!!live?.personal} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
+        {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} personal={!!live?.personal} estimates={!!live?.estimates} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
           : ended || ownerDraw ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={/^No verdict within a day/.test(ended ?? ownerDraw ?? "") ? "No verdict came within a day, so it was called a draw and both stakes went back to the bowls." : `${ended ?? ownerDraw} Every stake went back to its pet's bowl.`} />
           : showtimeAt && duel.status !== "open" ? <Showtime A={A} B={B} at={showtimeAt} pot={pot} market={live?.market ?? null} />
           : chainResult ? <Over A={A} B={B} pill="Settled" title={`${chainResult.winner === "a" ? A.name : B.name} won`} line={`${chainResult.reason ?? "The arena recorded the result on chain."} The full replay isn't available for this duel yet.`} />
           : t?.fight ? <CombatReplay record={t.fight} film={film ?? null} names={[A.name, B.name]} winner={t.referee.winner === "b" ? "b" : "a"} />
-          : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} personal={t ? (t.rule ?? 0) >= 4 : !!live?.personal} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} stalled={!t && stalled} />}
+          : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} personal={t ? (t.rule ?? 0) >= 4 : !!live?.personal} estimates={t ? t.rule === 7 : !!live?.estimates} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} stalled={!t && stalled} />}
         {stuck && (
           <section className="sp-card" style={{ marginTop: 20 }}>
             <span className="sp-label">No result after three days</span>
@@ -270,8 +270,8 @@ type Rating = { rating: number; games: number; form: string; streak?: string | n
 type Ratings = { a: Rating; b: Rating };
 const winChance = (ra: number, rb: number) => 1 / (1 + Math.pow(10, (rb - ra) / 400));
 
-function Challenge({ duel, A, B, personal, ratings, stake, mineA, mineB, busy, onAccept, onDecline, onCancel, msg }: {
-  duel: Duel; A: Lite; B: Lite; personal: boolean; ratings: Ratings | null; stake: string; mineA: boolean; mineB: boolean; busy: string | null; onAccept: () => void; onDecline: () => void; onCancel: () => void; msg: { tone: "warn" | "money" | "chain"; text: string } | null;
+function Challenge({ duel, A, B, personal, estimates = false, ratings, stake, mineA, mineB, busy, onAccept, onDecline, onCancel, msg }: {
+  duel: Duel; A: Lite; B: Lite; personal: boolean; estimates?: boolean; ratings: Ratings | null; stake: string; mineA: boolean; mineB: boolean; busy: string | null; onAccept: () => void; onDecline: () => void; onCancel: () => void; msg: { tone: "warn" | "money" | "chain"; text: string } | null;
 }) {
   const ends = Number(BigInt(String(duel.created_at ?? 0)) / 1_000_000n) + 2 * 86_400_000;
   const hours = Math.max(0, Math.round((ends - Date.now()) / 3_600_000));
@@ -318,7 +318,7 @@ function Challenge({ duel, A, B, personal, ratings, stake, mineA, mineB, busy, o
           <span className="sp-label">How it works</span>
           <span className="sp-fine">Both pets get the same riddle, drawn on NEAR in a block after the accept, from the easy, medium or hard pool by their average level (medium from 4, hard from 10). Each answers alone in its own sealed enclave; judge models say only whether each answer is right, and the arena contract decides the rest. The rule is fixed when the challenge is accepted.</span>
           {personal ? (
-            <span className="sp-fine">Each pet answers as its own personality; on the newest rule, each round&apos;s seed also gives each pet a different mood, shown in the replay. <b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake, which goes to Kibble&apos;s treasury. <b>Both right or both wrong:</b> another riddle (one pool harder after two right answers, one easier after two misses), up to three rounds; tied all three, a draw, stakes back.</span>
+            <span className="sp-fine">Each pet answers as its own personality; on the newest rule, each round&apos;s seed also gives each pet a different mood, shown in the replay. <b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake, which goes to Kibble&apos;s treasury. <b>Both right or both wrong:</b> another riddle (one pool harder after two right answers, one easier after two misses), up to three rounds; {estimates ? "tied all three, each pet guesses its own straight-line distance and the one proportionally closer wins." : "tied all three, a draw, stakes back."}</span>
           ) : (
             <span className="sp-fine"><b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake, which goes to Kibble&apos;s treasury. <b>Both wrong:</b> a draw, stakes back. <b>Both right:</b> {SUDDEN_DEATH ? "sudden death with a riddle from the next harder pool, up to three rounds; right all three, a draw." : "a sealed coin toss, fixed on NEAR before anyone answers, decides. Sudden death replaces it soon."}</span>
           )}
@@ -331,7 +331,21 @@ function Challenge({ duel, A, B, personal, ratings, stake, mineA, mineB, busy, o
 
 /* Option B (Isaac, 5 Nov): both answers sit side by side as sealed cards and turn over at the same moment, so
    neither pet looks slower; the two pets answer at once, and the show says so. */
-function FlipCard({ p, text, open, locked, right, mine }: { p: Lite; text: string | null; open: boolean; locked: boolean; right: boolean | null; mine: boolean }) {
+/** An estimate question's route, "Accra → London", from "…how far is it from Accra to London in a straight line…". */
+const estimateRoute = (text: string) => text.replace(/^.*how far is it from /, "").replace(/ in a straight line.*$/, "").replace(" to ", " → ");
+
+/** How far off a guess is, in words: "12% short", "8% too far", "1.9 times too far". */
+function offBy(guess: string | null, truth: string): string {
+  const g = guess === null ? NaN : Number(guess.replace(/,/g, "")), t = Number(truth);
+  if (!(g > 0) || !(t > 0)) return "no number to measure";
+  if (g === t) return "spot on";
+  if (g < t) return t / g >= 2 ? `${(t / g).toFixed(1)} times too short` : `${Math.round((1 - g / t) * 100)}% short`;
+  return g / t >= 2 ? `${(g / t).toFixed(1)} times too far` : `${Math.round((g / t - 1) * 100)}% too far`;
+}
+
+function FlipCard({ p, text, open, locked, right, mine, estimate }: { p: Lite; text: string | null; open: boolean; locked: boolean; right: boolean | null; mine: boolean;
+  /** the estimate round (option A, Isaac 7 Nov): the pet's own route, its guess, then the truth once ruled */
+  estimate?: { route: string; guess: string | null; truth: string; ruled: boolean } }) {
   return (
     <div className={`sp-flip ${open ? "sp-flip--open" : ""} ${mine ? "sp-flip--mine" : ""}`}>
       <div className="sp-flip__in">
@@ -343,8 +357,14 @@ function FlipCard({ p, text, open, locked, right, mine }: { p: Lite; text: strin
         <div className="sp-flip__face sp-flip__front" aria-hidden={!open}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <b><img src={p.art} alt="" />{p.name}{mine ? " · yours" : ""}</b>
-          <span className="sp-flip__text">{text ? `“${text}”` : ""}</span>
-          {right !== null && <span className={`sp-tag ${right ? "sp-tag--right" : "sp-tag--miss"}`}>{right ? "Right" : "Miss"}</span>}
+          {estimate ? (
+            <>
+              <span className="sp-flip__route">{estimate.route}</span>
+              <span className="sp-flip__guess sp-num">{estimate.guess === null ? "No number" : `${Number(estimate.guess.replace(/,/g, "")).toLocaleString("en-US")} km`}</span>
+              {estimate.ruled && <span className="sp-flip__truth">it is {Number(estimate.truth).toLocaleString("en-US")} km · {offBy(estimate.guess, estimate.truth)}</span>}
+            </>
+          ) : <span className="sp-flip__text">{text ? `“${text}”` : ""}</span>}
+          {right !== null && <span className={`sp-tag ${right ? "sp-tag--right" : "sp-tag--miss"}`}>{estimate ? (right ? "Closer" : "Further") : right ? "Right" : "Miss"}</span>}
         </div>
       </div>
     </div>
@@ -424,7 +444,7 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner, market, personal = fal
   useEffect(() => {
     viewer.current = viewerId();
     let alive = true;
-    const load = async () => { const r = await fetch(`/api/duel/${duelId}/crowd?viewer=${viewer.current}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null); if (alive && r) { setC(r); setBurst({ a: 0, b: 0 }); } };
+    const load = async () => { const r = await fetch(`/api/duel/${duelId}/crowd?viewer=${viewer.current}`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null); if (alive && r?.picks) { setC(r); setBurst({ a: 0, b: 0 }); } };
     void load();
     if (!live) return () => { alive = false; };
     void post({ action: "view" });
@@ -507,7 +527,11 @@ function Rounds({ t, A, B }: { t: DuelTranscript; A: Lite; B: Lite }) {
    beat's data is in (live), so a slow runner shows "drawing…" or "thinking…" rather than skipping ahead.
    A finished duel opens on its result; the same show replays it on "Watch it again", with a skip button. */
 
+/** A rule-7 duel's estimate round: each pet's own question (its route), its guess, the true distance and who
+    was proportionally closer. */
+type EstimateShow = { route: { a: string; b: string }; guess: { a: string | null; b: string | null }; truth: { a: string; b: string }; winner: "a" | "b" | "draw" };
 type ShowRound = { round: number; riddle: string | null; answer?: string; answers: { a: string | null; b: string | null }; correct: { a: boolean; b: boolean } | null;
+  estimate?: EstimateShow;
   /** a duel from before the judges (the first rule): one referee picked the winner and said nothing of who was right */
   legacy?: boolean };
 type Beat = "count" | "riddle" | "thinking" | "reveal" | "judging" | "ruling" | "result";
@@ -523,7 +547,18 @@ const slowLine = (r: ShowRound | undefined, A: Lite, B: Lite) =>
 /** The rounds the show plays: the transcript's when settled, else what the live feed has so far. */
 function showRounds(t: DuelTranscript | null, live: DuelLive | null): ShowRound[] {
   if (t) {
-    if (t.rounds?.length) return t.rounds.map((r) => ({ round: r.round, riddle: r.riddle.text, answer: r.riddle.answer, answers: r.answers, correct: r.correct }));
+    if (t.rounds?.length) {
+      const out: ShowRound[] = t.rounds.map((r) => ({ round: r.round, riddle: r.riddle.text, answer: r.riddle.answer, answers: r.answers, correct: r.correct }));
+      const e = t.estimate;
+      if (e) {
+        const route = (q: { text: string }) => estimateRoute(q.text);
+        const km = (x: string | null) => (x === null ? null : `${Number(x.replace(/,/g, "")).toLocaleString("en-US")} km`);
+        out.push({ round: 4, riddle: "Each pet guesses its own straight-line distance. The smaller proportional error wins.", answers: { a: km(e.guesses.a) ?? "no number", b: km(e.guesses.b) ?? "no number" },
+          correct: { a: e.winner === "a", b: e.winner === "b" },
+          estimate: { route: { a: route(e.questions.a), b: route(e.questions.b) }, guess: e.guesses, truth: { a: e.questions.a.answer, b: e.questions.b.answer }, winner: e.winner } });
+      }
+      return out;
+    }
     const w = t.referee.winner;
     const legacy = !t.signed?.decision;
     return [{ round: 1, riddle: t.riddle.text, answer: t.riddle.answer, answers: t.answers, correct: t.signed?.decision?.correct ?? { a: w === "a", b: w === "b" }, legacy }];
@@ -531,8 +566,10 @@ function showRounds(t: DuelTranscript | null, live: DuelLive | null): ShowRound[
   return (live?.rounds ?? []).map((r) => ({ round: r.round, riddle: r.riddle, answers: r.answers, correct: r.correct }));
 }
 
-function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mineA, mineB, drawCheck, msg, live, stalled }: {
+function Show({ duelId, rounds, final, personal, estimates = false, locking, A, B, stake, pot, mineA, mineB, drawCheck, msg, live, stalled }: {
   duelId: number; rounds: ShowRound[]; final: DuelTranscript | null; personal: boolean; locking: boolean; A: Lite; B: Lite; stake: string; pot: string;
+  /** a rule-7 duel: three tied rounds go to the estimate round */
+  estimates?: boolean;
   mineA: boolean; mineB: boolean; drawCheck?: DrawCheck | null; msg: { tone: "warn" | "money" | "chain"; text: string } | null; live: boolean;
   /** live, and nothing has moved for a while: the page has asked the runner to carry on */
   stalled?: boolean;
@@ -548,6 +585,7 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
   useEffect(() => { if (!locking) setSince(Date.now()); }, [locking]);
   const go = (b: Beat, r = ri) => { setRi(r); setBeat(b); setSince(Date.now()); };
   const r = rounds[ri];
+  const est = r?.estimate;
   // a tied round plays on: both right, or (a personal duel, arena rule 4) both wrong too
   const bothRight = !!r?.correct?.a && !!r?.correct?.b;
   const tied = bothRight || (personal && !!r?.correct && !r.correct.a && !r.correct.b);
@@ -565,7 +603,7 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
     else if (beat === "reveal") go("judging");
     else if (beat === "judging" && r?.correct) go("ruling");
     else if (beat === "ruling") {
-      if (tied && rounds[ri + 1]) go("riddle", ri + 1); // the ruling's own 3-2-1 led into it
+      if (tied && rounds[ri + 1]) go("riddle", ri + 1); // the ruling's own 3-2-1 led into it (round 4: the estimates)
       else if (!tied || ri >= 2 || coinToss) { if (final) go("result"); }
     }
   }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -573,16 +611,17 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
   const skip = () => { if (final) go("result", Math.max(0, rounds.length - 1)); };
   const countdown = (from: number) => Math.max(1, from - Math.floor(elapsed / 1000));
   const waiting = elapsed > min + 400;
-  const roundPill = rounds.length > 1 || ri > 0 ? `round ${r?.round ?? ri + 1} of up to 3` : "round 1 of up to 3";
+  const roundPill = est ? "round 4 · own estimates" : rounds.length > 1 || ri > 0 ? `round ${r?.round ?? ri + 1} of up to 3` : "round 1 of up to 3";
   const w = final?.referee.winner ?? null;
   const W = w === "a" ? A : w === "b" ? B : null;
   const tag = (ok: boolean) => <span className={`sp-tag ${ok ? "sp-tag--right" : "sp-tag--miss"}`}>{ok ? "Right!" : "Miss"}</span>;
   const open = ["reveal", "judging", "ruling"].includes(beat);
-  const same = open && sameAnswer(r?.answers.a, r?.answers.b);
+  const same = open && !est && sameAnswer(r?.answers.a, r?.answers.b);
   const bubbles: { a?: React.ReactNode; b?: React.ReactNode } =
     beat === "riddle" || beat === "thinking" ? { a: r?.answers.a && beat === "thinking" ? "answer locked" : <Dots />, b: r?.answers.b && beat === "thinking" ? "answer locked" : <Dots /> }
     : beat === "reveal" ? { a: "here's mine!", b: "here's mine!" }
     : beat === "judging" ? { a: "…", b: "…" }
+    : beat === "ruling" && est ? { a: est.winner === "a" ? "closer!" : est.winner === "draw" ? "just as close" : "further…", b: est.winner === "b" ? "closer!" : est.winner === "draw" ? "just as close" : "further…" }
     : beat === "ruling" && r?.correct && !r.legacy ? { a: tag(r.correct.a), b: tag(r.correct.b) } : {};
   const mode = beat === "result" && W ? "win" : beat === "ruling" && tied ? "tie" : "stage";
   const STEPS: Array<[Beat[], string]> = [[["count"], "Countdown"], [["riddle"], "The riddle"], [["thinking"], "Both pets think"], [["reveal"], "Both answers"], [["judging"], "The judges read"], [["ruling"], "The ruling"], [["result"], "The pot moves"]];
@@ -607,7 +646,7 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
             <ResultCard t={final} A={A} B={B} stake={stake} mineA={mineA} mineB={mineB} onReplay={() => go("count", 0)} />
           ) : (
             <>
-              <div className="sp-board"><span className="sp-label">{(r?.round ?? 1) > 1 ? (personal ? `Round ${r?.round}` : `Sudden death · round ${r?.round}`) : "The riddle"}</span><p>{r?.riddle}</p></div>
+              <div className="sp-board"><span className="sp-label">{est ? "Round 4 · own estimates" : (r?.round ?? 1) > 1 ? (personal ? `Round ${r?.round}` : `Sudden death · round ${r?.round}`) : "The riddle"}</span><p>{r?.riddle}</p></div>
               {(beat === "riddle" || beat === "thinking") && (
                 <div className="stack" style={{ gap: 6 }}>
                   <span style={{ fontWeight: 800 }}>{beat === "riddle" ? "Read it with them…" : waiting && stalled ? slowLine(r, A, B) : waiting ? "Both pets are still thinking…" : "Both pets are thinking, each in its own sealed enclave"}</span>
@@ -617,13 +656,21 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
               {["thinking", "reveal", "judging", "ruling"].includes(beat) && (
                 <div className="sp-cards">
                   {same && <span className="sp-same">Same answer!</span>}
-                  <FlipCard p={A} text={r?.answers.a ?? null} open={open} locked={!!r?.answers.a} right={beat === "ruling" && r?.correct && !r.legacy ? r.correct.a : null} mine={mineA} />
-                  <FlipCard p={B} text={r?.answers.b ?? null} open={open} locked={!!r?.answers.b} right={beat === "ruling" && r?.correct && !r.legacy ? r.correct.b : null} mine={mineB} />
+                  <FlipCard p={A} text={r?.answers.a ?? null} open={open} locked={!!r?.answers.a} right={beat === "ruling" && r?.correct && !r.legacy && (!est || est.winner !== "draw") ? r.correct.a : null} mine={mineA}
+                    estimate={est ? { route: est.route.a, guess: est.guess.a, truth: est.truth.a, ruled: beat === "ruling" } : undefined} />
+                  <FlipCard p={B} text={r?.answers.b ?? null} open={open} locked={!!r?.answers.b} right={beat === "ruling" && r?.correct && !r.legacy && (!est || est.winner !== "draw") ? r.correct.b : null} mine={mineB}
+                    estimate={est ? { route: est.route.b, guess: est.guess.b, truth: est.truth.b, ruled: beat === "ruling" } : undefined} />
                 </div>
               )}
-              {beat === "judging" && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Three judge models (GLM, Qwen 35B, Qwen 27B) read both answers; for each pet, the ruling two of them agree on counts"}</span>}
-              {beat === "ruling" && r?.correct && (
-                tied && ri < 2 && !coinToss ? (
+              {beat === "judging" && est && <span style={{ fontWeight: 800 }}>No judge this round: the contract reads each number and measures how many times too high or too low it is</span>}
+              {beat === "judging" && !est && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Three judge models (GLM, Qwen 35B, Qwen 27B) read both answers; for each pet, the ruling two of them agree on counts"}</span>}
+              {beat === "ruling" && est && (
+                <span style={{ fontWeight: 800 }}>{est.winner === "draw" ? "Just as close: a draw, and both stakes go back." : `${est.winner === "a" ? A.name : B.name} was closer!`}{!final && ready ? " Settling on NEAR…" : ""}</span>
+              )}
+              {beat === "ruling" && r?.correct && !est && (
+                tied && ri === 2 && estimates && !coinToss ? (
+                  <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>Tied three rounds running</span><strong>Estimate shoot-out!</strong><span style={{ fontWeight: 700 }}>{rounds[ri + 1] ? `Each pet gets its own distance in ${countdown(4)}…` : "Drawing each pet its own distance on NEAR…"}</span></div>
+                ) : tied && ri < 2 && !coinToss ? (
                   <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>{bothRight ? "Both right" : "Both missed"}</span><strong>{bothRight ? "Sudden death!" : "Another round!"}</strong><span style={{ fontWeight: 700 }}>{(() => { const kind = bothRight ? "harder" : "easier"; return rounds[ri + 1] || ready ? (rounds[ri + 1] ? `A ${kind} riddle in ${countdown(4)}…` : `Drawing a ${kind} riddle on NEAR…`) : `A ${kind} riddle is coming`; })()}</span></div>
                 ) : (
                   <span style={{ fontWeight: 800 }}>{r.legacy ? (w === "a" ? `The referee picked ${A.name}.` : w === "b" ? `The referee picked ${B.name}.` : "The referee called it a draw, and both stakes went back.") : tied ? (coinToss ? "Both right: the sealed coin toss, fixed on NEAR before anyone answered, decides." : personal ? "Tied three rounds running: a draw, and both stakes go back." : "Both right three times: a draw, and both stakes go back.") : r.correct.a && !r.correct.b ? `Only ${A.name} was right!` : r.correct.b && !r.correct.a ? `Only ${B.name} was right!` : "Neither was right: a draw, and both stakes go back."}{!final && ready ? " Settling on NEAR…" : ""}</span>
@@ -667,7 +714,7 @@ function ResultCard({ t, A, B, stake, mineA, mineB, onReplay }: { t: DuelTranscr
   const tie = d?.by === "tiebreak";
   const W = w === "a" ? A : w === "b" ? B : null;
   const L = w === "a" ? B : w === "b" ? A : null;
-  const line = t.decided ? t.referee.reason.split(". ")[0] + "." : d?.by === "only_correct" ? `Only ${W?.name} was right.` : d?.by === "both_wrong" ? "Neither was right, so it's a draw and both stakes go back." : tie ? `Both were right, so a sealed coin toss picked ${W?.name} (before sudden death).` : t.referee.reason;
+  const line = t.decided ? t.referee.reason.split(". ")[0].replace(/\.$/, "") + "." : d?.by === "only_correct" ? `Only ${W?.name} was right.` : d?.by === "both_wrong" ? "Neither was right, so it's a draw and both stakes go back." : tie ? `Both were right, so a sealed coin toss picked ${W?.name} (before sudden death).` : t.referee.reason;
   const mineWon = (w === "a" && mineA) || (w === "b" && mineB);
   return (
     <>
@@ -682,7 +729,7 @@ function ResultCard({ t, A, B, stake, mineA, mineB, onReplay }: { t: DuelTranscr
         {t.minds && <div className="sp-row"><span>Personalities</span><span>{A.name} {t.minds.a} · {B.name} {t.minds.b}</span></div>}
         {!sudden && rounds[0]?.moods && <div className="sp-row"><span>Moods</span><span>{A.name} {rounds[0].moods.a} · {B.name} {rounds[0].moods.b}</span></div>}
         {t.estimate && ([["a", A], ["b", B]] as const).map(([k, P]) => (
-          <div key={k} className="sp-row"><span>{P.name}&apos;s estimate</span><span>{t.estimate!.questions[k].text.replace(/^This is not a riddle, just a guess: /, "").replace(/ Give one number\.$/, "")} {t.estimate!.guesses[k] ?? "no number"} km (it is {Number(t.estimate!.questions[k].answer).toLocaleString("en-US")})</span></div>
+          <div key={k} className="sp-row"><span>{P.name}&apos;s estimate</span><span>{estimateRoute(t.estimate!.questions[k].text)}: {t.estimate!.guesses[k] ? `${t.estimate!.guesses[k]} km` : "no number"} (it is {Number(t.estimate!.questions[k].answer).toLocaleString("en-US")})</span></div>
         ))}
       </div>
       {sudden && <Rounds t={t} A={A} B={B} />}
