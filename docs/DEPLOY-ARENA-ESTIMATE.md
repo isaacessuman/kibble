@@ -66,3 +66,23 @@ near contract deploy arena.kibble.near use-file target/near/kibble_arena/kibble_
 
 - The duel page shows the estimates on the result card only; the replay doesn't stage a fourth round yet.
 - `/duel/<id>/proof` and `pnpm verify` don't re-check the estimate round yet (the contract does, at settlement).
+
+## Follow-up release: duel scan fixes (7 Nov, code commit 2b7ba26)
+
+Reproducible build of `2b7ba26`: `target/near/kibble_arena/kibble_arena.wasm`, 592,167 bytes, code hash bs58
+`2kJXL1BC3RqxBjmq6iS4qE4m5b5r3rguxiQrx3gadvHN` (sha256 hex `19f37993…d7d539`). No migration, no new key; 1.2 KB more
+code (the arena has 0.55 NEAR free).
+
+- `cancel_accepted` counts the estimate round's draw too: before, an owner could end a rule-7 duel as a draw three
+  days after round 3's draw even when round 4 was drawn later (a regression test covers it).
+- `guess_of` reads "5k" and "3.5K", plural scale words ("2 thousands"), and skips digits glued to a word ("x12").
+  lib/estimate.ts and `pnpm verify` read numbers the same way.
+- The duel's reason names the pets in the judge's sentence (`signed::name_replies`): a judge says "pet 1" in its
+  reading order, which a round's seed may set B first, so #97 and #101 on chain read "pet 1" for the pet read
+  second. Settled duels keep their old reason; the site shows the named one.
+
+```bash
+near contract deploy arena.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_arena/kibble_arena.wasm" without-init-call network-config mainnet sign-with-keychain send
+```
+
+Then record it in both releases files and run `pnpm verify`.
