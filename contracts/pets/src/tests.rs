@@ -5772,3 +5772,48 @@ fn transfer_call_wants_gas_for_the_way_back() {
     testing_env!(ctx(alice(), 1, DAY + 10).prepaid_gas(Gas::from_tgas(50)).build());
     let _ = c.nft_transfer_call(bob(), id, None, None, "".into());
 }
+
+/// rNEAR (7 Nov): the admin may move savings to RHEA's liquid staking, that one account only, on mainnet too.
+#[test]
+fn savings_may_move_to_rnear_and_no_lookalike() {
+    let mut c = mainnet_setup();
+    testing_env!(ctx(admin(), 1, DAY).current_account_id(mainnet()).build());
+    c.set_savings_pool(savings::RNEAR_POOL.parse().unwrap());
+    assert_eq!(c.savings_book().pool.as_str(), "lst.rhealab.near");
+    for fake in ["lst.rhealab.near.evil.near", "xlst.rhealab.near", "evil.lst.rhealab.near", "lst.rhealab.testnet"] {
+        assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 1, DAY).current_account_id(mainnet()).build()); c.set_savings_pool(fake.parse().unwrap()); }), "{fake}");
+    }
+}
+
+/// The save's answer, as the pool sends it: a validator pool returns nothing, rNEAR the rNEAR it minted
+/// (a JSON string). Both credit the jar; a failed stake gives the bowl its NEAR back.
+fn saved_with(c: &mut Contract, id: &TokenId, amount: u128, answer: near_sdk::PromiseResult) -> bool {
+    testing_env!(ctx(home(), 0, DAY).build(), near_sdk::test_vm_config(), near_sdk::RuntimeFeesConfig::test(), Default::default(), vec![answer]);
+    c.on_saved(id.clone(), U128(amount))
+}
+
+#[test]
+fn a_save_is_credited_whatever_the_pool_returns() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    let bowl = c.get_pet(a.clone()).unwrap().balance.0;
+    owner_call(&mut c, alice());
+    let _ = c.save(a.clone(), U128(2 * NEAR));
+    assert!(saved_with(&mut c, &a, 2 * NEAR, near_sdk::PromiseResult::Successful(b"\"1871950000000000000000000\"".to_vec())), "rNEAR's answer");
+    assert_eq!(c.savings_of(a.clone()).principal.0, 2 * NEAR);
+    assert!(c.savings_book_busy().is_none(), "not left busy");
+    owner_call(&mut c, alice());
+    let _ = c.save(a.clone(), U128(NEAR));
+    assert!(saved_with(&mut c, &a, NEAR, near_sdk::PromiseResult::Successful(vec![])), "a validator pool's answer");
+    assert_eq!(c.savings_of(a.clone()).principal.0, 3 * NEAR);
+    owner_call(&mut c, alice());
+    let _ = c.save(a.clone(), U128(NEAR));
+    assert!(!saved_with(&mut c, &a, NEAR, near_sdk::PromiseResult::Failed), "a failed stake");
+    assert_eq!(c.savings_of(a.clone()).principal.0, 3 * NEAR);
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl - 3 * NEAR, "the failed NEAR is back in the bowl");
+    assert!(c.savings_book_busy().is_none());
+}
+
+impl Contract {
+    fn savings_book_busy(&self) -> Option<u64> { self.savings_book.busy_since }
+}

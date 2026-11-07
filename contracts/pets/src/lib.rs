@@ -2533,9 +2533,14 @@ impl Contract {
             .then(Self::ext(env::current_account_id()).with_static_gas(savings::GAS_SAVINGS_CALLBACK).on_saved(pet_id, amount))
     }
 
+    /// Only whether the stake went through counts, not what it returned: a validator pool's
+    /// `deposit_and_stake` returns nothing, rNEAR's (lst.rhealab.near) the rNEAR minted. Read as
+    /// `Result<(), _>`, rNEAR's answer would fail to decode and panic here, leaving the NEAR staked
+    /// but the jar uncredited and the jar busy (7 Nov).
     #[private]
-    pub fn on_saved(&mut self, pet_id: TokenId, amount: U128, #[callback_result] r: Result<(), PromiseError>) -> bool {
-        self.finish_save(&pet_id, amount.0, r.is_ok())
+    pub fn on_saved(&mut self, pet_id: TokenId, amount: U128) -> bool {
+        let ok = env::promise_results_count() > 0 && env::promise_result_checked(0, 256).is_ok();
+        self.finish_save(&pet_id, amount.0, ok)
     }
 
     /// Owner only: ask for `amount` of savings back. It joins the next cycle and, when the pool
@@ -2751,7 +2756,9 @@ impl Contract {
         // only a staking pool from NEAR's pool factory: the contract believes what the pool reports, so a pool
         // of the admin's own making could report yield that never existed and pay it out of other bowls (audit P5-1)
         // only *.poolv1.near (7 Nov scan): pool.near holds full-access keys, so its sub-accounts can run any code
-        require!(pool.as_str().ends_with(".poolv1.near") || self.demo_tools(), "Savings go to a staking pool made by NEAR's pool factory (*.poolv1.near)");
+        // or rNEAR, RHEA's liquid staking (7 Nov): the same pool calls, staked across many validators. Only
+        // that one account, named here, so the admin can't point savings at a contract of its own
+        require!(pool.as_str().ends_with(".poolv1.near") || pool.as_str() == savings::RNEAR_POOL || self.demo_tools(), "Savings go to a staking pool made by NEAR's pool factory (*.poolv1.near) or to rNEAR (lst.rhealab.near)");
         self.savings_book.pool = pool;
     }
 

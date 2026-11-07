@@ -116,7 +116,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
         </div>
         <p className="small muted" style={{ margin: 0 }}>
           {saved === 0
-            ? `Stake part of the bowl with a NEAR validator. The yield drips back into ${petName}'s bowl and pays for its thoughts. With about ${fmt(line, 1)} NEAR saved it feeds itself, a ${THOUGHT_NEAR} NEAR thought a day, for as long as the rate holds. A new jar starts at 1 NEAR.`
+            ? `Stake part of the bowl ${data.pool === "lst.rhealab.near" ? "through rNEAR, RHEA's liquid staking on NEAR, spread over more than a hundred validators" : "with a NEAR validator"}. The yield drips back into ${petName}'s bowl and pays for its thoughts. With about ${fmt(line, 1)} NEAR saved it feeds itself, a ${THOUGHT_NEAR} NEAR thought a day, for as long as the rate holds. A new jar starts at 1 NEAR.`
             : feedsItself
               ? `${petName} feeds itself: the jar earns more than a thought a day. The savings stay ${petName}'s and sell with it.`
               : `${fmt(Math.max(0, line - saved), 1)} NEAR more and ${petName} feeds itself, a ${THOUGHT_NEAR} NEAR thought a day, for as long as the rate holds.`}

@@ -64,6 +64,13 @@ pub const UNLOCK_EPOCHS: u64 = 4;
 /// A busy flag older than this may be cleared by the admin (a callback that never came back).
 pub const STUCK_NANOS: u64 = 3_600_000_000_000;
 pub const DEFAULT_POOL: &str = "astro-stakers.poolv1.near";
+/// rNEAR, RHEA Finance's liquid staking (7 Nov): it answers the staking-pool calls this jar uses
+/// (`deposit_and_stake`, `get_account_staked_balance`, `unstake`, `withdraw`,
+/// `get_account_unstaked_balance`) and stakes across its validator set. Its unstake waits four epochs,
+/// sometimes more when its validators are already releasing; a withdraw tried too early fails and the
+/// next tick tries again. The contract must hold rNEAR storage (`storage_deposit`) before the first
+/// save, or that save's 0.00125 NEAR storage fee comes out of the stake.
+pub const RNEAR_POOL: &str = "lst.rhealab.near";
 pub const GAS_POOL: Gas = Gas::from_tgas(35);
 pub const GAS_POOL_VIEW: Gas = Gas::from_tgas(10);
 pub const GAS_SAVINGS_CALLBACK: Gas = Gas::from_tgas(25);
