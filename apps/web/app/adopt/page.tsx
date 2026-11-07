@@ -387,11 +387,11 @@ export default function Adopt() {
               ) : way === "telegram" ? (
                 <Button size="lg" href={`https://t.me/${TG_BOT}`}>Open @{TG_BOT}</Button>
               ) : way === "chain" ? (
-                chain.pending ? null : <Button size="lg" type="submit" disabled={!nameOk || !chain.tok || !chain.refundTo.trim() || chain.busy}>{chain.busy ? "Getting a quote…" : `Get the deposit address for ${name.trim() || "your pet"}`}</Button>
+                chain.pending ? null : <Button size="lg" type="submit" disabled={!nameOk || !chain.tok || (!chain.tok.rhea && !chain.refundTo.trim()) || chain.busy}>{chain.busy ? "Getting a quote…" : chain.tok?.rhea ? `Pay for ${name.trim() || "your pet"} from my wallet` : `Get the deposit address for ${name.trim() || "your pet"}`}</Button>
               ) : (
                 <Button size="lg" type="submit" disabled={!nameOk || (way === "code" && code.trim().length < 6)}>{way === "code" ? `Adopt ${name.trim() || "your pet"} with the code` : wallet.account ? `Adopt ${name.trim() || "your pet"} · ${+total.toFixed(4)} NEAR` : `Connect a wallet and adopt ${name.trim() || "your pet"}`}</Button>
               )}
-              <span className="small muted" style={{ textAlign: "center" }}>{way === "chain" && chain.pending ? "Nothing more to press: the page watches for your deposit." : !nameOk ? "Pick a free name first." : way === "chain" ? (!chain.refundTo.trim() ? "Add a refund address on that chain." : "You get an address and the exact total; nothing moves until you send.") : way === "code" ? (code.trim().length < 6 ? "Enter your code. No code? Ask for one in @" + TG_BOT + ", or adopt with a wallet." : "Ready.") : way === "wallet" ? "Your wallet opens to sign; nothing moves until you confirm." : "Open the bot and adopt there; the pet comes with its own NEAR account."}</span>
+              <span className="small muted" style={{ textAlign: "center" }}>{way === "chain" && chain.pending ? (chain.pending.rhea && !chain.pending.rhea.hash ? "Confirm the payment in your wallet." : "Nothing more to press: the page watches for your payment.") : !nameOk ? "Pick a free name first." : way === "chain" ? (chain.tok?.rhea ? "Your EVM wallet opens with the exact total; nothing moves until you confirm." : !chain.refundTo.trim() ? "Add a refund address on that chain." : "You get an address and the exact total; nothing moves until you send.") : way === "code" ? (code.trim().length < 6 ? "Enter your code. No code? Ask for one in @" + TG_BOT + ", or adopt with a wallet." : "Ready.") : way === "wallet" ? "Your wallet opens to sign; nothing moves until you confirm." : "Open the bot and adopt there; the pet comes with its own NEAR account."}</span>
             </div>
           </form>
 

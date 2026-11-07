@@ -6,6 +6,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { toYocto, yocto } from "@/lib/odds-math";
 import type { Exposure } from "@/lib/odds";
 import { num, rule } from "@/lib/odds-rules";
+import { RNearCard } from "./rnear-card";
 
 /* Earn: the Kibble Liquidity Pool, KLP (Isaac's picks 4 Nov: A, B, A, C, B). The vault band; where the
    pool's money is, market by market; the receipt box to deposit or withdraw; your position in plain words;
@@ -288,6 +289,9 @@ export function EarnClient() {
         </div>
         {box}
       </div>
+
+      {/* staking with RHEA (7 Nov): plain liquid staking beside the pool, no market risk */}
+      <RNearCard />
 
       {/* five things to know (design B), each from a line of the contract, and the FAQ (design C) */}
       <section className="bk-risks" id="bk-risks" aria-labelledby="bk-risks-h">

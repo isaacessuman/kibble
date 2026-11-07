@@ -192,6 +192,9 @@ importers:
       '@phala/dcap-qvl':
         specifier: 0.7.0
         version: 0.7.0
+      '@rhea-finance/rnear-sdk':
+        specifier: 0.1.1
+        version: 0.1.1
       '@scure/base':
         specifier: ^2.4.0
         version: 2.4.0
@@ -1019,6 +1022,10 @@ packages:
     resolution: {integrity: sha512-vSMYtL/zOcFpvJCW71Q/OEGQb7KYBPAdKh35WNSkaZA75JlAO8ED8UN6GUNTm3drWomcbcqRPFqQbLae8yBTdg==}
     engines: {node: '>=18'}
     hasBin: true
+
+  '@rhea-finance/rnear-sdk@0.1.1':
+    resolution: {integrity: sha512-EacF6dgPaGWsZyj4JgdtMjNR9d19C6WjKIlp4AOP58rctRL7ZbkNnIcAJdpHMavhYC2YHyYEk/V77znSASJj/w==}
+    engines: {node: '>=18'}
 
   '@rolldown/binding-android-arm-eabi@1.2.14':
     resolution: {integrity: sha512-aWR+XKH9+rW7m5fWq/5360J3mHycrx/o6xZM2DQFdJnTMdyP7/WzxPjhtLbVWdKo2y612/4U1bWqb3HQhiF7vg==}
@@ -2786,6 +2793,8 @@ snapshots:
   '@playwright/test@1.56.1':
     dependencies:
       playwright: 1.56.1
+
+  '@rhea-finance/rnear-sdk@0.1.1': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.14':
     optional: true

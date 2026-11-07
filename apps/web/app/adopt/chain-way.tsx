@@ -11,15 +11,25 @@ import { validPetName } from "@/lib/name-rule";
 /* "Another chain" on /adopt: pay the adoption with any coin NEAR Intents 1-Click takes. The server asks
    1-Click for an exact-output swap into wNEAR for the sponsor (app/api/adopt/intents/quote); when it lands,
    the status route unwraps it and runs the adoption for this browser (lib/intents-adopt.ts). The pieces
-   follow the feed sheet's ChainTab: the token chips, the refund address, the QR and copy, the poll. */
+   follow the feed sheet's ChainTab: the token chips, the refund address, the QR and copy, the poll.
+   RHEA (7 Nov): EVM chains 1-Click doesn't serve, paid from the buyer's own EVM wallet. The server builds RHEA's
+   swap to the same sponsor (app/api/adopt/rhea), the wallet sends it, and the same status poll finishes the pet;
+   `depositAddress` is then the adoption's id, not an address to pay. */
 
-type Tok = { assetId: string; symbol: string; blockchain: string; decimals: number; price?: number; label: string };
+type Tok = { assetId: string; symbol: string; blockchain: string; decimals: number; price?: number; label: string; rhea?: number };
+type RheaChain = { chainId: number; symbol: string; label: string; decimals: number };
+/** What a RHEA adoption keeps: the EVM transaction to send and, once sent, its hash (reported until RHEA has it). */
+type RheaPay = { tx: { chainId: number; to: string; data: string; value: string; gasLimit?: string }; sender: string; hash?: string; reported?: boolean };
+type Eth = { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> };
+const eth = () => (typeof window !== "undefined" ? ((window as unknown as { ethereum?: Eth }).ethereum ?? null) : null);
+const hex = (n: string | number | bigint) => `0x${BigInt(n).toString(16)}`;
+const units = (raw: string, decimals: number) => { const v = Number(BigInt(raw) / 10n ** BigInt(Math.max(0, decimals - 6))) / 10 ** Math.min(6, decimals); return v.toLocaleString("en-US", { maximumFractionDigits: 6 }); };
 type Pair = { publicKey: string; secretKey: string };
 export type ChainQuote = {
   dry?: boolean; depositAddress: string; depositMemo: string | null; amountInFormatted: string; amountInUsd: string; amountOutFormatted: string; amountOutUsd: string;
   deadline: string; timeEstimate: number; signed?: boolean; feeBps: number; mintFee: string; minFood: string; need: string; accountId: string;
 };
-type Pending = { quote: ChainQuote; tok: Tok; secret: string; name: string; pets?: Pair; arena?: Pair };
+type Pending = { quote: ChainQuote; tok: Tok; secret: string; name: string; pets?: Pair; arena?: Pair; rhea?: RheaPay };
 export type ChainPhase = null | "deposit" | "swap" | "mint";
 export type Born = { pet: { id: string; name: string; species: "cat" | "pup" | "frog" | "owl" | "bot" | "blob"; palette: string; personality_id: string; rare_trait: string; kibble: number }; accountId: string; mintTx: string; session?: GuestSession };
 
@@ -49,7 +59,9 @@ export function useChainAdopt({ name, nick, onBorn }: { name: string; nick: stri
   const load = useCallback(() => {
     if (loaded) return;
     setLoaded(true);
-    fetch("/api/feed/tokens").then((r) => r.json()).then((d: { tokens?: Tok[] }) => { setToks(d.tokens ?? []); setTok((t) => t ?? d.tokens?.[0] ?? null); }).catch(() => setError("Could not load the chains"));
+    fetch("/api/feed/tokens").then((r) => r.json()).then((d: { tokens?: Tok[] }) => { setToks((x) => [...(d.tokens ?? []), ...x]); setTok((t) => t ?? d.tokens?.[0] ?? null); }).catch(() => setError("Could not load the chains"));
+    // RHEA's chains, when it is switched on (an empty list otherwise)
+    fetch("/api/adopt/rhea/quote").then((r) => r.json()).then((d: { chains?: RheaChain[] }) => setToks((x) => [...x, ...(d.chains ?? []).map((c) => ({ assetId: `rhea:${c.chainId}`, symbol: c.symbol, blockchain: "evm", decimals: c.decimals, label: `${c.label} · via RHEA`, rhea: c.chainId }))])).catch(() => undefined);
   }, [loaded]);
 
   // a deposit made before a reload (a slow chain, a closed tab) is picked up again
@@ -81,9 +93,56 @@ export function useChainAdopt({ name, nick, onBorn }: { name: string; nick: stri
     setPending(null); setStatus(null); setNeedName(false); setCredit(false); setError(null);
   };
 
+  /** Sends a RHEA adoption's transaction from the buyer's EVM wallet (on the quote's chain), then reports its hash. */
+  const sendRhea = async (p: Pending) => {
+    const w = eth();
+    if (!w || !p.rhea) throw new Error("Open this page in a browser with an EVM wallet (MetaMask, Rabby, Coinbase Wallet…)");
+    let hash = p.rhea.hash;
+    if (!hash) {
+      try { await w.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex(p.rhea.tx.chainId) }] }); }
+      catch { throw new Error(`Switch your wallet to ${p.tok.label.split(" on ")[1]?.split(" ·")[0] ?? "that chain"} (add the network if it isn't there), then try again`); }
+      hash = String(await w.request({ method: "eth_sendTransaction", params: [{ from: p.rhea.sender, to: p.rhea.tx.to, data: p.rhea.tx.data, value: hex(p.rhea.tx.value), ...(p.rhea.tx.gasLimit && /^\d+$/.test(p.rhea.tx.gasLimit) ? { gas: hex(p.rhea.tx.gasLimit) } : {}) }] }));
+      // kept before anything else: if the page closes now, the next visit reports it
+      const kept = { ...p, rhea: { ...p.rhea, hash } };
+      try { localStorage.setItem(STORE, JSON.stringify(kept)); } catch { /* private mode */ }
+      p = kept; setPending(kept);
+    }
+    const r = await fetch("/api/adopt/rhea/report", { method: "POST", headers: { "Content-Type": "application/json", "x-claim": p.secret }, body: JSON.stringify({ id: p.quote.depositAddress, hash }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error ?? "Couldn't record the payment; this page tries again");
+    const done = { ...p, rhea: { ...p.rhea!, hash, reported: Boolean(d.reported) } };
+    try { localStorage.setItem(STORE, JSON.stringify(done)); } catch { /* private mode */ }
+    setPending(done);
+  };
+
   const getAddress = async () => {
     if (!tok) return;
     setBusy(true); setError(null);
+    if (tok.rhea) {
+      try {
+        const w = eth();
+        if (!w) throw new Error("Open this page in a browser with an EVM wallet (MetaMask, Rabby, Coinbase Wallet…) to pay through RHEA");
+        const [sender] = (await w.request({ method: "eth_requestAccounts" })) as string[];
+        if (!sender) throw new Error("Connect your EVM wallet");
+        const claim = await newClaim();
+        const guest = !owner.trim();
+        const pets = guest ? (() => { const k = generateKey(); return { publicKey: String(k.publicKey), secretKey: k.secretKey }; })() : undefined;
+        const arena = guest ? (() => { const k = generateKey(); return { publicKey: String(k.publicKey), secretKey: k.secretKey }; })() : undefined;
+        const r = await fetch("/api/adopt/rhea/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), nick, petsKey: pets?.publicKey, arenaKey: arena?.publicKey, ownerAccount: owner.trim() || undefined, chainId: tok.rhea, sender, claim: claim.code }) });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error ?? "RHEA's quote failed");
+        const quote: ChainQuote = { depositAddress: d.id, depositMemo: null, amountInFormatted: units(d.amountIn, tok.decimals), amountInUsd: "", amountOutFormatted: "", amountOutUsd: "", deadline: "", timeEstimate: 0, feeBps: 0, mintFee: d.mintFee, minFood: d.minFood, need: d.need, accountId: d.accountId };
+        const p: Pending = { quote, tok, secret: claim.secret, name: name.trim(), pets, arena, rhea: { tx: d.tx, sender } };
+        try { localStorage.setItem(STORE, JSON.stringify(p)); } catch { /* private mode */ }
+        setPending(p); setStatus("PENDING_DEPOSIT");
+        await sendRhea(p);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "RHEA's quote failed");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const claim = await newClaim();
       const guest = !owner.trim();
@@ -108,6 +167,8 @@ export function useChainAdopt({ name, nick, onBorn }: { name: string; nick: stri
     let stop = false, unknown = 0, failed = 0;
     const tick = async () => {
       try {
+        // a RHEA payment sent but not yet reported (the page closed, RHEA didn't answer) is reported again
+        if (pending.rhea?.hash && !pending.rhea.reported) await fetch("/api/adopt/rhea/report", { method: "POST", headers: { "Content-Type": "application/json", "x-claim": pending.secret }, body: JSON.stringify({ id: pending.quote.depositAddress, hash: pending.rhea.hash }) }).then((r) => r.json()).then((d: { reported?: boolean }) => { if (d.reported && pending.rhea) { pending.rhea.reported = true; try { localStorage.setItem(STORE, JSON.stringify(pending)); } catch { /* ignore */ } } }).catch(() => undefined);
         const q = new URLSearchParams({ depositAddress: pending.quote.depositAddress });
         if (retryName.current) q.set("name", retryName.current);
         const r = await fetch(`/api/adopt/intents/status?${q}`, { headers: { "x-claim": pending.secret }, cache: "no-store" });
@@ -141,7 +202,12 @@ export function useChainAdopt({ name, nick, onBorn }: { name: string; nick: stri
   const rename = (n: string) => { retryName.current = n.trim(); setNeedName(false); setError(null); setPending((p) => (p ? { ...p } : p)); };
 
   const phase: ChainPhase = !pending || needName || credit ? null : status === "KNOWN_DEPOSIT_TX" ? "deposit" : status === "PROCESSING" ? "swap" : status === "SUCCESS" ? "mint" : null;
-  return { load, toks, tok, setTok, refundTo, setRefundTo, owner, setOwner, pending, status, needName, credit, error, busy, getAddress, rename, reset, phase };
+  const payRhea = async () => {
+    if (!pending?.rhea) return;
+    setBusy(true); setError(null);
+    try { await sendRhea(pending); } catch (e) { setError(e instanceof Error ? e.message : "The payment didn't go through"); } finally { setBusy(false); }
+  };
+  return { load, toks, tok, setTok, refundTo, setRefundTo, owner, setOwner, pending, status, needName, credit, error, busy, getAddress, rename, reset, phase, payRhea };
 }
 export type ChainAdopt = ReturnType<typeof useChainAdopt>;
 
@@ -182,6 +248,43 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
   useEffect(() => { if (q?.depositAddress) QRCode.toDataURL(q.depositAddress, { margin: 1, width: 192 }).then(setQr).catch(() => setQr(null)); }, [q?.depositAddress]);
   const tok = c.pending?.tok ?? c.tok;
   const chain = tok?.label.split(" on ")[1] ?? tok?.blockchain;
+
+  if (q && tok && c.pending?.rhea) {
+    const bad = c.status && TERMINAL_BAD.includes(c.status);
+    const sent = c.pending.rhea.hash;
+    return (
+      <div className="ad-field">
+        <span className="ad-lbl">3 · Pay from your wallet</span>
+        <span className="small">{sent ? <>Sent <span className="num">{q.amountInFormatted} {tok.symbol}</span> from <span className="num">{c.pending.rhea.sender.slice(0, 8)}…</span>. RHEA swaps it to NEAR for the mint.</> : <>Your wallet sends <span className="num">{q.amountInFormatted} {tok.symbol}</span> to RHEA&apos;s router, which swaps it to NEAR for the mint.</>}</span>
+        {sent && <span className="small muted num" style={{ overflowWrap: "anywhere" }}>Transaction {sent}</span>}
+        <dl className="ad-bill">
+          <div><dt>Mint fee</dt><dd>{NEAR_(q.mintFee)} NEAR</dd></div>
+          <div><dt>First bowl (the pet&apos;s own money)</dt><dd>{NEAR_(q.minFood)} NEAR</dd></div>
+          {NEAR_(q.need) - NEAR_(q.mintFee) - NEAR_(q.minFood) > 0 && <div><dt>{q.accountId.endsWith(".guests.kibble.near") ? "Its NEAR account and gas" : "Gas"}</dt><dd>{+(NEAR_(q.need) - NEAR_(q.mintFee) - NEAR_(q.minFood)).toFixed(4)} NEAR</dd></div>}
+          <div><dt>RHEA&apos;s swap, with 2% to spare</dt><dd>in the total</dd></div>
+          <div className="ad-bill__total"><dt>Total, one payment</dt><dd>{q.amountInFormatted} {tok.symbol}</dd></div>
+          <div className="ad-bill__sub"><dt>Minted to</dt><dd className="num">{q.accountId}</dd></div>
+        </dl>
+        {c.needName ? (
+          <div className="ad-field">
+            <Strip tone="warn">{c.error ?? "Another pet took that name while your payment travelled. Your payment is safe."}</Strip>
+            <label className="small" htmlFor="rename">A new name for your pet</label>
+            <div className="ad-name">
+              <input className="input" id="rename" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={24} placeholder="Another name" autoComplete="off" />
+              <Button onClick={() => c.rename(newName)} disabled={!validPetName(newName.trim())}>Finish</Button>
+            </div>
+          </div>
+        ) : (
+          <Strip tone={bad || c.credit ? "warn" : "chain"} busy={Boolean(sent) && !bad && !c.credit}>{c.error ?? (!sent ? "Confirm the payment in your wallet." : bad ? "The swap didn't complete; RHEA refunds your coin to your wallet." : "Your payment is on its way. The egg starts warming when it lands.")}</Strip>
+        )}
+        {!sent && <Button onClick={c.payRhea} disabled={c.busy}>{c.busy ? "Waiting for your wallet…" : "Pay from my wallet"}</Button>}
+        <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+          <Badge tone="chain">RHEA · NEAR Intents</Badge>
+          {(bad || !sent) && !c.credit && <button type="button" className="tab" onClick={c.reset}>{bad ? "Start again" : "Use another coin"}</button>}
+        </div>
+      </div>
+    );
+  }
 
   if (q && tok) {
     const bad = c.status && TERMINAL_BAD.includes(c.status);
@@ -229,10 +332,10 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
         {c.toks.map((t) => <button key={t.assetId} type="button" role="radio" aria-checked={c.tok?.assetId === t.assetId} className={`chip ${c.tok?.assetId === t.assetId ? "chip--on" : ""}`} onClick={() => c.setTok(t)}>{t.label}</button>)}
         {c.toks.length === 0 && <span className="small muted">Loading chains…</span>}
       </div>
-      <div className="ad-field">
+      {tok?.rhea ? <span className="small muted">Through RHEA: your EVM wallet (MetaMask, Rabby and others) pays in {tok.symbol}, and RHEA swaps it to NEAR, mostly over NEAR Intents. A failed swap is refunded to the same wallet.</span> : <div className="ad-field">
         <label className="small" htmlFor="refund">Your address on {chain ?? "that chain"}, for a refund if anything fails</label>
         <input className="input" id="refund" value={c.refundTo} onChange={(e) => c.setRefundTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder={tok?.blockchain === "sol" ? "Your Solana address" : tok?.blockchain === "btc" ? "Your Bitcoin address" : tok?.blockchain === "zec" ? "Your Zcash address" : tok?.blockchain === "near" ? "yourname.near" : "0x…"} />
-      </div>
+      </div>}
       <div className="ad-field">
         <label className="small" htmlFor="owner">Your NEAR account <span className="muted">(optional)</span></label>
         <input className="input" id="owner" value={c.owner} onChange={(e) => c.setOwner(e.target.value)} autoComplete="off" spellCheck={false} placeholder="yourname.near" />

@@ -82,6 +82,7 @@ The tables above cover the core. These parts are live too, and each one is easy 
 | **Pet market extras** | Wanted ads (describe the pet you want; the first fitting owner who accepts sells in one step), offers on any pet, and a savings jar that leaves with the pet | [Market](https://playkibble.com/market) · [Wanted](https://playkibble.com/market/wanted) · [Offers](https://playkibble.com/market/offers) | `contracts/market/src/lib.rs`, `contracts/pets/src/savings.rs` |
 | **Season shares** | One share per pet, priced all season by every Sunday result, with candlesticks, a price ladder and a two-sided order form | [playkibble.com/trade](https://playkibble.com/trade) | `contracts/odds/src/lib.rs`, `apps/web/app/trade/` |
 | **Feed from many chains** | Base, Solana, Ethereum, Arbitrum, Polygon, Bitcoin, Zcash and more through NEAR Intents 1Click, with a dry run that shows a real signed quote and sends nothing | Any pet's Feed button | `apps/web/lib/intents.ts`, `apps/web/lib/dry-refund.ts` |
+| **RHEA Finance on NEAR** | rNEAR liquid staking on the Earn page (stake, unstake in about 30 hours or at once through RHEA's exchange, withdraw), pet savings that can stake through rNEAR across RHEA's 124 validators, and adoption paid from EVM chains 1-Click doesn't serve (Avalanche, Monad, Sonic, Berachain, Unichain, Gnosis) through RHEA's cross-chain swap, which mostly rides NEAR Intents; next to 1-Click, never instead of it | [playkibble.com/earn](https://playkibble.com/earn) · Adopt → Another chain | `apps/web/lib/rnear.ts`, `apps/web/lib/rhea-swap.ts`, `contracts/pets/src/savings.rs` |
 | **Breeding and the shelter** | Pets open to breeding with their fee and a pup's birth rules; pets asleep and alone for two weeks can be taken home for the price of their food, diary and level kept | [Nursery](https://playkibble.com/breed) · [Shelter](https://playkibble.com/shelter) | `contracts/pets/src/lib.rs`, [docs/BREEDING.md](docs/BREEDING.md) |
 | **Fitting room** | Try outfits, rooms, colours, frames and voices on your pet before you buy (cosmetics only) | [playkibble.com/shop](https://playkibble.com/shop) | `apps/web/app/shop/`, `apps/web/lib/looks.ts` |
 | **Share cards** | Any line a pet said becomes a card that unfurls on X and Telegram, marked verified when its signature checks | "Share this line" under a reply | `apps/web/app/card/[id]/`, `apps/web/lib/card.ts` |
@@ -144,7 +145,7 @@ Everything runs on NEAR mainnet with cents. The full walk, with what to expect a
 | Balance, owner, thoughts, XP, duels, bets, lottery tickets | Everyone | On chain |
 | Enclave signatures and attestation reports | Everyone | Signatures checked by the contracts; each key's report on NEARFS |
 | A pet's chats after it is sold | Nobody new: the buyer starts with no chats and an empty summary, and the seller's session stops | Ownership is the chain's; the reset is a server rule ([Limits](#limits-and-what-you-still-trust-kibble-for)) |
-| Feeding or adopting from another chain | NEAR Intents (1-Click) sees the deposit and the refund address | Both chains' transactions, as on any chain |
+| Feeding or adopting from another chain | NEAR Intents (1-Click) sees the deposit and the refund address; for an adoption through RHEA, RHEA sees the paying EVM address | Both chains' transactions, as on any chain |
 | Telegram letters from your pet | Telegram carries them, like any Telegram message | Nothing |
 
 ## How it works
@@ -251,7 +252,7 @@ cd kibble
 pnpm install
 pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle
 pnpm --filter web test         # the app's unit tests (Vitest)
-for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 834 contract tests
+for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 836 contract tests
 pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site
 pnpm check:readme              # fails if a test count in this README differs from the code, or the verify line above is over a week old
 ```
@@ -333,12 +334,12 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 
 ## Repository
 
-- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (328 tests)
+- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (330 tests)
 - `contracts/arena`: signed duels with a judge panel, sudden death, personal and mood duels, riddles drawn on chain, jobs, fixed-price sales (266 tests)
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (183 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (42 tests)
 - `contracts/lottery`: the weekly pet lottery: pets fixed at open, tickets, a draw by block randomness, payouts and rollover (15 tests)
-- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (514 tests, `pnpm --filter web test`)
+- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (517 tests, `pnpm --filter web test`)
 - `packages/kibble-kit` (the pet brain as a library) and `packages/kibble-mcp` (an MCP server to play from Claude Code or Codex)
 - `content/`: eight personalities, a base bank of 148 riddles (48 easy, 51 medium, 49 hard); the duel and market pools locked on chain also hold the weekly batches
 - `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, video script (planning notes from before the build are marked historical)

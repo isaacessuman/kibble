@@ -5,6 +5,7 @@ import { status, type Delivery, type Status } from "./intents";
 import { NAME_TAKEN, PETS, accessKeyState, adoptionPrice, nameFree, near, type PetView } from "./near";
 import { SPONSOR, adoptPaidGuest, mintOnly, unwrapWnear, type GuestResult } from "./guest";
 import { validPetName } from "./name-rule";
+import { rheaStatus } from "./rhea-swap";
 
 /* Adopt from another chain, server-settled (Isaac, 2 Nov; no contract change). 1-Click swaps the buyer's
    coin into wNEAR and sends it, as a plain ft_transfer with no message, to the sponsor account. When the
@@ -56,6 +57,9 @@ export type AdoptQuote = {
   result?: GuestResult;
   /** mints tried for this deposit that failed; a few, and the sweep leaves it for the admin */
   tries?: number;
+  /** paid through RHEA instead of 1-Click (lib/rhea-swap.ts, 7 Nov): the order to ask about, and the least wNEAR
+      it guarantees (counted as what arrived); `hash` once the buyer's wallet has sent it */
+  rhea?: { chainId: number; sender: string; orderId: string; router: string; minOut: string; amountIn: string; depositAddress: string; hash?: string };
 };
 /** A mint the chain will refuse every time: tried once, never again, the payment kept as credit. */
 const REFUSED = /cannot own a pet|Smart contract panicked|GuestPanic|FunctionCallError/i;
@@ -71,7 +75,7 @@ export type Settled = Status & { adopt?: { result?: GuestResult; needName?: bool
     repeat returns the kept pet. */
 export async function settleAdoption(depositAddress: string, secret: string | null, newName?: string): Promise<Settled> {
   const rec = await getDoc<AdoptQuote>(adoptKey(depositAddress)).catch(() => null);
-  const s = await status(depositAddress);
+  const s = await statusOf(depositAddress, rec);
   if (!rec || s.status !== "SUCCESS") return s;
   // anyone can read a deposit address off the chain; only the quote's browser may finish (or rename) it
   if (!(await claimMatches({ claim: rec.claim }, secret))) return { ...s, adopt: { error: "This payment belongs to another browser's adoption." } };
@@ -200,6 +204,15 @@ async function done(depositAddress: string, rec: AdoptQuote, result: GuestResult
   return result;
 }
 
+/** The swap's status from whoever carries it: RHEA for a RHEA order (only once the buyer's transaction is sent,
+    and then what arrived is RHEA's guaranteed minimum, never more), 1-Click otherwise. */
+export async function statusOf(id: string, rec: AdoptQuote | null): Promise<Status> {
+  if (!rec?.rhea) return status(id);
+  if (!rec.rhea.hash) return { status: "PENDING_DEPOSIT" };
+  const st = await rheaStatus(rec.rhea.orderId, rec.rhea.router);
+  return st === "SUCCESS" ? { status: st, swapDetails: { amountOut: rec.rhea.minOut } } : { status: st };
+}
+
 export async function priceForAdoption(guest: boolean) {
   const price = await adoptionPrice();
   return { price, need: adoptionNeed(price, guest) };
@@ -232,7 +245,7 @@ export async function sweepAdoptions(now = Date.now(), max = 25, lookups = 80, b
     const depositAddress = key.slice("intents-adopt-".length);
     out.checked++;
     try {
-      const s = await status(depositAddress);
+      const s = await statusOf(depositAddress, rec);
       if (ENDED.includes(s.status)) {
         await putDoc(adoptKey(depositAddress), "misc", { ...rec, state: "closed", error: s.status });
         out.closed++;

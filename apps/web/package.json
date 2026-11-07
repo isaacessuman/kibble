@@ -27,6 +27,7 @@
     "@noble/curves": "2.0.1",
     "@noble/hashes": "2.0.1",
     "@phala/dcap-qvl": "0.7.0",
+    "@rhea-finance/rnear-sdk": "0.1.1",
     "@scure/base": "^2.4.0",
     "kibble-kit": "workspace:*",
     "lightweight-charts": "5.2.1",

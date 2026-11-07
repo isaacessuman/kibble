@@ -106,3 +106,8 @@
   .bk-markets li{grid-template-columns:minmax(0,1fr)}
   .bk-markets__n{align-items:flex-start}
 }
+
+/* Stake NEAR with RHEA (rnear-card.tsx) */
+.bk-rn{max-width:720px}
+.bk-rn__apy{font:800 14px var(--font-body);padding:6px 12px;border-radius:999px;background:var(--mint-soft);color:var(--ink);white-space:nowrap}
+.bk-go--soft{background:var(--cream-200);color:var(--ink)}

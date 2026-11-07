@@ -24,6 +24,9 @@ Rows that name `pnpm verify` are re-checked by it against NEAR mainnet; the othe
 | Pets config (brain, fees, media URL, admin) | `set_config` is announced on chain and can be applied only a day later (`config_pending`, `apply_config`) | Contract ✓ on pets. Arena config: not yet locked (**Trusted**) |
 | Cross-chain feeds and bets | The 1-Click message (pet, beneficiary, fee) is built by the server | **Trusted** (the message will be shown and checked in the browser) |
 | Telegram Stars purchases | Delivered by the shelter account | **Trusted** |
+| Adoption paid through RHEA (EVM chains 1-Click doesn't serve; on once RHEA's API key is set) | RHEA's API builds the swap to the sponsor and reports its status; the server counts only RHEA's guaranteed minimum as arrived and adopts as for a 1-Click payment | **Trusted**: RHEA, as 1-Click is for its own swaps |
+| Pet savings staked through rNEAR (`lst.rhealab.near`, RHEA's liquid staking), when the admin moves the jar there | The pets contract names that one account (`savings::RNEAR_POOL`); it believes the staked balance rNEAR reports, as it does a validator pool's | Contract ✓ for which account; **Trusted**: RHEA's contract and its keys |
+| rNEAR staking on the Earn page | The player's own wallet signs each call to `lst.rhealab.near`; Kibble's server only builds it with RHEA's SDK and holds nothing | Nothing of Kibble's: RHEA's contract |
 
 ## Results
 
