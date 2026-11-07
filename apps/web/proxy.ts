@@ -131,7 +131,7 @@ export async function proxy(request: NextRequest) {
     ? NextResponse.rewrite(new URL("/__no-such-pet", request.url), { request: { headers: requestHeaders } })
     : NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set(ENFORCE ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only", csp);
-  // no page uses the camera, microphone or location (AR opens the phone's own viewer): refuse them outright (7 Nov scan)
+  // no page uses the camera or location (AR opens the phone's own viewer): refuse them; the microphone only for the pet page's hold-to-talk
   response.headers.set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), browsing-topics=()");
   return response;
 }
