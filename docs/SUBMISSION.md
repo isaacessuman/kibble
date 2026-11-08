@@ -21,7 +21,7 @@ Never send `website`; it is a spam trap. Generate `requestId` once with `uuidgen
 
 ## Description (idea field, 20–2000 characters)
 
-Current draft, 1,931 characters:
+Current draft, 1,995 characters:
 
 > Kibble is a digital pet that is alive because it pays its own bills.
 >
@@ -33,7 +33,7 @@ Current draft, 1,931 characters:
 >
 > Players don't need a wallet: with Telegram Stars or an adoption code, adoption creates a game account with restricted keys and the shelter mints the pet; a real wallet can be linked later through the NEAR connector.
 >
-> NEAR used: NEP-171/177/178/181, function-call keys, meta transactions, named and sub-accounts, NEAR AI Cloud private inference with TEE attestation, NEAR Intents 1-Click, Chain Signatures, block randomness, near-kit.
+> NEAR used: NEP-171/177/178/181, function-call keys, meta transactions, sub-accounts, NEAR AI Cloud TEE inference with attestation, NEAR Intents 1-Click, Chain Signatures, block randomness, near-kit, and RHEA Finance (rNEAR staking; adoption from 5 more chains via its swap).
 >
 > It is the friendly face on a pattern every agent builder needs: an AI that holds funds safely, spends within rules it cannot break, and pays for its own services.
 
@@ -84,7 +84,7 @@ Source: https://nearhackathon.com/HACKATHON.md. It says dates and rules may chan
 - [ ] **Record the demo video** (docs/VIDEO-SCRIPT.md). The rules want one complete moment, from a real action to a visible result, with no long intro or architecture slides.
 - [ ] **Post on X** from your account. It must:
   - say it was **built at NEAR HACKATHON**;
-  - tag **@NEARProtocol** and **#NEARHackathon** (@NearLegion and @NearBuilders are optional extra reach);
+  - tag **@NEARProtocol** and **#NEARHackathon** (@NearLegion and @NearBuilders are optional extra reach), and **@rhea_finance** for the RHEA integration;
   - have the video attached;
   - link playkibble.com and the repo;
   - open with the user's problem in plain words, say what NEAR does in the product concretely (not "powered by NEAR"), and end with a real question.
@@ -92,6 +92,10 @@ Source: https://nearhackathon.com/HACKATHON.md. It says dates and rules may chan
   Claude drafts the text; you post it and send the link.
 - [ ] **Top up the house accounts** so the judges' path works: brain.kibble.near (gas), guests.kibble.near (free adoptions), players.kibble.near, and the Odds pool if featured duels should run.
 - [ ] **Your tests:** real-money and human-only tests (wallet sign-in, a $5 Base/Sol feed, the second wallet on 11–12 Nov).
+- [ ] **RHEA tests, 13 Nov** (real money, so yours; tell Claude when each is sent and it checks the result):
+  - **Adopt one pet through RHEA:** /adopt → Another chain → one of the "via RHEA" coins (AVAX, MON, BERA, XPL, or ETH on Robinhood Chain), from an EVM wallet holding about $3 of it. Claude watches the order land and the pet mint.
+  - **Stake on Earn:** "Stake NEAR with RHEA", stake 0.1 NEAR from your NEAR wallet, then try the instant swap back on part of it.
+  - **A pet save into rNEAR** (after Claude has moved savings to rNEAR, from 10 Nov): save at least 1 NEAR into a pet's jar on its page (a new jar starts at 1 NEAR), so the first rNEAR stake is proven on chain.
 
 ### Claude does, on the day (14 Nov morning)
 - [ ] Re-read the live HACKATHON.md and diff it against these rules.

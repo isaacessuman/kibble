@@ -1,6 +1,6 @@
 # Questions a judge will ask, and the honest answers
 
-Thirteen questions we expect, answered the way we would answer them live. Each answer points at where to look.
+Fourteen questions we expect, answered the way we would answer them live. Each answer points at where to look.
 
 ## 1. The AI has a wallet. What stops it from running off with the money?
 
@@ -56,6 +56,10 @@ Yes, and we say so: each contract has one full-access key held by Kibble, which 
 ## 13. Is the weekly lottery fair?
 
 As fair as NEAR's block randomness. `lottery.kibble.near` reads every pet from the pets contract itself and fixes that list and the ticket price before a ticket sells (Monday 00:00 UTC). Sales close Saturday 18:00 UTC; from the draw time fixed when the week opened (an hour later by default), anyone can call `draw`, which only asks: the pick happens in `finish_draw`, a later receipt nothing in the asking transaction can see or undo, and that receipt's block `random_seed`, hashed with the word `lottery`, picks one pet, each with the same chance whatever its level or tickets. Nobody, Kibble included, knows the seed while tickets sell. The drawn pet's tickets share 90% of the week's sales plus any rollover; 10% is Kibble's fee, fixed in the code; a pet nobody held rolls the prize into next week. The only payments out are winners' shares and the fee. What you still trust: a validator could in theory skip a block to change the seed, and the contract's full-access key could upgrade it (`pnpm verify` checks its code hash and recomputes each drawn week). Code: `contracts/lottery/src/lib.rs`; page: [/odds/lottery](https://playkibble.com/odds/lottery).
+
+## 14. Does Kibble build on other NEAR protocols, or only on NEAR itself?
+
+On RHEA Finance too, next to NEAR Intents and never instead of it. The Earn page stakes NEAR as rNEAR, RHEA's liquid staking token (`lst.rhealab.near`), straight from the player's wallet: Kibble's server builds the transaction with RHEA's own SDK and holds nothing. Pet savings can stake through rNEAR across RHEA's validator set instead of one validator; the pets contract accepts that one account by name, so the admin cannot point savings at a contract of its own. And a pet can be adopted from five EVM chains our 1-Click list doesn't offer (Avalanche, Monad, Berachain, Plasma, Robinhood Chain) through RHEA's cross-chain swap, which itself routes over NEAR Intents; it settles exactly like a 1-Click adoption, counting only what RHEA reports arrived. What it costs in trust is in docs/TRUST.md (three rows).
 
 ## If they ask for one sentence
 

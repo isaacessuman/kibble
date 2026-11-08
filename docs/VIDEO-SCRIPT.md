@@ -22,7 +22,7 @@ Order: Pickle's story first, then the machinery, then why it is not simple, then
 | 5 | 0:58–1:12 | Landing page: adopt a new pet, no wallet; cut to Town | "Adopting takes five seconds and no wallet: NEAR makes you a game account with two restricted keys. Every pet lives on one lawn." |
 | 6 | 1:12–1:35 | The architecture image, then the brain account on NearBlocks showing function-call keys | "Here is why it is not simple. The AI has a wallet but not the keys. Its only hands on chain can charge a thought, award XP and settle a duel. It cannot move a balance, sell a pet or raise its own cap. The cap lives in the contract and grows with level. The machines that run the model can't read a conversation; Kibble's server relays it and shows it only to the pet's owner." |
 | 7 | 1:35–1:50 | Pet page: starve it, it sleeps; feed it, it wakes; then the market card and the postcard | "Starve it and it sleeps, dreaming one line a day. Feed it and it wakes with its memory. Sell it and it leaves with its money and its diary." |
-| 8 | 1:50–2:00 | README on GitHub, then the live site URL | "Built on NEAR for the NEAR hackathon. Prompts on chain, a prover page, breeding, pockets on Base and an MCP server so your AI can play too. Adopt one at playkibble.com." |
+| 8 | 1:50–2:00 | Two seconds on Earn's Stake NEAR with RHEA card, then README on GitHub, then the live site URL | "Built on NEAR for the NEAR hackathon, with RHEA's rNEAR staking. Prompts on chain, a prover page, breeding, pockets on Base and an MCP server so your AI can play too. Adopt one at playkibble.com." |
 
 ## Recording tips
 
@@ -33,4 +33,4 @@ Order: Pickle's story first, then the machinery, then why it is not simple, then
 
 ## X post text (for Isaac to confirm before posting)
 
-"Meet Pickle. Born on NEAR mainnet, it has been fed by four people, lost a race to its owner and done a job for a robot, and it paid for every thought itself. Kibble: pets that are NFTs with a bowl of NEAR, minds in private enclaves, memory you can verify. Built at NEAR HACKATHON 2026 @NEARProtocol #NEARHackathon. playkibble.com · github.com/isaacessuman/kibble. Would you trust an AI with a wallet if it couldn't touch the keys?"
+"Meet Pickle. Born on NEAR mainnet, it has been fed by four people, lost a race to its owner and done a job for a robot, and it paid for every thought itself. Kibble: pets that are NFTs with a bowl of NEAR, minds in private enclaves, memory you can verify. Built at NEAR HACKATHON 2026 @NEARProtocol #NEARHackathon, staking with @rhea_finance. playkibble.com · github.com/isaacessuman/kibble. Would you trust an AI with a wallet if it couldn't touch the keys?"
