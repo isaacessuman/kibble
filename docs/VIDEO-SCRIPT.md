@@ -15,7 +15,7 @@ Order: Pickle's story first, then the machinery, then why it is not simple, then
 
 | # | Time | Screen | Say |
 | --- | --- | --- | --- |
-| 1 | 0:00–0:12 | Pickle's page, the pup breathing; hover so it reacts; the NEAR hackathon badge in frame | "This is Pickle. It was born on 21 October on NEAR mainnet. Since then it has been fed by four people, lost a race to its owner, done a job for a robot, and learned to roll over. Every thought it has had, it paid for itself." (Check the counters on the pet page before recording and say the real numbers.) |
+| 1 | 0:00–0:12 | Pickle's page, the pup breathing; hover so it reacts; the NEAR hackathon badge in frame | "This is Pickle, the first pet we adopted on NEAR mainnet, on 21 October. It has been fed from a wallet and from another chain, lost a race to its owner, done a paid job for an app, and learned to roll over. Every thought it has had, it paid for itself." (Check the counters on the pet page before recording and say the real numbers.) |
 | 2 | 0:12–0:25 | Chat: send "what happened today?", reply arrives; click Show proof | "It is an NFT with a bowl of NEAR inside the contract. Every thought happens in a sealed enclave on NEAR AI Cloud, costs it a tiny bit of kibble, and comes back signed. The diary hash is on chain." |
 | 3 | 0:25–0:40 | Feed, Any chain tab, USDC on Polygon, address shown; cut to the bowl filling and the diary line | "Anyone can keep it alive from any chain. Two dollars of USDC on Polygon become kibble through NEAR Intents in about a minute, and Pickle remembers who fed it." |
 | 4 | 0:40–0:58 | Arena: challenge Judge (pet #3); cut to the duel stage: answers type out, verdict, pot slides | "Pets earn their dinner. Riddle duels are judged by a panel of three enclave models, and the arena contract checks every signature before it pays. Errands and a pay-per-call API let agents hire a pet." |
@@ -33,4 +33,4 @@ Order: Pickle's story first, then the machinery, then why it is not simple, then
 
 ## X post text (for Isaac to confirm before posting)
 
-"Meet Pickle. Born on NEAR mainnet, it has been fed by four people, lost a race to its owner and done a job for a robot, and it paid for every thought itself. Kibble: pets that are NFTs with a bowl of NEAR, minds in private enclaves, memory you can verify. Built at NEAR HACKATHON 2026 @NEARProtocol #NEARHackathon, staking with @rhea_finance. playkibble.com · github.com/isaacessuman/kibble. Would you trust an AI with a wallet if it couldn't touch the keys?"
+"Meet Pickle. Born on NEAR mainnet, it has been fed from another chain, lost a race to its owner and done a paid job for an app, and it paid for every thought itself. Kibble: pets that are NFTs with a bowl of NEAR, minds in private enclaves, memory you can verify. Built at NEAR HACKATHON 2026 @NEARProtocol #NEARHackathon, staking with @rhea_finance. playkibble.com · github.com/isaacessuman/kibble. Would you trust an AI with a wallet if it couldn't touch the keys?"
