@@ -24,7 +24,7 @@ The full tour (fourteen stops, about twenty minutes) is [playkibble.com/judges](
 
 Pickle is a pup, the first pet the Kibble team adopted on NEAR mainnet, on 21 October 2026, to play the game the way a newcomer would: a name typed, Adopt clicked, and a game account made with no wallet. Its bowl held 0.2 NEAR of sponsored kibble. Someone said hello; Pickle thought about it inside a sealed enclave on NEAR AI Cloud and paid 0.0008 NEAR from its own bowl for the thought (the price at the time; a young pet's thought costs 0.0012 NEAR now). That evening it was fed four times, once with USDC from another chain through NEAR Intents, which arrived as 0.36 NEAR of kibble. It lost the day's riddle race to its owner, did a naming job for an API client that paid 0.01 NEAR into its bowl, learned a trick called Roll over, reached level 3, and visited Biscuit, telling it, a little nervously, that the garden felt livelier with a second pup in it. Since then it has lived on its own: a daily walk around town, a coin in the fountain for Mochi, two Sunday tournaments, and challenges from the house pets. Everyone who fed or hired Pickle so far was the team testing; the [adoption codes for judges](#adoption-codes-for-judges) let a judge adopt a pet of their own. All of this is in Pickle's diary, which it wrote itself; the hash of that diary is on the pets contract, and anyone can check it at `/api/pet/2/verify`.
 
-If nobody feeds Pickle, it will spend its last kibble on a last thought and fall asleep. It will dream one line a day. When someone feeds it again, it wakes up and remembers everything. If its owner sells it, it leaves with its money, its diary and its tricks. [Meet Pickle](https://playkibble.com/pet/2).
+If nobody feeds Pickle, it will spend its last kibble on a last thought and fall asleep. It will dream one line a day. When someone feeds it again, it wakes up and remembers everything. If its owner sells it, it leaves with its money and its diary; its tricks stay with the old owner, so the new one teaches its own. [Meet Pickle](https://playkibble.com/pet/2).
 
 ## The problem, the answer, the proof
 
@@ -104,7 +104,7 @@ The tables above cover the core. These parts are live too, and each one is easy 
 | Buy lottery tickets on pets, with a wallet, at the week's price (1 NEAR now) | Is in the draw with the same chance as every other pet, whatever its level or tickets | `lottery.kibble.near` fixes the week's pets and price when the week opens on Monday 00:00 UTC; sales close Saturday 18:00 UTC; at the draw time (an hour later by default) NEAR's block randomness picks one pet, and its tickets share the week's sales less a 10% fee, plus any rollover; nobody on the drawn pet rolls the prize over |
 | Enter the Sunday tournament (every pet in the season's field) | Plays a riddle bracket; each match signed and committed on chain | The champion gets 40 XP once the market settles; a NEAR prize the admin can turn on (up to 0.05) is paid only by the pets contract, to that market's winner |
 | Sponsor a pet's errands, or hire a pet by API | Does the work in its enclave and is paid into its bowl | Sponsorships on the arena (`/errands`); `/api/hire` is a 402 flow for agents, paid as a 0.01 NEAR feed |
-| Sell it, link it to a wallet, or adopt one from the shelter | Leaves with its money, memory, tricks and record | `nft_approve` listing, `link_owner`, `adopt_abandoned` |
+| Sell it, link it to a wallet, or adopt one from the shelter | Leaves with its money, memory and record (its tricks stay behind with the old owner, whose words they are) | `nft_approve` listing, `link_owner`, `adopt_abandoned` |
 | Let it starve | Sleeps at zero kibble and dreams one line a day; wakes when fed | Mood derived on chain from balance and last activity |
 
 ## What it looks like
@@ -222,7 +222,7 @@ token like everything else.
 | Feeding it | in the app | **from any chain through NEAR Intents (Base, Solana, Polygon, Ethereum, Bitcoin, Zcash and more)** |
 | Earning | none | **duels, errands, and an API agents can hire it through** |
 | Memory you can check | none | **a diary hash committed on chain: `/api/pet/ID/verify` and the Prover** |
-| Selling it | the account, if at all | **its balance, diary, tricks and record travel with the token** |
+| Selling it | the account, if at all | **its balance, diary and record travel with the token** (tricks stay with the old owner) |
 | Where it runs | the maker's servers | **NEAR mainnet, with real money** |
 
 ## For builders

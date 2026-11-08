@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { payStreakBonus } from "@/lib/week";
 import { think } from "@/lib/brain";
 import { refundMessage, spendMessage } from "@/lib/auth";
@@ -42,7 +42,11 @@ export async function POST(req: Request) {
     // an unproven reply was free for the pet, so it is free for the visitor too
     if (!result.proven && reserved) await refundMessage(session, cost).catch(() => undefined);
     // three days running: the pet earns a little XP, once per milestone
-    const streakBonus = session.kind === "owner" || session.kind === "account" ? await payStreakBonus(petId).catch(() => 0) : 0;
+    // the streak bonus (an XP transaction) gets at most 4 s here, then finishes after the reply is sent (8 Nov
+    // scan): awaited in full it could push the reply past the platform's cut-off after the pet had paid
+    const bonus = session.kind === "owner" || session.kind === "account" ? payStreakBonus(petId).catch(() => 0) : Promise.resolve(0);
+    const streakBonus = await Promise.race([bonus, new Promise<number>((ok) => setTimeout(() => ok(0), 4_000))]);
+    after(() => bonus.then(() => undefined));
     // "save half my kibble" said to the pet is an errand: the reply carries a link to run it as one (Errands, 2 Nov)
     let errandHref: string | undefined;
     if (session.kind !== "paid") {

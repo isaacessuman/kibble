@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { PETS, brainForPets, getPetView, near, type PetView } from "@/lib/near";
 import { requireOwner } from "@/lib/auth";
@@ -49,6 +50,6 @@ export async function POST(req: Request) {
     const pet: PetView | null = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : await getPetView(petId);
     return NextResponse.json({ pet });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Demo tool failed" }, { status: 500 });
+    return NextResponse.json({ error: publicError(e, "Demo tool failed") }, { status: 500 });
   }
 }

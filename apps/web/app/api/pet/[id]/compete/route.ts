@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { requireOwner } from "@/lib/auth";
 import { isOptedOut, setOptOut } from "@/lib/compete";
@@ -36,6 +37,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const [o, season] = await Promise.all([isOptedOut(id), inSeason(id)]);
     return NextResponse.json({ ...o, inSeason: season });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "That didn't work" }, { status: 400 });
+    return NextResponse.json({ error: publicError(e, "That didn't work") }, { status: 400 });
   }
 }

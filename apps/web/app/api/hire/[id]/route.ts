@@ -116,6 +116,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // every brief is read before any work, as on the jobs board (lib/brief-check.ts), but only for a real,
   // matching payment (so an unpaid request costs no model call), and before the payment is claimed: a
   // refused brief leaves the payment unused for a new one
+  // a payment already spent on something else costs no model call, and one payment gets at most three brief
+  // checks an hour (8 Nov scan: a refused brief left the payment free to buy endless checks)
+  const usedFor = await getDoc<{ use?: string }>(`feed-tx-${txHash}`).catch(() => null);
+  if (usedFor && usedFor.use !== "hire") return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
+  try {
+    await rateLimit("hire-brief", txHash, 3, 60 * 60 * 1000, "That payment has had three briefs checked this hour. Try again later.");
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   const verdict = await checkBrief(brief, kind === OPEN_KIND ? null : jobLabel(kind));
   if (!verdict.ok) return NextResponse.json({ error: verdict.reason, ...(verdict.retry ? { retry: true } : {}) }, { status: verdict.retry ? 503 : 422 });
   let retryLease: string | false = false;

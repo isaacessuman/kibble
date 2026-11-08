@@ -26,7 +26,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     m = await syncEvents(id, view, token?.owner_id ?? "");
     if (await maybeDream(view).catch(() => false)) m = await syncEvents(id, view, token?.owner_id ?? "");
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The diary is out of reach" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "The diary is out of reach") }, { status: 502 });
   }
   // the summary is drawn from the owner's private chats and the owner's name is theirs: both only for the
   // owner (Authorization: Bearer <owner token>); everyone else sees the diary of events (1 Nov scan)

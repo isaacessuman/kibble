@@ -26,6 +26,10 @@ export async function POST(req: Request) {
   try { s = await requireOwner(body.token, a); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner of the visiting pet can start a visit" }, { status: 403 }); }
   try {
     await rateLimit("talk", s.accountId, 10, 60 * 60 * 1000, "Ten visits an hour is plenty. Let the pets rest.");
+    // and one visit an hour to the same host, from any pet (8 Nov scan): repeated visits could flood the host's
+    // diary, pushing its real history out of the published snapshot
+    await rateLimit("talk-host", `${a}:${b}`, 1, 60 * 60 * 1000, "These two pets just met. Let them rest an hour.");
+    await rateLimit("talk-host-any", b, 6, 60 * 60 * 1000, "That pet has had a lot of visitors this hour. Try later.");
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }

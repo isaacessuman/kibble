@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { requireOwner } from "@/lib/auth";
 import { circleOf, joinCircle, leaveCircle, openCircle } from "@/lib/circle";
@@ -44,6 +45,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "That didn't work" }, { status: 400 });
+    return NextResponse.json({ error: publicError(e, "That didn't work") }, { status: 400 });
   }
 }

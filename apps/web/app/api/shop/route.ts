@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { chainCatalogue, looksOf, sponsorOf, sundaysPlayed } from "@/lib/shop";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { sundayOf, weekOf } from "@/lib/tournament";
@@ -25,6 +26,6 @@ export async function GET(req: Request) {
     const [catalogue, looks, sponsor, played] = await Promise.all([chainCatalogue(), pet ? looksOf(pet) : Promise.resolve(null), sponsorOf(week), pet ? sundaysPlayed(pet).catch(() => 0) : Promise.resolve(0)]);
     return NextResponse.json({ catalogue, looks, played, sunday: { week, at: sundayAt, sponsor } }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "The shop is closed" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "The shop is closed") }, { status: 502 });
   }
 }

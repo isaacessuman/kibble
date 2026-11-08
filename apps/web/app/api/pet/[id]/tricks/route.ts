@@ -12,7 +12,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   try {
     return NextResponse.json({ tricks: (await loadMemory(id)).tricks });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Couldn't read the pet's memory" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Couldn't read the pet's memory") }, { status: 502 });
   }
 }
 
@@ -35,6 +35,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     return NextResponse.json({ tricks: await teachTrick(id, name, phrase) });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The lesson did not stick" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "The lesson did not stick") }, { status: 502 });
   }
 }

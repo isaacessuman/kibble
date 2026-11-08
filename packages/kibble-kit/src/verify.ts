@@ -71,7 +71,9 @@ export async function attestationFor(c: CloudConfig, model: string): Promise<Att
   return (c.cache ?? defaultCache)(`attest:${model}`, 60 * 60 * 1000, async () => {
     const nonce = randomBytes(32).toString("hex");
     const r = await fetch(`${url(c)}/attestation/report?model=${encodeURIComponent(model)}&provider=near&signing_algo=ecdsa&nonce=${nonce}`, { headers: headers(c), signal: AbortSignal.timeout(15_000) });
-    if (!r.ok) return null;
+    // a refused or failed fetch throws, so it isn't cached (8 Nov scan: one 429 cached as "no report" made every
+    // reply on that model unproven, and free, for an hour); this call alone counts as unproven
+    if (!r.ok) throw new Error(`attestation report: ${r.status}`);
     return (await r.json()) as AttestationReport;
   }).catch(() => null);
 }
