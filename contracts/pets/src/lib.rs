@@ -2539,7 +2539,9 @@ impl Contract {
     /// but the jar uncredited and the jar busy (7 Nov).
     #[private]
     pub fn on_saved(&mut self, pet_id: TokenId, amount: U128) -> bool {
-        let ok = env::promise_results_count() > 0 && env::promise_result_checked(0, 256).is_ok();
+        // a success too long to read is still a success (8 Nov scan): refunding the bowl then would leave the stake
+        // in the pool and the books short
+        let ok = env::promise_results_count() > 0 && matches!(env::promise_result_checked(0, 256), Ok(_) | Err(PromiseError::TooLong(_)));
         self.finish_save(&pet_id, amount.0, ok)
     }
 

@@ -452,7 +452,7 @@ function numbersIn(t) {
   }
   return out;
 }
-const guessOf = (t) => { const at = t.replace(/[A-Z]/g, (c) => c.toLowerCase()).lastIndexOf("answer:"); if (at >= 0) return numbersIn(t.slice(at + 7))[0] ?? null; const all = numbersIn(t); return all.length ? all[all.length - 1] : null; };
+const guessOf = (t) => { const lower = t.replace(/[A-Z]/g, (c) => c.toLowerCase()); let at = lower.lastIndexOf("answer:"); if (at >= 0) { for (; at >= 0; at = at === 0 ? -1 : lower.lastIndexOf("answer:", at - 1)) { const f = numbersIn(t.slice(at + 7)); if (f.length) return f[0]; } return null; } const all = numbersIn(t); return all.length ? all[all.length - 1] : null; };
 const closerOf = (a, b) => {
   const r = (x) => (x.guess === null || x.guess === 0n || x.truth === 0n ? null : x.guess > x.truth ? [x.guess, x.truth] : [x.truth, x.guess]);
   const ra = r(a), rb = r(b);

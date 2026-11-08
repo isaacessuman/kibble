@@ -2966,6 +2966,10 @@ mod signed_duels {
         assert_eq!(c.on_market_seen(id), None);
         callback(1_000, vec![PromiseResult::Successful(b"null".to_vec())]);
         assert_eq!(c.on_market_seen(id), None);
+        // a market closing more than two days out holds nothing (8 Nov scan), and the hold set stays as it was
+        callback(1_000, vec![PromiseResult::Successful(market_json(id, 1_000 + MAX_HOLD_NS + 1))]);
+        assert_eq!(c.on_market_seen(id), None);
+        assert_eq!(c.draw_hold(id), Some(U64(50_000)));
         testing_env!(ctx(bob(), 0).build());
         let _ = c.accept_duel(id, None);
         callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 6)), PromiseResult::Successful(pet_json("2", 6))]);
@@ -4131,6 +4135,10 @@ mod signed_duels {
             ("route x12 then 40", Some(40_000)),
             ("x12", None),
             ("5kg", Some(5_000)),
+            // 8 Nov scan: a later "answer:" with no number keeps the one before it
+            ("Answer: 5103 km (my answer: a guess)", Some(5_103_000)),
+            ("Answer: 900. Final answer: I'm not sure", Some(900_000)),
+            ("my answer: hmm. Answer: none", None),
         ] {
             assert_eq!(guess_of(text), want, "{}", text);
         }
@@ -4395,8 +4403,33 @@ mod combat_duels {
         let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
         assert!(msg.contains(why), "refused for {:?}, expected {:?}", msg, why);
     }
+    /// Combat is closed until the admin opens it (8 Nov scan): a challenge is refused, only the admin may open it,
+    /// and auto-accept never takes a combat duel, even once open.
+    #[test]
+    fn combat_is_closed_until_the_admin_opens_it_and_auto_accept_never_takes_it() {
+        let mut c = setup();
+        assert!(!c.combat_open());
+        testing_env!(ctx(alice(), 0).build());
+        refused(|| { let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), Some(CombatTerms { rules: 0, stance: None })); }, "Combat duels open in Q4");
+        testing_env!(ctx(alice(), 1).build());
+        refused(|| c.set_combat_open(true), "Only the admin");
+        testing_env!(ctx(c.config.admin.clone(), 1).build());
+        c.set_combat_open(true);
+        assert!(c.combat_open());
+        let id = open_one(&mut c, Some(0));
+        side_set(StorageKey::AutoAccept, "2".to_string(), AutoAccept { owner: bob(), enabled: true, max_stake: U128(NEAR), max_level_gap: 99, deposit: U128(0) });
+        testing_env!(ctx(carol(), 0).build());
+        refused(|| { let _ = c.auto_accept(id); }, "riddle duels only");
+        testing_env!(ctx(c.config.admin.clone(), 1).build());
+        c.set_combat_open(false);
+        assert!(!c.combat_open());
+    }
+
     /// Pet 1 (alice's) challenges pet 2 as a combat duel (or not); the stake locks.
     fn open_one(c: &mut Contract, rules: Option<u8>) -> DuelId {
+        if rules.is_some() {
+            set_total(T_COMBAT_OPEN, 1);
+        }
         testing_env!(ctx(alice(), 0).build());
         let combat = rules.map(|rules| CombatTerms { rules, stance: Some("aggressive".into()) });
         let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), combat);
@@ -4544,6 +4577,7 @@ mod combat_duels {
     #[test]
     fn the_rules_and_both_stances_are_the_owners() {
         let mut c = setup();
+        set_total(T_COMBAT_OPEN, 1);
         testing_env!(ctx(alice(), 0).build());
         refused(|| { let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), Some(CombatTerms { rules: 3, stance: None })); }, "rules is 0");
         let id = {

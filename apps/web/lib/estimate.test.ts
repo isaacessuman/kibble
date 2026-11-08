@@ -31,6 +31,9 @@ describe("the estimate round is the arena's", () => {
       ["route x12 then 40", 40_000n],
       ["x12", null],
       ["5kg", 5_000n],
+      ["Answer: 5103 km (my answer: a guess)", 5_103_000n],
+      ["Answer: 900. Final answer: I'm not sure", 900_000n],
+      ["my answer: hmm. Answer: none", null],
     ];
     for (const [text, want] of table) expect(guessOf(text), text).toBe(want);
     expect([guessWords(1_500n), guessWords(2_400_000_000n), guessWords(206_000n), guessWords(50n)]).toEqual(["1.5", "2,400,000", "206", "0.05"]);

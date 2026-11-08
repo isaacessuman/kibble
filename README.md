@@ -253,7 +253,7 @@ cd kibble
 pnpm install
 pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle
 pnpm --filter web test         # the app's unit tests (Vitest)
-for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 836 contract tests
+for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 838 contract tests
 pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site
 pnpm check:readme              # fails if a test count in this README differs from the code, or the verify line above is over a week old
 ```
@@ -336,8 +336,8 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 ## Repository
 
 - `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (330 tests)
-- `contracts/arena`: signed duels with a judge panel, sudden death, personal and mood duels, riddles drawn on chain, jobs, fixed-price sales (266 tests)
-- `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (183 tests)
+- `contracts/arena`: signed duels with a judge panel, sudden death, personal and mood duels, riddles drawn on chain, jobs, fixed-price sales (267 tests)
+- `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (184 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (42 tests)
 - `contracts/lottery`: the weekly pet lottery: pets fixed at open, tickets, a draw by block randomness, payouts and rollover (15 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (518 tests, `pnpm --filter web test`)

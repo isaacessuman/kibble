@@ -53,13 +53,21 @@ function numbersIn(text: string): Array<bigint | null> {
   return found;
 }
 
-/** A pet's guess in thousandths: the first number after its last "Answer:" line, else the last number in
-    the reply (`signed::guess_of`). Null when there is none. */
+/** A pet's guess in thousandths: the first number after the last "Answer:" that has one, else (no "Answer:"
+    at all) the last number in the reply (`signed::guess_of`). Null when there is none. */
 export function guessOf(text: string): bigint | null {
   // ASCII lower-casing only, as the contract does, so positions stay the same
   const lower = text.replace(/[A-Z]/g, (c) => c.toLowerCase());
-  const at = lower.lastIndexOf("answer:");
-  if (at >= 0) return numbersIn(text.slice(at + "answer:".length))[0] ?? null;
+  // from the last "answer:" back, the first with a number after it (8 Nov: a later "answer:" with none no
+  // longer throws away the number before it); with no "answer:" at all, the last number in the reply
+  let at = lower.lastIndexOf("answer:");
+  if (at >= 0) {
+    for (; at >= 0; at = at === 0 ? -1 : lower.lastIndexOf("answer:", at - 1)) {
+      const found = numbersIn(text.slice(at + "answer:".length));
+      if (found.length) return found[0];
+    }
+    return null;
+  }
   const all = numbersIn(text);
   return all.length ? all[all.length - 1] : null;
 }

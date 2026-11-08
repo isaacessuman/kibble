@@ -5808,9 +5808,13 @@ fn a_save_is_credited_whatever_the_pool_returns() {
     assert_eq!(c.savings_of(a.clone()).principal.0, 3 * NEAR);
     owner_call(&mut c, alice());
     let _ = c.save(a.clone(), U128(NEAR));
+    assert!(saved_with(&mut c, &a, NEAR, near_sdk::PromiseResult::Successful(vec![b'1'; 300])), "an answer too long to read is still a success");
+    assert_eq!(c.savings_of(a.clone()).principal.0, 4 * NEAR);
+    owner_call(&mut c, alice());
+    let _ = c.save(a.clone(), U128(NEAR));
     assert!(!saved_with(&mut c, &a, NEAR, near_sdk::PromiseResult::Failed), "a failed stake");
-    assert_eq!(c.savings_of(a.clone()).principal.0, 3 * NEAR);
-    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl - 3 * NEAR, "the failed NEAR is back in the bowl");
+    assert_eq!(c.savings_of(a.clone()).principal.0, 4 * NEAR);
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl - 4 * NEAR, "the failed NEAR is back in the bowl");
     assert!(c.savings_book_busy().is_none());
 }
 

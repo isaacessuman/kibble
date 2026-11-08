@@ -244,6 +244,8 @@ pub(crate) enum Key {
     Rulings,
     /// upgrade 19, per riddle market settled by its judges: every judge's signed verdict it settled on
     PanelVerdicts,
+    /// 1 when the admin has made riddle and Sunday markets pools-only (8 Nov scan, one entry)
+    PoolsOnly,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -266,6 +268,19 @@ fn upgrade7_from() -> u64 {
 }
 
 /// The first id opened under upgrade 11's rules (u64::MAX until the new code opens its first market).
+/// Riddle and Sunday markets open only on riddle pools, each of at least MIN_POOL_RIDDLES (8 Nov scan): a
+/// single riddle the brain committed, or a pool of one, would let the brain choose the riddle.
+fn pools_only_on() -> bool {
+    LookupMap::<u8, u64>::new(Key::PoolsOnly).get(&0).copied() == Some(1)
+}
+const MIN_POOL_RIDDLES: u32 = 20;
+fn assert_pools_rule(p: Option<&draw::RiddlePools>) {
+    if pools_only_on() {
+        let p = p.unwrap_or_else(|| env::panic_str("Open this market on riddle pools; a single committed riddle is no longer taken"));
+        require!(p.sizes.iter().all(|s| *s >= MIN_POOL_RIDDLES), "Each riddle pool must hold at least 20 riddles");
+    }
+}
+
 fn upgrade11_from() -> u64 {
     LookupMap::<u8, u64>::new(Key::Upgrade11).get(&0).copied().unwrap_or(u64::MAX)
 }
@@ -346,8 +361,10 @@ fn set_closed_owed(v: u128) {
     m.flush();
 }
 
-/// The storage a market writes after it opens, reserved when it opens (`pay_market_storage`).
-pub(crate) const POST_OPEN_BYTES: u64 = 1_500;
+/// The storage a market writes after it opens, reserved when it opens (`pay_market_storage`): measured on 8 Nov
+/// at 5,180 bytes for a full 60-entry trade log, a three-judge settlement and its finalize (1,500 before, which
+/// left the books short of what storage really held). The trade log is freed again by `prune_market`.
+pub(crate) const POST_OPEN_BYTES: u64 = 5_200;
 
 /// While a Sunday tournament is played (Sunday 10:00 UTC to midnight), when that pause ends: a season
 /// market doesn't trade then, so nobody can buy on a match result before its price can move (audit 28 Oct).
@@ -901,6 +918,7 @@ impl Contract {
         require!(!self.kind_taken(&kind, true), "That week already has an open market");
         let signers = self.signed_mode();
         if signers.is_some() {
+            assert_pools_rule(riddle_pools.as_ref());
             // upgrade 14: riddle pools, one slot per match, drawn after the close; or the old fixed riddles
             match riddle_pools.as_ref() {
                 Some(p) => {
@@ -1017,6 +1035,7 @@ impl Contract {
     #[allow(clippy::too_many_arguments)]
     pub fn create_riddle_market(&mut self, day: String, pet: String, close_at: U64, b: U128, barred: Vec<AccountId>, riddle_hash: Option<String>, prices: Option<Vec<u32>>, riddle_pools: Option<draw::RiddlePools>) -> U64 {
         self.assert_brain();
+        assert_pools_rule(riddle_pools.as_ref());
         // upgrade 14: a market opened on riddle pools draws its riddle after the close instead
         if let Some(p) = riddle_pools.as_ref() {
             draw::check_pools(p, 1).unwrap_or_else(|e| env::panic_str(&e));
@@ -1330,7 +1349,9 @@ impl Contract {
         if intents_refund.is_some() {
             note_trade(&who);
         }
-        if account_charge(&who) > 0 {
+        // a referrer is set only by the trader's own bet or one through NEAR Intents (8 Nov scan): a bet made for a
+        // fresh account by someone else would otherwise name its referrer for it
+        if account_charge(&who) > 0 && (who == sender_id || intents_refund.is_some()) {
             referral::note_first_trade(&who, parsed.referrer.clone());
         }
         self.internal_buy(parsed.market_id.0, parsed.outcome, amount.0, parsed.min_shares.map(|x| x.0).unwrap_or(0), who, &sender_id);
@@ -3090,6 +3111,18 @@ impl Contract {
     }
     fn assert_brain(&self) {
         require!(env::predecessor_account_id() == self.active_brain(), "Only the brain may call this");
+    }
+
+    /// Admin only: from now on riddle and Sunday markets open on riddle pools only, each of at least 20 riddles
+    /// (8 Nov scan). It can't be turned off. Attach 1 yoctoNEAR.
+    #[payable]
+    pub fn set_pools_only(&mut self) {
+        near_sdk::assert_one_yocto();
+        self.assert_admin();
+        LookupMap::<u8, u64>::new(Key::PoolsOnly).insert(0, 1);
+    }
+    pub fn pools_only(&self) -> bool {
+        pools_only_on()
     }
 }
 

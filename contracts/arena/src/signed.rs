@@ -710,10 +710,19 @@ pub const MAX_GUESS: u128 = 1_000_000_000_000_000_000;
 /// Signs are ignored: every estimate's answer is a positive number.
 pub fn guess_of(text: &str) -> Option<u128> {
     let lower = text.to_ascii_lowercase();
-    match lower.rfind("answer:") {
-        Some(at) => numbers_in(&text[at + "answer:".len()..]).into_iter().next().flatten(),
-        None => numbers_in(text).pop().flatten(),
+    let mut answers = lower.match_indices("answer:").map(|(at, _)| at).collect::<Vec<_>>();
+    if answers.is_empty() {
+        return numbers_in(text).pop().flatten();
     }
+    // from the last "answer:" back, the first with a number after it: a later "answer:" with none ("my
+    // answer: a guess") no longer throws away the number given before it (8 Nov scan)
+    answers.reverse();
+    for at in answers {
+        if let Some(first) = numbers_in(&text[at + "answer:".len()..]).into_iter().next() {
+            return first;
+        }
+    }
+    None
 }
 
 /// Every number in `text` in order, each in thousandths (None for one over MAX_GUESS).

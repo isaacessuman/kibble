@@ -1144,15 +1144,19 @@ fn backers_share_the_house_loss_and_never_more_than_the_market_reserved() {
     let mut c = setup();
     deposit(&mut c, alice(), 20 * NEAR, T0);
     let id = duel_market(&mut c, NEAR);
+    // the market's storage, paid from the pool at its open, is not the house's loss on the market
+    let storage = storage_just_paid();
     let reserve = c.get_market(U64(id)).unwrap().max_house_loss.0;
     buy(&mut c, bob(), id, 0, 3 * NEAR, T0 + 1);
     sealed(&mut c, id);
     ctx(admin(), 0, T0 + 3 * HOUR);
     c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64])))); // bob's favourite wins
-    let loss = (40 * NEAR - LPS) - c.book().pool.0;
+    // what the pool lost in all (the market and its storage), and the market's part of it
+    let lost = (40 * NEAR - LPS) - c.book().pool.0;
+    let loss = lost - storage;
     assert!(loss > 0 && loss <= reserve, "the house lost {} of at most {}", loss, reserve);
     let a = c.backer(alice()).unwrap();
-    let half = mul_div_ref(loss, a.shares.0, c.pool_info().total_shares.0) as i128;
+    let half = mul_div_ref(lost, a.shares.0, c.pool_info().total_shares.0) as i128;
     assert!(a.pnl.0 < 0 && (a.pnl.0 + LPS as i128 + half).abs() <= 2, "half the loss: {}", a.pnl.0);
 }
 
@@ -4147,4 +4151,23 @@ fn nov5_a_repin_only_before_the_first_trade() {
     c.repin_signers(U64(fresh));
     assert_eq!(c.referee_of(U64(fresh)).unwrap().address, "0x1111111111111111111111111111111111111111");
     assert_eq!(c.referee_of(U64(traded)).unwrap().address, yes().signing_address);
+}
+
+/// 8 Nov scan: once the admin makes riddle markets pools-only, a single committed riddle and a small pool are
+/// refused; a pool of 20 or more opens. Only the admin may switch it, and it stays on.
+#[test]
+fn riddle_markets_can_be_made_pools_only() {
+    let mut c = setup();
+    assert!(!c.pools_only());
+    assert!(panics(&mut c, |c| { ctx(alice(), 1, T0); c.set_pools_only(); }), "only the admin");
+    ctx(admin(), 1, T0);
+    c.set_pools_only();
+    assert!(c.pools_only());
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some("a".repeat(64)), None, None); }), "a single riddle");
+    let small: Vec<RiddleReveal> = (0..3).map(slot_riddle).collect();
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, Some(pools_of(&small, vec![0]))); }), "a pool of 3");
+    let big: Vec<RiddleReveal> = (0..20).map(slot_riddle).collect();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, Some(pools_of(&big, vec![0]))).0;
+    assert!(id >= 1);
 }

@@ -181,6 +181,11 @@ const T_NEXT_POOL: u8 = 12;
 const T_AUTO_DEPOSITS: u8 = 13;
 /// feed_daily tips that left escrow but whose credit failed (`retry_tip`): owed, so never spent.
 const T_OWED_TIPS: u8 = 14;
+/// 1 when the admin has opened combat duels (rule 6); until then `create_duel` refuses them (8 Nov scan: they were
+/// open to anyone on chain while the app called them off until Q4).
+const T_COMBAT_OPEN: u8 = 15;
+/// The furthest ahead a betting market may hold a duel's draw: two days.
+const MAX_HOLD_NS: u64 = 2 * 86_400 * 1_000_000_000;
 /// At most this many duels between the same two pets are accepted in PAIR_WINDOW_NS (no farming).
 const PAIR_CAP: usize = 3;
 const PAIR_WINDOW_NS: u64 = 7 * DAY_NS;
@@ -1155,6 +1160,7 @@ impl Contract {
     /// src/fight.rs) with the challenger's `stance` (aggressive, balanced or defensive).
     pub fn create_duel(&mut self, pet_a: PetId, pet_b: PetId, stake: U128, combat: Option<CombatTerms>) -> Promise {
         if let Some(c) = &combat {
+            require!(total(T_COMBAT_OPEN) == 1, "Combat duels open in Q4 2026; challenge to a riddle duel");
             require!(c.rules <= fight::HANDICAP, "rules is 0 (open), 1 (flat) or 2 (handicap)");
         }
         assert_pet_id(&pet_a);
@@ -1265,6 +1271,8 @@ impl Contract {
         let rules: AutoAccept = side_get(StorageKey::AutoAccept, &duel.pet_b).unwrap_or_else(|| env::panic_str("That pet has no auto-accept rules"));
         require!(rules.enabled, "That pet's auto-accept is off");
         require!(duel.stake.0 <= rules.max_stake.0, "The stake is above that pet's auto-accept limit");
+        // a combat challenger picks the matchup against public stats: never taken on an owner's behalf (8 Nov scan)
+        require!(!is_combat(duel_id), "Auto-accept takes riddle duels only");
         self.start_accept(duel_id, rules.owner, true, None)
     }
 
@@ -3221,6 +3229,12 @@ impl Contract {
             return None;
         }
         let close = m["close_at"].as_str().and_then(|t| t.parse::<u64>().ok()).or_else(|| m["close_at"].as_u64())?;
+        // a hold reaches at most two days ahead (8 Nov scan): an Odds market may close up to 120 days out, and a
+        // hold to its close would freeze an accepted duel's stakes that long. Duel markets close at their bell
+        if close > env::block_timestamp().saturating_add(MAX_HOLD_NS) {
+            log!("hold of duel {} refused: its market closes more than two days from now", duel_id);
+            return None;
+        }
         if self.duels.get(&duel_id).is_none() || side_get::<u64, DuelDraw>(StorageKey::DuelDraws, &duel_id).is_some_and(|d| d.seed.is_some()) {
             return None;
         }
@@ -3416,6 +3430,18 @@ impl Contract {
         self.fees -= amount.0;
         require!(self.solvent(amount.0, 0), "The arena would not cover what it owes after this payment");
         self.transfer(self.config.admin.clone(), amount.0)
+    }
+
+    /// Admin only: open or close combat duels (rule 6). Closed, `create_duel` refuses a combat challenge; duels
+    /// already made fight as before. Attach 1 yoctoNEAR.
+    #[payable]
+    pub fn set_combat_open(&mut self, open: bool) {
+        near_sdk::assert_one_yocto();
+        self.assert_admin();
+        set_total(T_COMBAT_OPEN, open as u128);
+    }
+    pub fn combat_open(&self) -> bool {
+        total(T_COMBAT_OPEN) == 1
     }
 
     #[payable]
