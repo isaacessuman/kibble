@@ -204,13 +204,14 @@ async function done(depositAddress: string, rec: AdoptQuote, result: GuestResult
   return result;
 }
 
-/** The swap's status from whoever carries it: RHEA for a RHEA order (only once the buyer's transaction is sent,
-    and then what arrived is RHEA's guaranteed minimum, never more), 1-Click otherwise. */
+/** The swap's status from whoever carries it: RHEA for a RHEA order (only once the buyer's transaction is sent;
+    what arrived is RHEA's figure, or its guaranteed minimum when it gives none), 1-Click otherwise. */
 export async function statusOf(id: string, rec: AdoptQuote | null): Promise<Status> {
   if (!rec?.rhea) return status(id);
   if (!rec.rhea.hash) return { status: "PENDING_DEPOSIT" };
   const st = await rheaStatus(rec.rhea.orderId, rec.rhea.router);
-  return st === "SUCCESS" ? { status: st, swapDetails: { amountOut: rec.rhea.minOut } } : { status: st };
+  // what arrived as RHEA reports it, else the least its quote guaranteed: never more than one of those
+  return st.status === "SUCCESS" ? { status: st.status, swapDetails: { amountOut: st.amountOut ?? rec.rhea.minOut } } : { status: st.status };
 }
 
 export async function priceForAdoption(guest: boolean) {

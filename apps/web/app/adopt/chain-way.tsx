@@ -261,7 +261,7 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
           <div><dt>Mint fee</dt><dd>{NEAR_(q.mintFee)} NEAR</dd></div>
           <div><dt>First bowl (the pet&apos;s own money)</dt><dd>{NEAR_(q.minFood)} NEAR</dd></div>
           {NEAR_(q.need) - NEAR_(q.mintFee) - NEAR_(q.minFood) > 0 && <div><dt>{q.accountId.endsWith(".guests.kibble.near") ? "Its NEAR account and gas" : "Gas"}</dt><dd>{+(NEAR_(q.need) - NEAR_(q.mintFee) - NEAR_(q.minFood)).toFixed(4)} NEAR</dd></div>}
-          <div><dt>RHEA&apos;s swap, with 2% to spare</dt><dd>in the total</dd></div>
+          <div><dt>Kibble 2%, RHEA&apos;s fee and the swap, with 2% to spare</dt><dd>in the total</dd></div>
           <div className="ad-bill__total"><dt>Total, one payment</dt><dd>{q.amountInFormatted} {tok.symbol}</dd></div>
           <div className="ad-bill__sub"><dt>Minted to</dt><dd className="num">{q.accountId}</dd></div>
         </dl>

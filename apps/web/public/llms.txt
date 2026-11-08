@@ -16,7 +16,7 @@ Site: https://playkibble.com · Repo: https://github.com/isaacessuman/kibble · 
 - market.kibble.near: listings and offers priced against the kibble inside a pet
 - lottery.kibble.near: weekly lottery: pets fixed at open, 10% fee, every pet the same chance, rollover
 
-RHEA Finance (7 Nov, alongside NEAR Intents, never instead of it): the Earn page stakes NEAR as rNEAR (lst.rhealab.near, RHEA's liquid staking) from the player's own wallet; pet savings can stake through rNEAR; and adoption can be paid from EVM chains 1-Click doesn't serve through RHEA's cross-chain swap (switched on with RHEA's API key).
+RHEA Finance (7 Nov, alongside NEAR Intents, never instead of it): the Earn page stakes NEAR as rNEAR (lst.rhealab.near, RHEA's liquid staking) from the player's own wallet; pet savings can stake through rNEAR; and adoption can be paid from EVM chains 1-Click doesn't serve through RHEA's cross-chain swap: AVAX, MON, BERA, XPL and ETH on Robinhood Chain from the buyer's EVM wallet, routed over NEAR Intents.
 
 Every deployed code hash is in docs/releases.json; `pnpm verify` checks them against mainnet.
 
