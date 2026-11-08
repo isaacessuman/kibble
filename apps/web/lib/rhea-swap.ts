@@ -85,7 +85,9 @@ export async function rheaSwapFor(chainId: number, need: bigint, sender: string,
   const value = /^0x[0-9a-fA-F]+$/.test(raw) ? BigInt(raw) : /^\d+$/.test(raw) ? BigInt(raw) : -1n;
   const dep = build.deposit?.depositAddress ?? "";
   if (!tx?.to || !EVM_ADDRESS.test(tx.to) || typeof tx.data !== "string" || value !== amountIn || (tx.chainId && Number(tx.chainId) !== chainId)) throw new Error("RHEA's transaction didn't check out. Try again.");
-  if (EVM_ADDRESS.test(dep) && dep.toLowerCase() !== tx.to.toLowerCase()) throw new Error("RHEA's transaction didn't check out. Try again.");
+  // only a NEAR Intents route (8 Nov scan): a plain transfer of the coin to a 1-Click deposit address, which the
+  // adoption then settles on 1-Click's own status (recipient and asset checked there). Any other route is refused
+  if (!EVM_ADDRESS.test(dep) || dep.toLowerCase() !== tx.to.toLowerCase() || !/^(0x)?$/.test(tx.data)) throw new Error("RHEA offered a route this page can't check. Try again, or another coin.");
   // the deposit's own guaranteed minimum, when it is lower than the quote's, is what counts
   const depMin = /^\d+$/.test(String(build.deposit?.minAmountOut ?? "")) ? BigInt(String(build.deposit!.minAmountOut)) : q.min;
   const minOut = depMin < q.min ? depMin : q.min;

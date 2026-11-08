@@ -5,7 +5,6 @@ import { status, type Delivery, type Status } from "./intents";
 import { NAME_TAKEN, PETS, accessKeyState, adoptionPrice, nameFree, near, type PetView } from "./near";
 import { SPONSOR, adoptPaidGuest, mintOnly, unwrapWnear, type GuestResult } from "./guest";
 import { validPetName } from "./name-rule";
-import { rheaStatus } from "./rhea-swap";
 
 /* Adopt from another chain, server-settled (Isaac, 2 Nov; no contract change). 1-Click swaps the buyer's
    coin into wNEAR and sends it, as a plain ft_transfer with no message, to the sponsor account. When the
@@ -204,14 +203,21 @@ async function done(depositAddress: string, rec: AdoptQuote, result: GuestResult
   return result;
 }
 
-/** The swap's status from whoever carries it: RHEA for a RHEA order (only once the buyer's transaction is sent;
-    what arrived is RHEA's figure, or its guaranteed minimum when it gives none), 1-Click otherwise. */
+/** The swap's status. A RHEA order rides NEAR Intents (its order is a 1-Click deposit address), so it is read
+    from 1-Click itself, hash or no hash (8 Nov scan: a payment whose hash never reached the server was closed
+    as unpaid, and its pet never made), and it counts only if 1-Click shows the sponsor receiving wNEAR, with
+    1-Click's own figure for what arrived. 1-Click otherwise. */
 export async function statusOf(id: string, rec: AdoptQuote | null): Promise<Status> {
   if (!rec?.rhea) return status(id);
-  if (!rec.rhea.hash) return { status: "PENDING_DEPOSIT" };
-  const st = await rheaStatus(rec.rhea.orderId, rec.rhea.router);
-  // what arrived as RHEA reports it, else the least its quote guaranteed: never more than one of those
-  return st.status === "SUCCESS" ? { status: st.status, swapDetails: { amountOut: st.amountOut ?? rec.rhea.minOut } } : { status: st.status };
+  const dep = rec.rhea.depositAddress;
+  if (!dep) return { status: "FAILED" };
+  const s = await status(dep);
+  const q = s.quoteResponse?.quoteRequest;
+  // no quote in the answer is not knowing, so it is asked again; a quote paying anyone else, or in anything but
+  // wNEAR, never makes a pet
+  if (!q) throw new Error("1-Click's status for this RHEA order came without its quote; asked again later");
+  if (q.recipient !== SPONSOR || q.destinationAsset !== "nep141:wrap.near") return { status: "FAILED" };
+  return s;
 }
 
 export async function priceForAdoption(guest: boolean) {

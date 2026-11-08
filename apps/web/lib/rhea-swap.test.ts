@@ -6,6 +6,7 @@ const NEAR = 10n ** 24n;
 const ONE = 10n ** 18n;
 const SENDER = "0x1111111111111111111111111111111111111111";
 const ROUTER = "0x2222222222222222222222222222222222222222";
+const DEP = "0x3333333333333333333333333333333333333333";
 
 /** RHEA's API as the docs describe it: a quote gives `rate` yocto of wNEAR per whole coin (99% of it guaranteed),
     a build returns `build`. */
@@ -19,7 +20,7 @@ function mockRhea(rate: bigint, build: Record<string, unknown> = {}) {
       const out = (BigInt(body.amountIn) * rate) / ONE;
       return new Response(JSON.stringify({ code: 0, msg: "ok", data: { isCrossChain: true, bestQuote: { router: "nearintents", amountOut: out.toString(), minAmountOut: ((out * 99n) / 100n).toString(), preSwap: null, bridge: { route: "intents" } } } }));
     }
-    if (path === "/api/v2/swap/swap") return new Response(JSON.stringify({ code: 0, msg: "ok", data: { chainType: "evm", router: "nearintents", tx: { to: ROUTER, data: "0xabcd", value: body.amountIn, gasLimit: "250000", chainId: Number(body.fromChain) }, deposit: { depositAddress: "dep-1", orderId: "order-1" }, ...build } }));
+    if (path === "/api/v2/swap/swap") return new Response(JSON.stringify({ code: 0, msg: "ok", data: { chainType: "evm", router: "nearintents", tx: { to: DEP, data: "0x", value: body.amountIn, gasLimit: "21000", chainId: Number(body.fromChain) }, deposit: { depositAddress: DEP, orderId: DEP }, ...build } }));
     if (path === "/api/swap/order-status") return new Response(JSON.stringify({ code: 0, msg: "ok", data: { status: new URL(url).searchParams.get("orderId"), amountOut: new URL(url).searchParams.get("router") === "paid" ? "651278702180619402985074" : null, swapDetails: { amountOut: null } } }));
     return new Response(JSON.stringify({ code: 1, msg: "unknown" }), { status: 404 });
   }));
@@ -33,7 +34,7 @@ describe("a RHEA adoption swap", () => {
     const calls = mockRhea(30n * NEAR); // 1 AVAX ≈ 30 NEAR
     const b = await rheaSwapFor(43114, NEAR / 2n, SENDER, "guests.kibble.near");
     expect(BigInt(b.minOut) >= NEAR / 2n).toBe(true);
-    expect(b).toMatchObject({ chainId: 43114, to: ROUTER, orderId: "order-1", router: "nearintents", depositAddress: "dep-1" });
+    expect(b).toMatchObject({ chainId: 43114, to: DEP, orderId: DEP, router: "nearintents", depositAddress: DEP });
     expect(b.value).toBe(b.amountIn);
     const build = calls.find((c) => c.path === "/api/v2/swap/swap")!.body;
     expect(build).toMatchObject({ fromChain: "43114", toChain: "near", tokenIn: "0x0000000000000000000000000000000000000000", tokenOut: "wrap.near", recipient: "guests.kibble.near", sender: SENDER, router: "nearintents" });
@@ -47,8 +48,19 @@ describe("a RHEA adoption swap", () => {
     await expect(rheaSwapFor(43114, NEAR, SENDER, "s.near")).rejects.toThrow(/can't sign/);
     mockRhea(30n * NEAR, { executionType: "signature" });
     await expect(rheaSwapFor(43114, NEAR, SENDER, "s.near")).rejects.toThrow(/can't sign/);
-    mockRhea(30n * NEAR, { tx: { to: ROUTER, data: "0x", value: "1", chainId: 1 } });
+    mockRhea(30n * NEAR, { tx: { to: DEP, data: "0x", value: "1", chainId: 1 } });
     await expect(rheaSwapFor(43114, NEAR, SENDER, "s.near")).rejects.toThrow(/didn't check out/);
+    // a route that isn't a plain transfer to the deposit address (calldata to a router) is refused
+    mockRhea(30n * NEAR, { tx: { to: ROUTER, data: "0xabcd", value: "__AMOUNT__", chainId: 43114 }, deposit: { depositAddress: DEP } });
+    const real = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const r = await real(url as string, init);
+      if (!String(url).endsWith("/swap/swap")) return r;
+      const j = await r.json();
+      j.data.tx.value = JSON.parse(String(init!.body)).amountIn;
+      return new Response(JSON.stringify(j));
+    });
+    await expect(rheaSwapFor(43114, NEAR / 2n, SENDER, "s.near")).rejects.toThrow(/can't check/);
   });
   it("takes RHEA's real build: a hex value, a plain transfer to the NEAR Intents deposit address, and refuses one sent elsewhere", async () => {
     const DEP = "0xE62A3f846aaFD27bDc3Ba8e498640d5c74062906";

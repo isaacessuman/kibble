@@ -99,9 +99,13 @@ export function useChainAdopt({ name, nick, onBorn }: { name: string; nick: stri
     if (!w || !p.rhea) throw new Error("Open this page in a browser with an EVM wallet (MetaMask, Rabby, Coinbase Wallet…)");
     let hash = p.rhea.hash;
     if (!hash) {
+      const chainName = p.tok.label.split(" on ")[1]?.split(" ·")[0] ?? "that chain";
       try { await w.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex(p.rhea.tx.chainId) }] }); }
-      catch { throw new Error(`Switch your wallet to ${p.tok.label.split(" on ")[1]?.split(" ·")[0] ?? "that chain"} (add the network if it isn't there), then try again`); }
-      hash = String(await w.request({ method: "eth_sendTransaction", params: [{ from: p.rhea.sender, to: p.rhea.tx.to, data: p.rhea.tx.data, value: hex(p.rhea.tx.value), ...(p.rhea.tx.gasLimit && /^\d+$/.test(p.rhea.tx.gasLimit) ? { gas: hex(p.rhea.tx.gasLimit) } : {}) }] }));
+      catch { throw new Error(`Switch your wallet to ${chainName} (add the network if it isn't there), then try again`); }
+      // the wallet must really be on that chain (8 Nov scan): the same coin sent on another chain isn't credited
+      const on = await w.request({ method: "eth_chainId" }).then((c) => BigInt(String(c)), () => -1n);
+      if (on !== BigInt(p.rhea.tx.chainId)) throw new Error(`Your wallet is still on another network. Switch it to ${chainName}, then try again`);
+      hash = String(await w.request({ method: "eth_sendTransaction", params: [{ from: p.rhea.sender, to: p.rhea.tx.to, data: p.rhea.tx.data, value: hex(p.rhea.tx.value), chainId: hex(p.rhea.tx.chainId), ...(p.rhea.tx.gasLimit && /^\d+$/.test(p.rhea.tx.gasLimit) ? { gas: hex(p.rhea.tx.gasLimit) } : {}) }] }));
       // kept before anything else: if the page closes now, the next visit reports it
       const kept = { ...p, rhea: { ...p.rhea, hash } };
       try { localStorage.setItem(STORE, JSON.stringify(kept)); } catch { /* private mode */ }
@@ -251,7 +255,8 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
 
   if (q && tok && c.pending?.rhea) {
     const bad = c.status && TERMINAL_BAD.includes(c.status);
-    const sent = c.pending.rhea.hash;
+    // paid: the hash is kept here, or 1-Click already sees the deposit (a payment sent from a tab that closed)
+    const sent = c.pending.rhea.hash ?? (c.status && c.status !== "PENDING_DEPOSIT" ? "seen by NEAR Intents" : undefined);
     return (
       <div className="ad-field">
         <span className="ad-lbl">3 · Pay from your wallet</span>
