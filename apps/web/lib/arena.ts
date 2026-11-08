@@ -889,6 +889,10 @@ export async function autoAccept(duelId: number): Promise<boolean> {
   if (!(await isOwner(duel.pet_b, players))) return false;
   // house pets are demo opponents, not a free bank: small stakes, a handful of duels a day each
   if (BigInt(duel.stake) > 50_000_000_000_000_000_000_000n) return false; // 0.05 NEAR
+  // never a combat duel (8 Nov scan): the arena on chain takes them from anyone, and a challenger who picks
+  // the matchup wins most fights; combat stays off until Q4. A fight record that can't be read is refused too
+  const fight = await near().view(ARENA, "duel_fight", { duel_id: duelId }).then((f) => f ?? null, () => "unknown" as const);
+  if (fight !== null) return false;
   // a duel with a betting market is taken only once its riddle is held to the bell (as in the sweep,
   // lib/auto-accept.ts): accepted earlier, anyone could draw the riddle before the hold and void the market
   const m = await marketForDuelStrict(duelId).catch(() => "unknown" as const);
