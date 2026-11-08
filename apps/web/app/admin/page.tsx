@@ -4,7 +4,7 @@ import { Nav } from "@/components/kibble";
 import { PETS, cached, getLeaderboard, near } from "@/lib/near";
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { getDoc, putDoc } from "@/lib/db";
+import { getDoc, putDoc, takeLease } from "@/lib/db";
 import { rateLimit } from "@/lib/ratelimit";
 import { fromView } from "@/lib/live";
 import { activity, arenaState, balances, clock, configs, contracts, headroom, keys, oddsState, safetyState, savingsBook } from "@/lib/admin";
@@ -63,7 +63,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     return { at, v };
   });
   let read: { at: number; v: Data };
-  const saved = wantFresh ? null : await getDoc<{ at: number; d: Data }>(SNAPSHOT).catch(() => null);
+  const kept = await getDoc<{ at: number; d: Data }>(SNAPSHOT).catch(() => null);
+  // ?fresh forces a live read at most once per 15 s across every visitor (8 Nov scan: each load cost ~300 RPC calls
+  // on the endpoint the duels use); a younger read, or one another load is taking, is shown instead
+  const forced = wantFresh && (!kept || (Date.now() - kept.at >= FRESH_MS && (await takeLease("misc-admin-fresh", FRESH_MS).catch(() => false))));
+  const saved = forced ? null : kept;
   if (saved) {
     read = { at: saved.at, v: saved.d };
     if (Date.now() - saved.at > FRESH_MS) after(() => readLive().then(() => undefined).catch(() => undefined));

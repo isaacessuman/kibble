@@ -32,6 +32,7 @@ function setUser(u: NearAuthUser | null) {
 }
 
 const callback = () => `${window.location.origin}/auth/near/callback`;
+const SIGNED_OUT = "kibble.nearauth.signedout";
 let clientPromise: Promise<Auth0Client> | null = null;
 function client(): Promise<Auth0Client> {
   if (!clientPromise) {
@@ -69,6 +70,8 @@ async function derivedKey(sub: string): Promise<string> {
 /** The newest Kibble account this key opens, or null. */
 async function accountFor(publicKey: string): Promise<string | null> {
   const r = await fetch(`/api/auth/near/account?key=${encodeURIComponent(publicKey)}`, { cache: "no-store" });
+  // not knowing is not "no account" (8 Nov scan: a 429 read as none prompted a second code)
+  if (!r.ok) throw new Error("Couldn't look the account up");
   const j = (await r.json().catch(() => ({}))) as { accounts?: string[] };
   return j.accounts?.at(-1) ?? null;
 }
@@ -102,15 +105,20 @@ async function restore() {
 /** Sign in with Google or email (a popup; a full-page redirect when pop-ups are blocked). */
 export async function nearAuthLogin(): Promise<NearAuthUser | null> {
   let popup: Window | null = null;
+  // after a sign out the next sign-in asks again (8 Nov scan): the session at login.auth.near.org survives a local
+  // sign out, so on a shared computer the next person would otherwise come in as the last one
+  const fresh = (() => { try { return localStorage.getItem(SIGNED_OUT) === "1"; } catch { return false; } })();
+  const authorizationParams = fresh ? { prompt: "login" as const } : undefined;
   try {
     popup = openPopup();
   } catch {
     const c = await client();
-    await c.loginWithRedirect({ appState: { returnTo: window.location.pathname + window.location.search } });
+    await c.loginWithRedirect({ appState: { returnTo: window.location.pathname + window.location.search }, ...(authorizationParams ? { authorizationParams } : {}) });
     return null;
   }
   const c = await client();
-  await c.loginWithPopup({}, { popup, timeoutInSeconds: 300 });
+  await c.loginWithPopup(authorizationParams ? { authorizationParams } : {}, { popup, timeoutInSeconds: 300 });
+  try { localStorage.removeItem(SIGNED_OUT); } catch { /* private mode */ }
   const u = await readUser(c);
   setUser(u);
   return u;
@@ -127,6 +135,7 @@ export async function nearAuthFinishRedirect(): Promise<string> {
 
 export async function nearAuthLogout() {
   setUser(null);
+  try { localStorage.setItem(SIGNED_OUT, "1"); } catch { /* private mode */ }
   const c = await client();
   // only this site's Auth0 session ends; the player's Google account stays signed in
   await c.logout({ openUrl: false }).catch(() => undefined);
@@ -139,7 +148,7 @@ export async function nearAuthIdToken(): Promise<string> {
   const c = await client();
   let claims = await c.getIdTokenClaims();
   if (!claims?.__raw || typeof claims.exp !== "number" || claims.exp * 1000 < Date.now() + 60_000) {
-    await c.getTokenSilently({ cacheMode: "off" }).catch(() => undefined);
+    await c.getTokenSilently({ cacheMode: "off", timeoutInSeconds: 15 }).catch(() => undefined);
     claims = await c.getIdTokenClaims();
   }
   if (!claims?.__raw || claims.sub !== user.sub) throw new Error("Your Google or email sign-in has expired. Sign in again, then adopt.");

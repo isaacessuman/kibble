@@ -76,7 +76,8 @@ function policy(nonce: string): string {
     `img-src 'self' data: blob: ${WALLET_IMG.join(" ")}`,
     "media-src 'self' blob:",
     `connect-src 'self' ${[...RPC, ...WALLET_CONNECT, ...NEAR_AUTH].join(" ")}`,
-    `frame-src 'self' ${WALLET_APP_SCHEMES.join(" ")}`,
+    // NEAR_AUTH is the one login host, and only once sign-in is switched on: its silent token renewal runs in an iframe
+    `frame-src 'self' ${[...WALLET_APP_SCHEMES, ...NEAR_AUTH].join(" ")}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

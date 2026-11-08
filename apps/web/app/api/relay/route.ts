@@ -6,7 +6,7 @@ import { base58 } from "@scure/base";
 import { ARENA, PETS, cached, near } from "@/lib/near";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { RELAYER, relayerSigner } from "@/lib/relayer";
-import { insertDoc } from "@/lib/db";
+import { deleteDoc, getDoc, insertDoc, putDoc } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -68,6 +68,17 @@ async function currentHeight(): Promise<bigint | null> {
     /* unknown: the chain will refuse an expired one anyway */
   }
   return heightVal;
+}
+
+/** A key's nonce on chain, or null when it can't be read. */
+async function chainNonce(account: string, publicKey: string): Promise<bigint | null> {
+  try {
+    const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_access_key", finality: "final", account_id: account, public_key: publicKey } }), signal: AbortSignal.timeout(5_000) });
+    const j = (await r.json()) as { result?: { nonce?: number | string } };
+    return j.result?.nonce === undefined ? null : BigInt(String(j.result.nonce));
+  } catch {
+    return null;
+  }
 }
 
 /** The relayer's balance (NEAR) under which guests' calls are refused. */
@@ -145,7 +156,15 @@ export async function POST(req: Request) {
   const spendable = await cached("relayer:balance", 60_000, async () => Number(await near().getBalance(RELAYER))).catch(() => null);
   if (spendable !== null && spendable < RELAY_FLOOR_NEAR) return NextResponse.json({ error: "Kibble's relayer is low on gas right now. Try again later, or link a wallet to sign it yourself." }, { status: 503 });
   const once = Buffer.from(sha256(new TextEncoder().encode(`${d.senderId}|${publicKey}|${String(d.nonce ?? 0)}`))).toString("hex");
-  if (!(await insertDoc(`misc-relay-${once}`, "misc", { by: d.senderId, at: Date.now() }))) return NextResponse.json({ error: "That signed call was already sent" }, { status: 409 });
+  if (!(await insertDoc(`misc-relay-${once}`, "misc", { by: d.senderId, at: Date.now() }))) {
+    // a claim left by a call that never reached the chain (8 Nov scan) mustn't lock this key for good: wallets sign the
+    // chain's nonce + 1, so the next call repeats this nonce. Older than five minutes with the chain's nonce still
+    // below it, it was never sent, and may be sent now
+    const prior = await getDoc<{ at?: number }>(`misc-relay-${once}`).catch(() => null);
+    const onChain = prior && Date.now() - (prior.at ?? 0) > 5 * 60_000 ? await chainNonce(d.senderId, publicKey) : null;
+    if (onChain === null || onChain >= BigInt(String(d.nonce ?? 0))) return NextResponse.json({ error: "That signed call was already sent" }, { status: 409 });
+    await putDoc(`misc-relay-${once}`, "misc", { by: d.senderId, at: Date.now() });
+  }
   try {
     await rateLimit("relay", d.senderId, 60, 60 * 60 * 1000, "That is a lot of relayed calls for one hour.");
     await rateLimit("relay-ip", callerIp(req), 120, 60 * 60 * 1000);
@@ -155,6 +174,8 @@ export async function POST(req: Request) {
     // and one budget for the whole site, so many guests together can't drain the relayer either
     await rateLimit("relay-all", "site", 3000, 24 * 60 * 60 * 1000, "The relayer has done a lot today; try again later.");
   } catch (e) {
+    // refused here, the call never went: its claim goes too, or this key could never relay again (8 Nov scan)
+    await deleteDoc(`misc-relay-${once}`).catch(() => undefined);
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   try {

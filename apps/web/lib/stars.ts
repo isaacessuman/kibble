@@ -271,7 +271,11 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
   const o = await orderOf(paid.invoice_payload).catch(() => null);
   const charge = paid.telegram_payment_charge_id;
   if (!(await insertDoc(`stars-paid-${charge}`, "misc", { order: paid.invoice_payload, user: userId, stars: paid.total_amount, at: Date.now() }))) {
-    // Telegram sent this payment again. If its order is still "paid" long after, the run delivering it
+    // Telegram sent this payment again. While its order is still "paid" and young, the first run may be delivering it
+    // or may have died: an error makes Telegram ask again, so the branch below can hand it on once it is old enough
+    // (8 Nov scan: answering 200 here stopped the retries, and nobody heard of a delivery cut off part way)
+    if (o && o.status === "paid" && o.charge === charge && Date.now() - (o.paidAt ?? o.at) <= STALE_PAID_MS) throw new Error(`order ${o.id} is still being delivered; retry later`);
+    // If its order is still "paid" long after, the run delivering it
     // died part way: hand it to a person (never deliver or refund it blind)
     if (o && o.status === "paid" && o.charge === charge && Date.now() - (o.paidAt ?? o.at) > STALE_PAID_MS) {
       await putDoc(orderKey(o.id), "misc", { ...o, status: "review", error: "delivery never finished" } satisfies Order);
@@ -315,19 +319,9 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
   const paidAt = Date.now();
   await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", charge, paidAt } satisfies Order);
   await bumpDoc(spentKey(userId), "misc", "n", paid.total_amount).catch(() => null);
+  let result: Awaited<ReturnType<typeof deliver>>;
   try {
-    const result = await deliver({ ...o, status: "paid", charge, paidAt });
-    const done: Order = { ...o, status: "delivered", charge, result };
-    await putDoc(orderKey(o.id), "misc", done);
-    const p = productOf(o.product)!;
-    const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://playkibble.com";
-    const proof = result?.tx ? `\n\nDelivered on NEAR: ${txLink(result.tx)}` : "";
-    const text = (p.kind === "adopt"
-      ? `Welcome home. Pet #${result?.pet} is yours, and it will write to you here every morning. Open Kibble to meet it: ${site}/tg`
-      : p.kind === "food"
-        ? `Done: ${p.near} NEAR of food is in pet #${o.pet}'s bowl. ${site}/pet/${o.pet}`
-        : `Done: ${p.title} is pet #${o.pet}'s now. ${site}/pet/${o.pet}`) + proof;
-    return { order: done, text };
+    result = await deliver({ ...o, status: "paid", charge, paidAt });
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).replace(/^.*Smart contract panicked: /, "").slice(0, 160);
     console.error("stars deliver", o.id, msg);
@@ -351,6 +345,19 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
     }
     return refund(msg);
   }
+  // delivered: from here nothing can refund it (8 Nov scan: a store error just after the delivery fell into the
+  // refund above, and the buyer kept the item and the Stars)
+  const done: Order = { ...o, status: "delivered", charge, result };
+  await putDoc(orderKey(o.id), "misc", done).catch((e: unknown) => console.error("stars: delivered, order not written", o.id, e instanceof Error ? e.message : e));
+  const p = productOf(o.product);
+  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://playkibble.com";
+  const proof = result?.tx ? `\n\nDelivered on NEAR: ${txLink(result.tx)}` : "";
+  const text = (p?.kind === "adopt"
+    ? `Welcome home. Pet #${result?.pet} is yours, and it will write to you here every morning. Open Kibble to meet it: ${site}/tg`
+    : p?.kind === "food"
+      ? `Done: ${p.near} NEAR of food is in pet #${o.pet}'s bowl. ${site}/pet/${o.pet}`
+      : `Done: ${p?.title ?? "your purchase"} is pet #${o.pet}'s now. ${site}/pet/${o.pet}`) + proof;
+  return { order: done, text };
 }
 
 export const PAYSUPPORT = "Help with a Stars purchase: send /paysupport followed by what went wrong (for example: /paysupport my feast for pet 3 didn't arrive) and the team will answer you here. A purchase that couldn't be delivered is refunded automatically. Food bought with Stars is locked in the pet's bowl for 30 days (eaten, never withdrawn in that time); looks stay with the pet.";
@@ -388,15 +395,26 @@ export async function settleReview(orderId: string, how: "refund" | "delivered",
   const o = await orderOf(orderId);
   if (!o) throw new Error("No such order");
   if (!orderNeedsReview(o, Date.now())) throw new Error(`That order is ${o.status}, not waiting for review`);
+  const tell = (text: string) => tgApi("sendMessage", { chat_id: o.user, text }).catch(() => undefined);
+  // a stuck adoption: what the chain shows decides (8 Nov scan: "Arrived" saved no pet, and "Refund" could repay a
+  // pet that exists)
+  const got = o.adopt ? await adoptionOf(o) : null;
+  if (got === "unknown") throw new Error("NEAR didn't answer about this adoption; try again in a moment");
   if (how === "delivered") {
-    const done: Order = { ...o, status: "delivered", result: { pet: o.pet, tx: tx ?? o.result?.tx } };
+    if (got === "none") throw new Error("No pet was made for this order: refund it instead");
+    const result = got ? got : { pet: o.pet, tx: tx ?? o.result?.tx };
+    const done: Order = { ...o, status: "delivered", result };
     await putDoc(orderKey(o.id), "misc", done);
+    if (got) await subscribe(String(o.user), got.pet, undefined, true, got.accountId).catch(() => undefined);
+    await tell(got ? `Your pet arrived: pet #${got.pet} is yours. Open Kibble to meet it.` : "Your Kibble purchase arrived. Thanks for waiting.");
     return done;
   }
+  if (got && got !== "none") throw new Error(`This adoption did make pet #${got.pet}: mark it Arrived instead`);
   if (!o.charge) throw new Error("That order has no Stars charge to refund");
   await tgApi("refundStarPayment", { user_id: o.user, telegram_payment_charge_id: o.charge });
   const back: Order = { ...o, status: "refunded", error: `${o.error ?? "review"}; refunded by the admin` };
   await putDoc(orderKey(o.id), "misc", back);
+  await tell("We couldn't deliver your Kibble purchase, so your Stars have been refunded. Sorry about that.");
   return back;
 }
 

@@ -137,6 +137,12 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
       await claim.release();
       throw e;
     }
+    // the account is this adoption's only if it holds this adoption's key (8 Nov scan): two adoptions racing for one
+    // nickname otherwise handed the loser the winner's pet, with keys that don't work, and spent their code
+    if (state === "yes" && (await accessKeyState(accountId, opts.petsKey)) === "no") {
+      await claim.release();
+      throw new Error("That nickname was just taken. Your code wasn't used: pick another nickname.");
+    }
     const pets = state === "yes" ? ((await near().view(PETS, "pets_of", { account_id: accountId }).catch(() => [])) as PetView[]) : [];
     if (pets.length) return finish({ accountId, pet: pets[0], createTx: "", mintTx: "" });
     // the keys (public halves) and the code are kept, so pressing Adopt again finishes this adoption

@@ -28,7 +28,7 @@ async function contractMeta(contract: string): Promise<ContractMeta> {
   metaCache.set(contract, m); return m;
 }
 /** Words from a stranger's metadata, fit for a public page: no links, no bare domains, no handles, no bidi tricks. */
-export const clean = (s: unknown, max: number) => Array.from(String(s ?? "").replace(/https?:\/\/\S+/gi, "").replace(/\b[\w-]+(\.[\w-]+)*\.(near|com|io|me|org|xyz|net|app|gg|link|tg|co|ai)\b\S*/gi, "").replace(/@[\w.]+/g, "").replace(/[\p{Cf}\p{Co}]/gu, "").replace(/\s+/g, " ").trim()).slice(0, max).join("");
+export const clean = (s: unknown, max: number) => Array.from(String(s ?? "").replace(/https?:\/\/\S+/gi, "").replace(/\b[\w-]+(\.[\w-]+)*\.[a-z]{2,}\b\S*/gi, "").replace(/@[\w.]+/g, "").replace(/[\p{Cf}\p{Co}]/gu, "").replace(/\s+/g, " ").trim()).slice(0, max).join("");
 function toNft(contract: string, t: TokenView, meta: ContractMeta): Nft {
   return { contract, tokenId: String(t.token_id), title: clean(t.metadata?.title, 48) || `#${t.token_id}`, description: clean(t.metadata?.description, 240), media: mediaUrl(t.metadata?.media, meta.base_uri), collection: clean(meta.name, 40) || contract };
 }

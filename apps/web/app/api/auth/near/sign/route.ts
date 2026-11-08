@@ -4,7 +4,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { base58, base64 } from "@scure/base";
 import { transactionBytes, signedTxBytes } from "@/lib/guest-tx";
 import { NEAR_AUTH, ed25519String, jwtClaims, mpcEd25519Signature, nearAuthEnabled, nearAuthGuard, nearAuthPath, signingTokenProblem, socialTxProblem, txFromWire, type WireTx } from "@/lib/near-auth-rules";
-import { near } from "@/lib/near";
+import { cached, near } from "@/lib/near";
 import { insertDoc } from "@/lib/db";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { RELAYER, relayerSigner } from "@/lib/relayer";
@@ -58,6 +58,10 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
+  // the same floor as guests' relayed calls (8 Nov scan): a 300 Tgas sign call costs the relayer far more, and the site's
+  // own jobs run from this account too
+  const spendable = await cached("relayer:balance", 60_000, async () => Number(await near().getBalance(RELAYER))).catch(() => null);
+  if (spendable !== null && spendable < 0.3) return NextResponse.json({ error: "Kibble's relayer is low on gas right now. Try again later." }, { status: 503 });
   // the token's signature, checked here against NEAR Auth's published keys, so a made-up token never costs the
   // relayer a sign call (fast-auth.near checks it again on chain)
   try {
