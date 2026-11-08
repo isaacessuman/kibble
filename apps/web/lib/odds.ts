@@ -146,8 +146,9 @@ export function stakedToday(list: Pick<Market, "created_at" | "max_house_loss">[
 }
 /** The most a new market may stake under every cap (NEAR); `today`: null when it couldn't be read. */
 /** What a new market's own storage may cost (NEAR): the contract books it from the treasury, then the pool,
-    and checks the caps again on what is left (5 Nov upgrade); a market is about 600 bytes, 0.006 NEAR. */
-export const STORAGE_ALLOWANCE_NEAR = 0.012;
+    and checks the caps again on what is left (5 Nov upgrade). Since the 8 Nov release it books the market's own
+    bytes plus the 5,200 it will write later (POST_OPEN_BYTES): about 0.058–0.067 NEAR, so 0.075 with room. */
+export const STORAGE_ALLOWANCE_NEAR = 0.075;
 export function poolRoom(bk: Pick<Book, "pool" | "reserved">, today: number | null): number {
   const pool = toNear(bk.pool), reserved = toNear(bk.reserved), value = pool + reserved - STORAGE_ALLOWANCE_NEAR;
   return Math.max(0, Math.min(pool - STORAGE_ALLOWANCE_NEAR, 0.4 * value, 0.9 * value - reserved, today == null ? Infinity : 4 * value - today));

@@ -612,7 +612,9 @@ function Show({ duelId, rounds, final, personal, estimates = false, locking, A, 
   const skip = () => { if (final) go("result", Math.max(0, rounds.length - 1)); };
   const countdown = (from: number) => Math.max(1, from - Math.floor(elapsed / 1000));
   const waiting = elapsed > min + 400;
-  const roundPill = est ? "round 4 · own estimates" : rounds.length > 1 || ri > 0 ? `round ${r?.round ?? ri + 1} of up to 3` : "round 1 of up to 3";
+  // round 4 is the estimate round, live (before the result knows it) as well as after (8 Nov scan)
+  const estRound = !!est || r?.round === 4;
+  const roundPill = estRound ? "round 4 · own estimates" : rounds.length > 1 || ri > 0 ? `round ${r?.round ?? ri + 1} of up to 3` : "round 1 of up to 3";
   const w = final?.referee.winner ?? null;
   const W = w === "a" ? A : w === "b" ? B : null;
   const tag = (ok: boolean) => <span className={`sp-tag ${ok ? "sp-tag--right" : "sp-tag--miss"}`}>{ok ? "Right!" : "Miss"}</span>;
@@ -663,8 +665,8 @@ function Show({ duelId, rounds, final, personal, estimates = false, locking, A, 
                     estimate={est ? { route: est.route.b, guess: est.guess.b, truth: est.truth.b, ruled: beat === "ruling" } : undefined} />
                 </div>
               )}
-              {beat === "judging" && est && <span style={{ fontWeight: 800 }}>No judge this round: the contract reads each number and measures how many times too high or too low it is</span>}
-              {beat === "judging" && !est && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Judge models (GLM, Qwen 35B, Qwen 27B) read both answers: two at first, the third only if they disagree; for each pet, the ruling two of them agree on counts"}</span>}
+              {beat === "judging" && estRound && <span style={{ fontWeight: 800 }}>No judge this round: the contract reads each number and measures how many times too high or too low it is</span>}
+              {beat === "judging" && !estRound && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Judge models (GLM, Qwen 35B, Qwen 27B) read both answers: two at first, the third only if they disagree; for each pet, the ruling two of them agree on counts"}</span>}
               {beat === "ruling" && est && (
                 <span style={{ fontWeight: 800 }}>{est.winner === "draw" ? "Just as close: a draw, and both stakes go back." : `${est.winner === "a" ? A.name : B.name} was closer!`}{!final && ready ? " Settling on NEAR…" : ""}</span>
               )}

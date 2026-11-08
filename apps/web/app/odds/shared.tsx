@@ -248,7 +248,7 @@ export function left(ns: string) {
   return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
 export const YES = "#1e8449", NO = "#c0392b";
-export const SEASON_NAMES: Record<string, string> = { S1: "Season 1" };
+export const SEASON_NAMES: Record<string, string> = { S1: "Season 1", S1b: "Season 1" };
 /** The pet a riddle market is about. */
 export const subject = (m: Market, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? pets[m.kind.pet] : undefined);
 /** An outcome's name, colour and picture: a pet, or Yes/No on a riddle market. */

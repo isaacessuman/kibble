@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { autoAccept, duelMarket, duelRiddle, duelSigners, getDuel, hasHousePet, runDuel } from "@/lib/arena";
 import { getPetView } from "@/lib/near";
@@ -67,6 +68,9 @@ export async function POST(req: Request) {
     return NextResponse.json(transcript);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Duel failed";
-    return NextResponse.json({ error: message }, { status: /not accepted|No such|Odds market|at the bell|already running|being run|next pass|tried again/i.test(message) ? 409 : 500 });
+    // the expected waits are shown as they are; anything else (a contract or RPC error, a missing key) as a fixed
+    // sentence, logged here (8 Nov scan)
+    const expected = /not accepted|No such|Odds market|at the bell|already running|being run|next pass|tried again|retired|waits for the admin/i.test(message);
+    return NextResponse.json({ error: expected ? message : publicError(e, "The duel didn't run just now; it is tried again shortly.") }, { status: expected ? 409 : 500 });
   }
 }

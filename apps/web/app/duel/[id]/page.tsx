@@ -4,6 +4,7 @@ import { duelDraw, duelRoundDraws, getDuel, poolSet, readDuelTranscript, recentD
 import { duelPick, pathPick, roundPick } from "@/lib/duel-pools";
 import { decide, decideRounds, decisionLine, judgeRound, readJudge, roundsLine, panelFlags } from "@/lib/duel-rule";
 import { merkleVerify } from "@/lib/riddle-pool-math";
+import { closerOf, estimateLine, estimatePicks, guessOf } from "@/lib/estimate";
 import { getPetView, near, PETS } from "@/lib/near";
 import { DuelStage, type DrawCheck } from "./duel-stage";
 import { readFilm } from "@/lib/fight-film";
@@ -120,6 +121,23 @@ async function checkDraw(duelId: number, t: DuelTranscript): Promise<DrawCheck> 
       played.push({ pool: r.draw.pool, index: r.draw.index, correct: agreed });
     }
     const again = (() => { try { return decideRounds(flags, personal); } catch { return null; } })();
+    // rule 7 (8 Nov scan): three tied rounds went to the estimate round. Its draw against the chain (seed, both
+    // picks, both questions as leaves of the estimate pool) and the winner again from the two signed answers
+    const est = sd.estimate;
+    if (est && again?.winner === "draw") {
+      const c4 = chainRounds.find((x) => x.round === 4);
+      const picks = estimatePicks(est.draw.seed, est.draw.size);
+      const leaves = merkleVerify(est.questions.a, est.draw.index.a, est.draw.size, est.draw.proof.a, est.draw.root) && merkleVerify(est.questions.b, est.draw.index.b, est.draw.size, est.draw.proof.b, est.draw.root);
+      const why = !c4?.seed || c4.seed !== est.draw.seed || (c4.root && c4.root !== est.draw.root) ? "the chain shows another estimate draw"
+        : picks.a !== est.draw.index.a || picks.b !== est.draw.index.b ? "the seed gives other questions"
+        : !leaves ? "a question isn't that leaf of the estimate pool" : undefined;
+      rounds.push({ round: 4, pool: "estimate", index: est.draw.index.a, size: est.draw.size, ok: !why, ...(why ? { why } : {}) });
+      const truth = (q: { answer: string }) => guessOf(q.answer) ?? 0n;
+      const read = { a: { truth: truth(est.questions.a), guess: guessOf(est.answers.a.answer) }, b: { truth: truth(est.questions.b), guess: guessOf(est.answers.b.answer) } };
+      const won = closerOf(read.a, read.b);
+      const line = estimateLine(won.winner, { a: t.pets.a.name, b: t.pets.b.name }, read.a, read.b);
+      return { ...base, ok: true, rounds, decided: { line, ok: inOrder && !why && won.winner === t.referee.winner } };
+    }
     const line = again ? roundsLine(again, { a: t.pets.a.name, b: t.pets.b.name }, personal) : t.decided ? roundsLine(t.decided, { a: t.pets.a.name, b: t.pets.b.name }, personal) : "";
     return { ...base, ok: true, rounds, decided: { line, ok: inOrder && !!again && again.winner === t.referee.winner } };
   }

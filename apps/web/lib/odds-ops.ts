@@ -25,7 +25,7 @@ import { pickRiddle, type Riddle } from "./riddles";
 import { drawStats, measuredDraw } from "./draw-rate";
 import { duelTier } from "./signed-rules";
 import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, toPpm, type DuelElo, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
-import { SEASONS, restBefore, restOverlapping, seasonCrownKey, seasonMarket, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
+import { SEASONS, chainId, firstCounted, replacedChainId, restBefore, restOverlapping, seasonCrownKey, seasonMarket, seasonOfSunday, standings, type SeasonCrown } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { duelElo } from "./elo";
 import { HOLD_AFTER_CLOSE, holdOf, holdingMarkets } from "./odds-holds";
@@ -182,7 +182,9 @@ async function sizing(kind: "duel" | "riddle" | "tournament" | "season", n: numb
   // a Sunday or a season holds its stake for days: at most a quarter of the pool, and never so much that the
   // day's featured duels and riddle markets find no room (7 Nov scan: W45 sized at 38% of a bigger pool held 50%
   // of it, and with the season the pool was 95% reserved: both 7 Nov bells were skipped)
-  if (v && stakeOf(b, n, ppm) > 0.25 * v) b = (b * BigInt(Math.floor(((0.25 * v) / stakeOf(b, n, ppm)) * 1e6))) / 1_000_000n;
+  // aimed at 24%, a point under the contract's 25% cap on markets past two weeks, so rounding can't push a
+  // season over it and have it refused every hour (8 Nov scan)
+  if (v && stakeOf(b, n, ppm) > 0.24 * v) b = (b * BigInt(Math.floor(((0.24 * v) / stakeOf(b, n, ppm)) * 1e6))) / 1_000_000n;
   const r = await room();
   const fit = r == null || !v ? null : fitB(b, n, ppm, Math.max(0, r - DAILY_ROOM * v));
   if (fit) b = fit;
@@ -564,7 +566,7 @@ async function sunday(now: number): Promise<string> {
     // day before the Sunday; after that the Sunday goes ahead on the ladder and the season is skipped
     // (only its first Sunday: once a season is skipped, its later Sundays open on the ladder as usual)
     const due = seasonOfSunday(sundayStart);
-    if (!seasonField && due && sundayStart === sundays(due)[0] && now < sundayStart - 24 * 3_600_000) {
+    if (!seasonField && due && sundayStart === firstCounted(due) && now < sundayStart - 24 * 3_600_000) {
       await deleteDoc(claim).catch(() => undefined);
       return `waiting for ${due.name}'s market before opening the Sunday market`;
     }
@@ -595,8 +597,10 @@ async function sunday(now: number): Promise<string> {
     const levels = v10 ? (await snapLevels(snapKey.week(week))) ?? {} : {};
     // upgrade 14: the bracket commits to riddle pools (easy, medium, hard by round, as before) and each
     // match's riddle is drawn on chain after the close; before it, the riddles are drawn and fixed now
-    const pm = v10 && (await poolMode().catch(() => false));
-    const pools = pm ? await bracketPools(week, field.length) : null;
+    // pools only (odds 8 Nov release: the contract refuses a Sunday on fixed riddles): a read that fails skips
+    // this pass rather than send the old path, which would only be refused after holding every pet
+    if (!v10 || !(await poolMode())) throw new Error("the odds contract's signers or riddle pools couldn't be read; trying again next hour");
+    const pools = await bracketPools(week, field.length);
     const signed = v10 ? { ...(pools ? { pools: pools.commit } : { riddlesHash: (await drawBracketRiddles(week, field.length)).hash }), levels: field.map((p) => levels[p.id] ?? p.level) } : undefined;
     // upgrade 13: seeded so the strongest meet late (a bracket played on chain), and priced at the
     // chances that bracket gives each pet, from the levels it plays at
@@ -697,33 +701,19 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
       forget("odds:markets:false");
       // the riddle is drawn, salted and fixed first (one per pet per day, even if two runs race), and
       // its commitment goes into the very call that opens the market, so no trade can come before it
-      const pendingKey = `odds-riddle-pending-${day}-${p.id}`;
       // upgrade 14: the market commits to the pool of hard riddles and draws one on chain after the close,
       // so nobody, Kibble included, knows which riddle the pet will get while trading is open
-      if (await poolMode().catch(() => false)) {
-        const poolKey = `odds-riddle-pools-pending-${day}`;
-        await insertDoc(poolKey, "misc", await buildPools([RIDDLE_DAY_DIFFICULTY])).catch(() => false);
-        const set = await getDoc<PoolSet>(poolKey);
-        if (!set) throw new Error("the riddle pool wasn't stored");
-        const prices = riddleOpening(p.level, sig);
-        const { o } = await sizing("riddle", 2, prices, RIDDLE_B);
-        const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])], null, o, set.commit))
-          ?? (await markets(false).catch(() => [] as Market[])).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)?.id ?? null;
-        if (id) await insertDoc(`odds-riddle-pools-${id}`, "misc", set).catch(() => false);
-        opened.push(p.name);
-        continue;
-      }
-      // a hard riddle for every pet, so the question is open whatever its brain (lib/opening-odds.ts)
-      const draft: RiddleRecord = { riddle: await pickRiddle(RIDDLE_DAY_DIFFICULTY), salt: randomBytes(16).toString("hex"), v: 3, hash: "", at: now };
-      draft.hash = riddleSeal3(draft.riddle, draft.salt!);
-      await insertDoc(pendingKey, "misc", draft).catch(() => false);
-      const rec = (await getDoc<RiddleRecord>(pendingKey)) ?? draft;
-      // upgrade 13: Yes opens at how often this pet cracks a hard riddle (signed: the pinned model's rate)
+      // pools only (odds 8 Nov release): an unreadable pool mode skips this pass, never the single-riddle path
+      if (!(await poolMode())) throw new Error("the odds contract isn't taking riddle pools; not opening a riddle market");
+      const poolKey = `odds-riddle-pools-pending-${day}`;
+      await insertDoc(poolKey, "misc", await buildPools([RIDDLE_DAY_DIFFICULTY])).catch(() => false);
+      const set = await getDoc<PoolSet>(poolKey);
+      if (!set) throw new Error("the riddle pool wasn't stored");
       const prices = riddleOpening(p.level, sig);
       const { o } = await sizing("riddle", 2, prices, RIDDLE_B);
-      const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])], rec.hash, o))
+      const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])], null, o, set.commit))
         ?? (await markets(false).catch(() => [] as Market[])).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)?.id ?? null;
-      if (id) await insertDoc(`odds-riddle-${id}`, "misc", rec).catch(() => false);
+      if (id) await insertDoc(`odds-riddle-pools-${id}`, "misc", set).catch(() => false);
       opened.push(p.name);
     } catch (e) {
       await dropSnapUnlessOpened(snapKey.riddle(day, p.id), async () => {
@@ -1058,12 +1048,19 @@ async function seasonStep(s: (typeof SEASONS)[number], now: number): Promise<str
     if (now >= s.end - 7 * 86_400_000) return `${s.name}: too late to open`;
     // a season counts every one of its Sundays: once its first Sunday's market is due without it, the
     // season is skipped (that Sunday plays the ladder's top eight) rather than open short
-    if (now >= sundays(s)[0] - 24 * 3_600_000) return `${s.name}: skipped, its first Sunday came before its market opened`;
+    if (now >= firstCounted(s) - 24 * 3_600_000) return `${s.name}: skipped, its first Sunday came before its market opened`;
+    // a reopened season (S1b) waits until the market it replaces has ended: while that one is still open, a new
+    // Sunday would link to it (the oldest open season), not to the reopened one
+    const replaced = replacedChainId(s);
+    if (replaced) {
+      const old = (await markets(false)).find((x) => x.kind.kind === "season" && x.kind.season === replaced);
+      if (old && old.status === "open") return `${s.name}: waiting for ${replaced} (#${old.id}) to be voided before opening ${chainId(s)}`;
+    }
     // the ending season's pets have their rest day first (lib/season.ts restBefore)
     const rest = restBefore(s);
     if (rest && now < rest.until) return `${s.name}: opens after the rest day (${new Date(rest.until).toISOString().slice(0, 16)} UTC)`;
     // one attempt an hour: a failed open (say the pool is short) is tried again next hour
-    if (!(await insertDoc(`misc-odds-season-${s.id}-${new Date(now).toISOString().slice(0, 13)}`, "misc", { at: now }).catch(() => false))) return `${s.name}: already opening`;
+    if (!(await insertDoc(`misc-odds-season-${chainId(s)}-${new Date(now).toISOString().slice(0, 13)}`, "misc", { at: now }).catch(() => false))) return `${s.name}: already opening`;
     const out = await optedOut();
     const ranked = (await allPets()).filter((p) => !p.abandoned && !out.has(p.id))
       .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 16);
@@ -1076,27 +1073,27 @@ async function seasonStep(s: (typeof SEASONS)[number], now: number): Promise<str
       const field = ranked.filter((p) => kept.has(p.id)).sort((a, b) => Number(a.id) - Number(b.id));
       if (field.length < 2) return `${s.name}: not enough pets whose owners fit the barred list`;
       const owners = await ownersOf(field.map((p) => p.id));
-      await snapshot(snapKey.season(s.id), field);
+      await snapshot(snapKey.season(chainId(s)), field);
       // upgrade 10: the levels the table's tie-break uses go on chain with the market
-      const levels = (await signedMode()) ? (await snapLevels(snapKey.season(s.id))) ?? {} : null;
+      const levels = (await signedMode()) ? (await snapLevels(snapKey.season(chainId(s)))) ?? {} : null;
       const lv = field.map((p) => ({ id: p.id, level: levels?.[p.id] ?? p.level, wins: p.duel_wins }));
       const prices = seasonOpening(lv, levels !== null);
       const { o } = await sizing("season", field.length, prices, SEASON_B);
       // held before the open, as Sunday markets are; the full hold follows it (audit 27 and 30 Oct)
       await holdAhead(field.map((p) => p.id), now);
-      await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners, levels ? field.map((p) => levels[p.id] ?? p.level) : undefined, o);
+      await openSeasonMarket(chainId(s), field.map((p) => p.id), s.end, owners, levels ? field.map((p) => levels[p.id] ?? p.level) : undefined, o);
       await holds(now).catch(() => null);
       forget("odds:markets:false");
       await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down
       return `${s.name} market: ${field.length} pets`;
     } catch (e) {
       // as on Sundays: a failed open drops its level snapshot, so the next try fixes the levels as they are then
-      await dropSnapUnlessOpened(snapKey.season(s.id), async () => { forget("odds:markets:false"); return seasonMarket(s); });
+      await dropSnapUnlessOpened(snapKey.season(chainId(s)), async () => { forget("odds:markets:false"); return seasonMarket(s); });
       return `${s.name}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
     }
   }
   // a season market opened before snapshots existed takes its levels from the first pass that sees it
-  if (!(await snapLevels(snapKey.season(s.id)))) await snapshot(snapKey.season(s.id), (await allPets()).filter((p) => m.outcomes.includes(p.id)));
+  if (!(await snapLevels(snapKey.season(chainId(s))))) await snapshot(snapKey.season(chainId(s)), (await allPets()).filter((p) => m.outcomes.includes(p.id)));
   if (m.status !== "open" || now < ms(m.close_at)) return `${s.name} market open`;
   if (m.proposal) return `${s.name}: result proposed`;
   // upgrade 10: the contract keeps the table from the committed Sundays and takes only its top
@@ -1107,7 +1104,7 @@ async function seasonStep(s: (typeof SEASONS)[number], now: number): Promise<str
     return `${s.name} resolved: ${chain.winner ? `pet ${chain.winner}` : "void"}`;
   }
   // the tie-break uses the levels from when the market opened, so feeding after the last Sunday can't decide it
-  const levels = (await snapLevels(snapKey.season(s.id))) ?? {};
+  const levels = (await snapLevels(snapKey.season(chainId(s)))) ?? {};
   const { rows, played, total } = await standings(s, m.outcomes, levels);
   if (played < total && now < s.end + 2 * 86_400_000) return `${s.name}: waiting for the last Sunday`;
   // a Sunday that never got played can't be left out quietly: whoever could stop one could shape the
@@ -1137,7 +1134,7 @@ async function crownSeasons(now: number): Promise<string | null> {
     let c = await getDoc<SeasonCrown>(key).catch(() => undefined);
     if (c === undefined) continue; // unreadable: next pass
     if (!c) {
-      const points = (await standings(s, m.outcomes, (await snapLevels(snapKey.season(s.id)).catch(() => null)) ?? {}).catch(() => null))?.rows.find((r) => r.id === pet)?.points ?? 0;
+      const points = (await standings(s, m.outcomes, (await snapLevels(snapKey.season(chainId(s))).catch(() => null)) ?? {}).catch(() => null))?.rows.find((r) => r.id === pet)?.points ?? 0;
       c = { season: s.id, pet, points, at: now, xp: false };
       if (!(await insertDoc(key, "misc", c).catch(() => false))) continue;
     }

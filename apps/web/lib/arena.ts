@@ -682,8 +682,14 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     const seal = committed ? committed.hash : riddleSeal(riddle);
     // the pets answer only once the market is sealed: an arena that didn't answer means seal again next pass
     if (oddsMarket && !oddsMarket.sealed) {
-      const said = await sealRiddle(oddsMarket.id, seal);
-      if (!sealHeld(said) && !(await duelMarket(duelId).then((x) => !x || x.sealed).catch(() => false))) throw new Error(`duel #${duelId}: not sealed (${said || "no reply"}); trying again next pass`);
+      // past the contract's two hours after the bell a seal is refused for good (8 Nov scan): the duel then runs
+      // unsealed so its stakes come back into play, and its market voids (everyone refunded), as the rules say
+      const said = await sealRiddle(oddsMarket.id, seal).catch((e: unknown) => {
+        if (/Too late to seal/i.test(e instanceof Error ? e.message : String(e))) return "too late";
+        throw e;
+      });
+      if (said === "too late") console.warn(`duel #${duelId}: too late to seal market ${oddsMarket.id}; the duel runs and the market voids`);
+      else if (!sealHeld(said) && !(await duelMarket(duelId).then((x) => !x || x.sealed).catch(() => false))) throw new Error(`duel #${duelId}: not sealed (${said || "no reply"}); trying again next pass`);
     }
 
     // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
@@ -760,7 +766,12 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
           "120 Tgas",
         );
   } catch (e) {
-    await putDoc(pendingKey(duelId), "misc", { ...pending, attempts: pending.attempts + 1, lastAt: Date.now(), error: e instanceof Error ? e.message.slice(0, 160) : "failed" } satisfies PendingSettle).catch(() => undefined);
+    // only the contract's own refusal counts toward the tries (8 Nov scan): a few minutes of RPC trouble used to
+    // spend all three and leave both stakes locked until an owner ended the duel days later. A network error is
+    // tried again on the next pass; the answers are kept, so a retry costs no new AI call
+    const msg = e instanceof Error ? e.message : String(e);
+    const refused = /FunctionCallError|ExecutionError|Smart contract panicked|GuestPanic|MethodNotFound|CompilationError/i.test(msg);
+    await putDoc(pendingKey(duelId), "misc", { ...pending, attempts: pending.attempts + (refused ? 1 : 0), lastAt: Date.now(), error: msg.slice(0, 160) } satisfies PendingSettle).catch(() => undefined);
     throw e;
   }
   return finishDuel(duel, pending, outcome?.transaction?.hash);

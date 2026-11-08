@@ -17,7 +17,7 @@ import { getDoc, putDoc } from "./db";
    champion is the market's winner; the level tie-break uses the levels put on chain at the season's
    open. For such a season `standings` shows that table, so the page and the result agree. */
 
-export type Season = { id: string; name: string; start: number; end: number };
+export type Season = { id: string; name: string; start: number; end: number; /** the season's name on chain, when its market was reopened under another (S1 → S1b) */ chain?: string; /** the first Sunday its chain market counts, when that isn't the season's first (S1b) */ countsFrom?: number };
 /* Seasons run back to back, four Sundays each (Isaac, 31 Oct: "structure the tournaments well"): Season 1
    from 26 Oct to its last Sunday on 22 Nov, then Season 2 from Monday 23 Nov, and so on. Each picks its
    field afresh when it opens (the 16 highest-level pets not sitting out), so new pets get in at the next
@@ -25,7 +25,16 @@ export type Season = { id: string; name: string; start: number; end: number };
 const WEEK_MS = 7 * 86_400_000;
 const S1 = { start: Date.UTC(2026, 9, 26), end: Date.UTC(2026, 10, 22, 10) };
 export const SEASON_SUNDAYS = 4;
-export const SEASONS: Season[] = Array.from({ length: 26 }, (_, i) => ({ id: `S${i + 1}`, name: `Season ${i + 1}`, start: S1.start + i * SEASON_SUNDAYS * WEEK_MS, end: S1.end + i * SEASON_SUNDAYS * WEEK_MS }));
+/* Season 1's first market (#5) opened before odds upgrade 10, so it would have settled on the brain's word alone; it
+   was voided (announced 8 Nov, everyone refunded) and reopened as "S1b" (Isaac, 8 Nov), which the contract settles
+   from its committed Sundays: W46 and W47, the two whose markets open after it. The calendar keeps all four Sundays
+   (shop rewards count every Sunday a pet played). */
+const S1B = { chain: "S1b", countsFrom: Date.UTC(2026, 10, 15, 10), replaces: "S1" };
+export const SEASONS: Season[] = Array.from({ length: 26 }, (_, i) => ({ id: `S${i + 1}`, name: `Season ${i + 1}`, start: S1.start + i * SEASON_SUNDAYS * WEEK_MS, end: S1.end + i * SEASON_SUNDAYS * WEEK_MS, ...(i === 0 ? { chain: S1B.chain, countsFrom: S1B.countsFrom } : {}) }));
+/** The season's name on chain (its market's `kind.season`). */
+export const chainId = (s: Season) => s.chain ?? s.id;
+/** The market a reopened season replaced, still to be voided before the new one may open ("S1" for S1b). */
+export const replacedChainId = (s: Season) => (s.chain && s.chain !== s.id ? s.id : null);
 /** The season being played, or the one that just ended (for a week after its last Sunday, while it settles). */
 export const seasonNow = (now = Date.now()) => SEASONS.find((s) => now < s.end + WEEK_MS) ?? null;
 /* The rest day between seasons (Isaac, 1 Nov). The pets contract holds a pet in a market for at most 45
@@ -69,6 +78,9 @@ export function sundays(s: Season): number[] {
   return out;
 }
 
+/** The first Sunday a season's chain market counts: its first, or for a reopened season the one it starts from. */
+export const firstCounted = (s: Season) => s.countsFrom ?? sundays(s)[0];
+
 export type Standing = { id: string; points: number; titles: number; won: number; played: number; events: Array<{ week: string; text: string; points: number }> };
 
 export function pointsFrom(t: Tournament, table: Map<string, Standing>) {
@@ -92,7 +104,8 @@ export async function standings(s: Season, field: string[], levels: Record<strin
   const chain = m ? (await upgrade10(m.id).catch(() => null))?.market?.season : null;
   if (m && chain) return chainStandings(s, chain);
   const table = new Map<string, Standing>(field.map((id) => [id, { id, points: 0, titles: 0, won: 0, played: 0, events: [] }]));
-  const days = sundays(s);
+  // only the Sundays the season's market counts (a reopened season, S1b, from its first)
+  const days = sundays(s).filter((t) => t >= firstCounted(s));
   let played = 0;
   for (const day of days) {
     if (day > Date.now()) break;
@@ -145,10 +158,11 @@ function pointsFromChain(c: { week: string; pets: string[]; winners: number[]; c
 /** The season's market: by the id kept when it opened (so it is found however many markets came
     after it), else by looking through the recent and unsettled ones. */
 export async function seasonMarket(s: Season): Promise<Market | null> {
-  const kept = await getDoc<{ id: string }>(`misc-odds-season-market-${s.id}`).catch(() => null);
+  const id = chainId(s);
+  const kept = await getDoc<{ id: string }>(`misc-odds-season-market-${id}`).catch(() => null);
   if (kept?.id) { const m = await market(kept.id).catch(() => null); if (m) return m; }
-  const m = (await markets(false)).find((x) => x.kind.kind === "season" && x.kind.season === s.id) ?? null;
-  if (m) await putDoc(`misc-odds-season-market-${s.id}`, "misc", { id: m.id }).catch(() => undefined);
+  const m = (await markets(false)).find((x) => x.kind.kind === "season" && x.kind.season === id) ?? null;
+  if (m) await putDoc(`misc-odds-season-market-${id}`, "misc", { id: m.id }).catch(() => undefined);
   return m;
 }
 
