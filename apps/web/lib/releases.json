@@ -1,18 +1,18 @@
 {
   "pets.kibble.near": {
-    "release": "pets 7 Nov rNEAR savings: set_savings_pool also takes lst.rhealab.near (RHEA's liquid staking); a save is credited whatever the pool returns (deploy tx 8yZx3R74D913QVMqSMnpogjY2f3tD68YWhwMhVgyWUQi), reproducible build",
-    "code_hash": "Cb4s2azijqFc4H3PVbegiQjfTErWdJyMj58WKYLtQaNp",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 78ea4e2f73ddf9febf857c945ffee694ece86493"
+    "release": "pets 8 Nov scan: a stake answer too long to read counts as staked (deploy tx CyEB85eNU35wW1YaKhZepvgxW5vimS9ag6Jvfk5ccfCu), reproducible build",
+    "code_hash": "GMraj9EFBBg2RkTVLMZEjqpUoWU4f3s3FQfGepKW9SWF",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at be247d7157647898b3db6592521bb8b277a1c6d6"
   },
   "arena.kibble.near": {
-    "release": "arena 7 Nov duel-scan fixes: the day-later draw counts the estimate round's draw; guess_of reads 5k, plurals and skips digits glued to a word; a duel's reason names the pets in the judge's reading order (deploy tx CyPqzCFMWa9FDggPDHVtuqoPDGfC7PZfFXWZcDYNXTG2), reproducible build",
-    "code_hash": "2kJXL1BC3RqxBjmq6iS4qE4m5b5r3rguxiQrx3gadvHN",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2b7ba262934e829fde4e5b0877ba04ac6b84f54c"
+    "release": "arena 8 Nov scan: combat duels closed until set_combat_open, auto_accept refuses combat; the estimate round reads the last answer: with a number; a market's hold reaches at most two days (deploy tx 7FPcmta4s3VVqKeocAbhwdhBEeXtowUux4axfLrojeHF), reproducible build",
+    "code_hash": "4R5wKmyipLC7SxsTLxDLxm9GiLJTDdj8xpSJviwSZGpm",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at be247d7157647898b3db6592521bb8b277a1c6d6"
   },
   "odds.kibble.near": {
-    "release": "odds 7 Nov odds-scan fix: a new market pays at its open for about 1.5 KB of storage it writes later (POST_OPEN_BYTES), so the books stop drifting below what is owed (deploy tx HDentSsADx7KVEXN1sGwVA5fDtbvnSzY1QnqBduXhXk1), reproducible build",
-    "code_hash": "GTMnqJG7wfmuDgTAcmPVwmdDxqpFhuBzwesBCAJJrFcK",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at a3a985d1ca39119ea026802322ccbad67a2b16a0"
+    "release": "odds 8 Nov scan: set_pools_only (on, tx 23sE67yhTfsUuqLtCUZCjvr9WyNR7Zhhv4fTT2nR2mBA) for riddle and Sunday markets on pools of 20+; 5,200 bytes reserved per market; referrer only from the trader's own bet or Intents (deploy tx 98BgNEMA8HjYGvoxpqScBuXHWw3th12rZBbXUYvLMaGe), reproducible build",
+    "code_hash": "BR8gi9zM9dTcXP4454g2wjNoZn2Rumw8US6JbADmLaA6",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at be247d7157647898b3db6592521bb8b277a1c6d6"
   },
   "market.kibble.near": {
     "release": "market 7 Nov scan fix: buy needs 250 Tgas so its settle can't run short and let a moved pet undo a sale (deploy tx 7ciizooTDmehGwxGMLsErzqS2TrtvkjS92rP3kqvqLws), reproducible build",
