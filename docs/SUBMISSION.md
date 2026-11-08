@@ -10,7 +10,7 @@ One submission, cannot be edited. Send on the morning of 14 November, after the 
 | leadName | Isaac Essuman |
 | email | [Isaac's email] |
 | size | `1` |
-| tracks | `["nfts", "games", "agents", "privacy", "security"]` |
+| tracks | `["nfts", "games", "agents", "privacy", "security", "defi"]` |
 | nearAddress | [Isaac's mainnet account, e.g. `isaacessuman.near`] |
 | projectUrl | [public GitHub repo URL] |
 | demoUrl | [X post URL] |
@@ -46,7 +46,7 @@ Current draft, 1,995 characters:
   "leadName": "Isaac Essuman",
   "email": "<email>",
   "size": "1",
-  "tracks": ["nfts", "games", "agents", "privacy", "security"],
+  "tracks": ["nfts", "games", "agents", "privacy", "security", "defi"],
   "nearAddress": "<mainnet account>",
   "projectUrl": "<repo url>",
   "demoUrl": "<x post url>",
@@ -73,7 +73,7 @@ Source: https://nearhackathon.com/HACKATHON.md. It says dates and rules may chan
 ### Isaac decides (the rules forbid Claude guessing any of these)
 - [ ] **Payout account:** a mainnet NEAR account you create yourself, e.g. `isaacessuman.near` or a 64-character implicit account. Lowercase only. Tell Claude the name.
 - [ ] **Email** for the submission. One email can send at most 2 projects.
-- [ ] **Tracks:** five, or six with `defi`. The README and /judges list six; the payload above lists five. Pick one, then make all three match. Listing more tracks costs nothing, and it is still one submission.
+- [x] **Tracks: six, with `defi`** (Isaac, 8 Nov, with the RHEA integration). Earlier note: five, or six with `defi`. The README and /judges list six; the payload above lists five. Pick one, then make all three match. Listing more tracks costs nothing, and it is still one submission.
 - [ ] **Team size:** `1`.
 - [ ] **Second project?** If yes, each README must name the other (Q-015).
 - [ ] **Consent:** read the notice word for word and say yes (see Fields above).
