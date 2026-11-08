@@ -24,20 +24,23 @@ export async function sweepDuels(now = Date.now(), budgetMs = 45_000): Promise<{
   const ran: number[] = [];
   const failed: Array<{ id: number; error: string }> = [];
   let checked = 0;
-  let cursor = st.cursor;
+  // never past the first id after the newest duel seen (8 Nov scan: the cursor crept past the end while no duel was
+  // new, and once more than LOOK_AHEAD past `top` the walk below never ran again, and accepted duels went unrun)
+  const start = Math.min(st.cursor, st.top + 1);
+  let cursor = start;
   let movable = true;
   let misses = 0;
   let fresh = 0; // duels that settled in the last half hour: the ratings take them in this pass
   const ready: number[] = []; // accepted duels past their grace, run after the walk (state saved first)
   const fail = st.fail ?? {};
-  for (let id = st.cursor; id <= st.top + LOOK_AHEAD && Date.now() - now < budgetMs; id++) {
+  for (let id = start; id <= st.top + LOOK_AHEAD && Date.now() - now < budgetMs; id++) {
     const d = await getDuel(id).catch(() => undefined);
     checked++;
     if (d === undefined) { movable = false; continue; } // unreadable: look again next pass
     if (d === null) {
       // past the newest duel: a gap of misses means the end (a pruned id below `top` is just skipped)
       if (id > st.top && ++misses >= 2) break;
-      if (movable && id === cursor) cursor++;
+      if (movable && id === cursor && id <= st.top) cursor++;
       continue;
     }
     st.top = Math.max(st.top, id);

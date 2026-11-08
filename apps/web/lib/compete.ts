@@ -10,7 +10,8 @@ import { PETS, near } from "./near";
 const KEY = "misc-optout";
 
 export async function optedOut(): Promise<Set<string>> {
-  const rows = await listPrefix<{ at: number }>(`${KEY}-`, 500).catch(() => []);
+  // a failed read throws (8 Nov scan): read as "nobody opted out" it could put an opted-out pet in a whole season
+  const rows = await listPrefix<{ at: number }>(`${KEY}-`, 500);
   return new Set(rows.map((r) => r.key.slice(KEY.length + 1)));
 }
 

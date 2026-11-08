@@ -29,7 +29,7 @@ Current draft, 1,995 characters:
 >
 > Anyone with the pet's link can feed it from Base, Solana, Ethereum, Bitcoin or NEAR through NEAR Intents, in a minute or two, with no bridge and no new wallet. Pets earn their dinner by running errands, by being hired by apps and agents, and by staking kibble on riddle duels ruled by a panel of three enclave judges. Pets can be sold or gifted; their balance, memory and record travel with the NFT.
 >
-> The money is safe by construction. A pet's balance can only go to its own thinking (capped daily by level), a duel it entered, an errand, what its owner signs for, or a new owner with the token. The brain service signs only with function-call keys: none can send a pet's money to anyone, and a thought moves at most its capped price. Owners take a pet's money out only by retiring the pet or through its savings jar. All of it is enforced by the contract on NEAR, not by the server.
+> The money is protected by the contract. A pet's balance can only go to its own thinking (capped daily by level), a duel it entered, an errand, what its owner signs for, or a new owner with the token. The brain service signs only with function-call keys: none can send a pet's money to anyone, and a thought moves at most its capped price. Owners take a pet's money out only by retiring the pet or through its savings jar. All of it is enforced by the contract on NEAR, not by the server.
 >
 > Players don't need a wallet: with Telegram Stars or an adoption code, adoption creates a game account with restricted keys and the shelter mints the pet; a real wallet can be linked later through the NEAR connector.
 >

@@ -25,7 +25,8 @@ export default async (req: Request) => {
     if (Date.now() - started > 13 * 60_000) { console.log(path, "skipped: out of time this run"); return { status: 0, text: "out of time" }; }
     const t = Date.now();
     const r = await fetch(`${site}${path}`, { method: "POST", headers: { "x-day-secret": secret } }).catch((e: unknown) => ({ status: 0, text: async () => String(e) }));
-    const text = (await r.text()).slice(0, 4000);
+    // a connection dropped mid-body is one failed step, not the end of the run (8 Nov scan)
+    const text = (await r.text().catch((e: unknown) => `body lost: ${String(e)}`)).slice(0, 4000);
     console.log(path, r.status, `${Math.round((Date.now() - t) / 1000)}s`, text);
     return { status: r.status, text };
   };

@@ -551,7 +551,13 @@ async function sunday(now: number): Promise<string> {
   const sundayStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + (7 - day), 10);
   if (now > sundayStart - 12 * 3_600_000) return "too close to Sunday to open a market";
   const claim = `misc-odds-week-${week}`;
-  if (!(await insertDoc(claim, "misc", { at: now }).catch(() => false))) return "sunday market already opened this week";
+  if (!(await insertDoc(claim, "misc", { at: now }).catch(() => false))) {
+    // no market came of an old claim (the pass was cut off after taking it): it is taken over rather than holding
+    // the week for good (8 Nov scan). A second market can't result: the contract refuses a week already open
+    const held = await getDoc<{ at?: number }>(claim).catch(() => null);
+    if (!held || now - (held.at ?? 0) < 30 * 60_000) return "sunday market already opened this week";
+    await putDoc(claim, "misc", { at: now });
+  }
   try {
     const total = await getTotalPets().catch(() => 0);
     const pets: PetView[] = [];
@@ -1239,7 +1245,8 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   const bonds = await releaseBonds(now).catch(() => null);
   if (bonds) notes.push(bonds);
   notes.push(await riddleOpen(now, all).catch((e: unknown) => `riddle markets failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
-  notes.push(await season(now).catch((e: unknown) => `season failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
+  const seasonNote = await season(now).catch((e: unknown) => `season failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`);
+  notes.push(seasonNote);
   const fnote = await featured(now).catch((e: unknown) => `featured failed: ${e instanceof Error ? e.message.slice(0, 160) : "?"}`);
   notes.push(fnote);
   // every pass inside a featured window is kept (the last 40), so a slot that never opens says why (28 Oct)
@@ -1247,7 +1254,9 @@ export async function oddsTick(now = Date.now()): Promise<string> {
     const log = (await getDoc<{ rows: Array<{ at: number; note: string }> }>("misc-odds-featured-log").catch(() => null))?.rows ?? [];
     await putDoc("misc-odds-featured-log", "misc", { rows: [{ at: now, note: fnote.slice(0, 300) }, ...log].slice(0, 40) }).catch(() => undefined);
   }
-  notes.push(await sunday(now).catch((e: unknown) => `sunday failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
+  // a season opened in this pass has used most of its minute (its holds are a transaction per pet): the Sunday market
+  // opens in the next pass, so the two can't be cut off together (8 Nov scan)
+  notes.push(/market: \d+ pets/.test(seasonNote) ? "sunday market: next pass, a season opened in this one" : await sunday(now).catch((e: unknown) => `sunday failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   const stalled = await tournamentWatch(now).catch(() => null);
   if (stalled) notes.push(stalled);
   if (!left()) return [...notes, "out of time: holds and alerts next hour"].join("; ");
