@@ -349,8 +349,8 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
       )}
       <dl className="ad-bill">
         <div><dt>Mint fee and first bowl</dt><dd>paid in NEAR by the swap</dd></div>
-        <div><dt>Kibble 2% and 1-Click&apos;s fee</dt><dd>added on your coin&apos;s side</dd></div>
-        <div className="ad-bill__sub"><dt>The exact total</dt><dd>shown with the address</dd></div>
+        <div><dt>Kibble 2% and {tok?.rhea ? "RHEA" : "1-Click"}&apos;s fee</dt><dd>added on your coin&apos;s side</dd></div>
+        <div className="ad-bill__sub"><dt>The exact total</dt><dd>{tok?.rhea ? "shown in your wallet" : "shown with the address"}</dd></div>
       </dl>
       {c.error && <Strip tone="warn">{c.error}</Strip>}
     </div>
