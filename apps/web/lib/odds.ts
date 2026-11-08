@@ -18,7 +18,7 @@ const RELAYER = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const ODDS_BRAIN = process.env.ODDS_BRAIN_ACCOUNT ?? RELAYER;
 
 export type MarketKind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
-export type Market = { tilt?: string[];
+export type Market = { guardian_paused?: boolean; tilt?: string[];
   id: string; kind: MarketKind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string;
   close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null;
   volume: string; trades: string; sealed: boolean; max_house_loss: string;

@@ -260,7 +260,7 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
     return (
       <div className="ad-field">
         <span className="ad-lbl">3 · Pay from your wallet</span>
-        <span className="small">{sent ? <>Sent <span className="num">{q.amountInFormatted} {tok.symbol}</span> from <span className="num">{c.pending.rhea.sender.slice(0, 8)}…</span>. RHEA swaps it to NEAR for the mint.</> : <>Your wallet sends <span className="num">{q.amountInFormatted} {tok.symbol}</span> to RHEA&apos;s router, which swaps it to NEAR for the mint.</>}</span>
+        <span className="small">{sent ? <>Sent <span className="num">{q.amountInFormatted} {tok.symbol}</span> from <span className="num">{c.pending.rhea.sender.slice(0, 8)}…</span>. RHEA swaps it to NEAR for the mint.</> : <>Your wallet sends <span className="num">{q.amountInFormatted} {tok.symbol}</span> to a NEAR Intents deposit address RHEA gives, which swaps it to NEAR for the mint.</>}</span>
         {sent && <span className="small muted num" style={{ overflowWrap: "anywhere" }}>Transaction {sent}</span>}
         <dl className="ad-bill">
           <div><dt>Mint fee</dt><dd>{NEAR_(q.mintFee)} NEAR</dd></div>
@@ -337,7 +337,7 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
         {c.toks.map((t) => <button key={t.assetId} type="button" role="radio" aria-checked={c.tok?.assetId === t.assetId} className={`chip ${c.tok?.assetId === t.assetId ? "chip--on" : ""}`} onClick={() => c.setTok(t)}>{t.label}</button>)}
         {c.toks.length === 0 && <span className="small muted">Loading chains…</span>}
       </div>
-      {tok?.rhea ? <span className="small muted">Through RHEA: your EVM wallet (MetaMask, Rabby and others) pays in {tok.symbol}, and RHEA swaps it to NEAR, mostly over NEAR Intents. A failed swap is refunded to the same wallet.</span> : <div className="ad-field">
+      {tok?.rhea ? <span className="small muted">Through RHEA: your EVM wallet (MetaMask, Rabby and others) pays in {tok.symbol}, and RHEA swaps it to NEAR over NEAR Intents. A failed swap is refunded to the same wallet.</span> : <div className="ad-field">
         <label className="small" htmlFor="refund">Your address on {chain ?? "that chain"}, for a refund if anything fails</label>
         <input className="input" id="refund" value={c.refundTo} onChange={(e) => c.setRefundTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder={tok?.blockchain === "sol" ? "Your Solana address" : tok?.blockchain === "btc" ? "Your Bitcoin address" : tok?.blockchain === "zec" ? "Your Zcash address" : tok?.blockchain === "near" ? "yourname.near" : "0x…"} />
       </div>}

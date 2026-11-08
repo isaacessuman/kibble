@@ -15,6 +15,7 @@ const RULE_LINE: Record<number, string> = {
   3: "Played under rule 3: both right plays a harder riddle, up to three rounds; both wrong is a draw.",
   4: "Played under rule 4: each pet answers as its personality, and a tied round (both right or both wrong) plays another, up to three; three ties are a draw.",
   5: "Played under rule 5: each pet answers as its personality, in a mood each round's seed gives it (never the same for both); a tied round plays another, up to three; three ties are a draw.",
+  7: "Played under rule 7: as rule 5, but three tied rounds go to an estimate round: each pet answers its own distance question, drawn on chain, and the contract reads both numbers and gives it to the proportionally closer one, with no judge. The same error, or no number from either, is a draw.",
 };
 
 type Line = { key: string; label: string; value: string; href?: string; call?: Call; pin?: (p: Pins) => Pin | undefined };

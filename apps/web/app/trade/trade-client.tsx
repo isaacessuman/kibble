@@ -24,7 +24,7 @@ type Bucket = keyof typeof BUCKETS;
 const sym = (p?: PetMeta, id?: string, season = "S1") => `${(p?.name ?? `#${id}`).toUpperCase()}-${season}`;
 const seasonOf = (m: Market) => (m.kind.kind === "season" ? m.kind.season : "S1");
 type Standing = { id: string; points: number; titles: number; won: number; played: number; events: Array<{ week: string; text: string; points: number }> };
-type SeasonInfo = { season: { id: string; name: string; start: number; end: number; sundays: number[] } | null; marketId?: string | null; rows?: Standing[]; played?: number; total?: number };
+type SeasonInfo = { season: { id: string; name: string; start: number; end: number; sundays: number[]; countsFrom?: number } | null; marketId?: string | null; rows?: Standing[]; played?: number; total?: number };
 
 /** 10:00 UTC on the Sunday of an ISO week key like 2026-W44 (when that week's tournament runs). */
 function sundayOf(week: string): number {
@@ -212,7 +212,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
       </div>
       <SlippagePicker />
       {demo ? <p className="kt-note">Preview: these are sample prices, and nothing here can be traded until Season 1 opens.</p>
-        : m.guardian_paused ? <p className="kt-note">The guardian has paused this market while its result is reviewed: no trading for now. It resumes, or the market is voided and everyone refunded.</p>
+        : m.guardian_paused ? <p className="kt-note">{m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: everyone is refunded from 9 Nov. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : "The guardian has paused this market while its result is reviewed: no trading for now. It resumes, or the market is voided and everyone refunded."}</p>
         : !tradable(m) && !(m.paused_until && Number(BigInt(m.paused_until) / 1_000_000n) > Date.now()) ? <p className="kt-note">This market has closed; trading is over.</p>
         : barredMe ? <p className="kt-note">{wallet.account} owns a pet in this season, so it can’t trade it: owners never bet on their own pets.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused {pauseWhy(m)}.</p>
@@ -241,7 +241,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
   return (
     <>
       <div className="kt-shead">
-        <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}the pet that tops the season pays 1 NEAR a share. Sell any time before the close, except on Sundays from 10:00 UTC to midnight, while the tournament is played.</p></div>
+        <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.countsFrom ?? s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}{m.guardian_paused && m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: no trading, and everyone is refunded from 9 Nov. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : m.guardian_paused ? "This market is paused while its result is reviewed: no trading for now." : "The pet that tops the season pays 1 NEAR a share. Sell any time before the close, except on Sundays from 10:00 UTC to midnight, while the tournament is played."}</p></div>
         <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link><Link href="/predict?view=mine"><b>Mine</b><span>positions and claims</span></Link></nav>
       </div>
       <div className="kt-tiles">
@@ -262,7 +262,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
             <span className="kt-spark"><Spark pts={r.spark} /></span>
             <span className="kt-mono">{r.st?.points ?? 0}</span>
             <span className="kt-mono kt-sund">{r.st?.titles ? `${r.st.titles} title${r.st.titles > 1 ? "s" : ""}` : r.st?.played ? `played ${r.st.played}` : "–"}</span>
-            <span className="kt-sbtns"><button type="button" className="kt-mbuy" aria-label={`Buy ${r.p?.name ?? r.id}`} onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Buy</button><button type="button" className="kt-msell" aria-label={`Sell ${r.p?.name ?? r.id}`} onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Sell</button></span>
+            <span className="kt-sbtns">{tradable(m) && <><button type="button" className="kt-mbuy" aria-label={`Buy ${r.p?.name ?? r.id}`} onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Buy</button><button type="button" className="kt-msell" aria-label={`Sell ${r.p?.name ?? r.id}`} onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Sell</button></>}</span>
           </div>
         ))}
         {!shown.length && <p className="kt-note">{tab === "up" ? "Nobody has climbed this week yet." : "Nobody has slid this week."}</p>}

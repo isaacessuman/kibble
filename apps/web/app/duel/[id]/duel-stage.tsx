@@ -554,7 +554,7 @@ function showRounds(t: DuelTranscript | null, live: DuelLive | null): ShowRound[
       if (e) {
         const route = (q: { text: string }) => estimateRoute(q.text);
         const km = (x: string | null) => (x === null ? null : `${Number(x.replace(/,/g, "")).toLocaleString("en-US")} km`);
-        out.push({ round: 4, riddle: "Each pet guesses its own straight-line distance. The smaller proportional error wins.", answers: { a: km(e.guesses.a) ?? "no number", b: km(e.guesses.b) ?? "no number" },
+        out.push({ round: 4, riddle: "Each pet guesses the straight-line distance between two cities, its own pair. The smaller proportional error wins.", answers: { a: km(e.guesses.a) ?? "no number", b: km(e.guesses.b) ?? "no number" },
           correct: { a: e.winner === "a", b: e.winner === "b" },
           estimate: { route: { a: route(e.questions.a), b: route(e.questions.b) }, guess: e.guesses, truth: { a: e.questions.a.answer, b: e.questions.b.answer }, winner: e.winner } });
       }

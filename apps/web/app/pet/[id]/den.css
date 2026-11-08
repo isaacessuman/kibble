@@ -122,7 +122,7 @@ a.den__vital:hover,a.den__vital:focus-visible{background:var(--cream-100)}
   .den__vital .kb-kibble,.den__vital [class*="kibble-bar"]{display:none}
   .den__ico,.den__ring{width:36px;height:36px;font-size:16px}
   .den__vtext b{font-size:17px}
-  .den__vsub{font-size:12px}
+  .den__vsub{font-size:12px;white-space:normal;overflow-wrap:anywhere}
   .den__coins{grid-template-columns:1fr}
   .den__line{max-width:100%}
   .den__msgs{padding:16px}

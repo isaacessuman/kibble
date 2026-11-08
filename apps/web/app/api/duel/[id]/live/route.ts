@@ -133,7 +133,7 @@ async function read(id: number): Promise<DuelLive | null> {
   if (tied && cur.round === 3 && pins?.rule === 7) {
     const [pa, pb] = await Promise.all([duel.pet_a, duel.pet_b].map((p) => getDoc<{ answer?: string }>(duelAnswerKey(id, p, 4)).catch(() => null)));
     const answers = { a: pa?.answer ?? null, b: pb?.answer ?? null };
-    const four = { round: 4, riddle: draw4?.seed ? "Each pet guesses its own straight-line distance" : null, answers, correct: null };
+    const four = { round: 4, riddle: draw4?.seed ? "Each pet guesses the straight-line distance between two cities, its own pair" : null, answers, correct: null };
     return { ...common, round: 4, rounds: [...rounds, four], riddle: four.riddle ? { text: four.riddle } : null, answers, step: !draw4?.seed ? "drawing" : answers.a && answers.b ? "settling" : "answering" };
   }
   if (tied && sudden && cur.round < 3) return { ...common, step: "drawing", round: cur.round + 1, riddle: null, answers: { a: null, b: null }, verdict: { winner: "draw", reason: cur.correct!.a ? "Both right: sudden death" : "Both missed: another round", correct: cur.correct! } };
