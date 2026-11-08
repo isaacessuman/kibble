@@ -4,7 +4,7 @@
 
 **A digital pet that is alive because it pays its own bills.**
 
-<!-- verify:start -->**136/136 live checks pass** against NEAR mainnet: `pnpm verify` on 2026-11-07, no keys needed (code hashes, money held vs owed, every signed verdict, drawn riddle, judged duel and lottery draw).<!-- verify:end -->
+<!-- verify:start -->**138/138 live checks pass** against NEAR mainnet: `pnpm verify` on 2026-11-08, no keys needed (code hashes, money held vs owed, every signed verdict, drawn riddle, judged duel and lottery draw).<!-- verify:end -->
 
 ## Check it in two minutes
 

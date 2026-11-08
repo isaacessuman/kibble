@@ -1,8 +1,8 @@
 {
   "pets.kibble.near": {
-    "release": "pets 7 Nov pets-scan fixes: buy_look takes the price the owner saw (expected_price) and refuses a look repriced since; savings pools only *.poolv1.near (deploy tx 9qYeRztrUz8tbo3JgMDFXH5bzWS2ddcsraiuZ5SziRDg), reproducible build",
-    "code_hash": "9n2S5wHwXHDLzwT3ZXXLNVq1etTPwmtrMGeeefQvs5QW",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 0798caa39861a642d06294b5a72a7b882c4f9f40"
+    "release": "pets 7 Nov rNEAR savings: set_savings_pool also takes lst.rhealab.near (RHEA's liquid staking); a save is credited whatever the pool returns (deploy tx 8yZx3R74D913QVMqSMnpogjY2f3tD68YWhwMhVgyWUQi), reproducible build",
+    "code_hash": "Cb4s2azijqFc4H3PVbegiQjfTErWdJyMj58WKYLtQaNp",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 78ea4e2f73ddf9febf857c945ffee694ece86493"
   },
   "arena.kibble.near": {
     "release": "arena 7 Nov duel-scan fixes: the day-later draw counts the estimate round's draw; guess_of reads 5k, plurals and skips digits glued to a word; a duel's reason names the pets in the judge's reading order (deploy tx CyPqzCFMWa9FDggPDHVtuqoPDGfC7PZfFXWZcDYNXTG2), reproducible build",
