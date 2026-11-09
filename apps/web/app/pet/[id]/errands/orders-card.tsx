@@ -58,7 +58,7 @@ export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string
       if (!topUp.on && !sweep.on && !sunday) await sign(PETS, "clear_orders", { pet_id: petId }, "1", 30);
       else if (!topUp.on && !sweep.on) throw new Error("Sitting out Sundays is a flag on a standing order: switch on a top-up or a sweep rule with it.");
       else await sign(PETS, "set_orders", { pet_id: petId, orders }, "1", 60);
-      setNote({ tone: "money", text: `${petName}'s rules are on chain for 90 days. The town clock checks them every hour; the contract refuses anything outside them.` });
+      setNote({ tone: "money", text: `${petName}'s rules are on chain for 89 days. The town clock checks them every hour; the contract refuses anything outside them.` });
       await load();
     } catch (e) { setNote({ tone: "warn", text: describeTxError(e, "The rules were not saved") }); }
     setBusy(null);
@@ -97,12 +97,12 @@ export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string
         <h2 className="display-sm">Standing orders</h2>
         {!live ? <span className="er-soon">coming with pets v18</span> : d?.paused ? <span className="er-soon" style={{ background: "var(--coral-soft)" }}>paused by Kibble</span> : d?.orders ? <span className="er-soon" style={{ background: "var(--mint-soft)" }}>on chain · {d.orders.runs_today ?? 0} runs today</span> : null}
       </div>
-      <span className="small muted">Rules {petName} follows on its own, enforced by the contract: never more than the amounts you set, and at most two runs a day for both rules together. Signed once, good for 90 days, off whenever you say.</span>
+      <span className="small muted">Rules {petName} follows on its own, enforced by the contract: never more than the amounts you set, and at most two runs a day for both rules together. Signed once, good for 89 days, off whenever you say.</span>
       {note && <Strip tone={note.tone} busy={busy !== null && note.tone === "chain"}>{note.text}</Strip>}
       <div className="er-rules">
-        <div className="er-rule"><span>Top up the bowl from the jar when it runs low<small>below {num(topUp.below, (n) => setTopUp({ ...topUp, below: n }), 0.05)} NEAR, move {num(topUp.amount, (n) => setTopUp({ ...topUp, amount: n }))} NEAR, up to 2 times a day</small></span><button type="button" className="er-toggle" role="switch" aria-checked={topUp.on} aria-label="Top up from the jar" onClick={() => setTopUp({ ...topUp, on: !topUp.on })} disabled={!can || !live} /></div>
+        <div className="er-rule"><span>Top up the bowl from the jar when it runs low<small>below {num(topUp.below, (n) => setTopUp({ ...topUp, below: n }), 0.05)} NEAR, move {num(topUp.amount, (n) => setTopUp({ ...topUp, amount: n }))} NEAR, usually once a day</small></span><button type="button" className="er-toggle" role="switch" aria-checked={topUp.on} aria-label="Top up from the jar" onClick={() => setTopUp({ ...topUp, on: !topUp.on })} disabled={!can || !live} /></div>
         <div className="er-rule"><span>Put the spare kibble in the jar<small>when the bowl is above {num(sweep.above, (n) => setSweep({ ...sweep, above: n }))} NEAR, keep {num(sweep.keep, (n) => setSweep({ ...sweep, keep: n }))} NEAR in it</small></span><button type="button" className="er-toggle" role="switch" aria-checked={sweep.on} aria-label="Sweep into the jar" onClick={() => setSweep({ ...sweep, on: !sweep.on })} disabled={!can || !live} /></div>
-        <div className="er-rule"><span>Sit out Sundays<small>no seat in the tournament field</small></span><button type="button" className="er-toggle" role="switch" aria-checked={sunday} aria-label="Sit out Sundays" onClick={() => setSunday(!sunday)} disabled={!can || !live} /></div>
+        <div className="er-rule"><span>Sit out Sundays<small>recorded on chain; the Competitions switch is what leaves the field</small></span><button type="button" className="er-toggle" role="switch" aria-checked={sunday} aria-label="Sit out Sundays" onClick={() => setSunday(!sunday)} disabled={!can || !live} /></div>
         {live && <div className="row" style={{ gap: 8 }}><Button size="sm" onClick={saveRules} disabled={!can}>{busy === "rules" ? "Signing" : d?.orders ? "Update the rules · one signature" : "Set the rules · one signature"}</Button></div>}
         <div className="er-rule"><span>Take duels on its own<small>up to {num(duels.max, (n) => setDuels({ ...duels, max: n }), 0.05)} NEAR a duel, 3 levels apart at most · on the arena today</small></span><button type="button" className="er-toggle" role="switch" aria-checked={duels.on} aria-label="Take duels" onClick={() => setDuels({ ...duels, on: !duels.on })} disabled={!can} /></div>
         <div className="row" style={{ gap: 8 }}><Button size="sm" variant="secondary" onClick={saveDuels} disabled={!can}>{busy === "duels" ? "Signing" : "Save the duel rule"}</Button></div>

@@ -6,7 +6,7 @@ import type { CareDay } from "./care-rules";
 
 export const STREAK_REWARDS = [
   { at: 7, sku: "streak-bandana", name: "Streak bandana" },
-  { at: 30, sku: "streak-collar", name: "Golden collar" },
+  { at: 30, sku: "streak-collar", name: "Streak collar" },
 ] as const;
 
 /** Monday-based week number of a YYYY-MM-DD day, for the one-freeze-a-week rule. */

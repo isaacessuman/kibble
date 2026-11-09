@@ -1,6 +1,6 @@
 # The Kibble hero film
 
-A one-minute narrated film for the landing page and the submission: a day in Kibble Town, told by the pets themselves doing what the product does. It plays muted as a looping hero on the landing page (captions burned in), and with sound when a visitor presses play. The same film opens the demo video.
+A narrated film (2 min 10 s, 18 scenes since the 4 Nov cut; the plan below was for 60 s; `film-work/` is working material kept out of the repo) for the landing page and the submission: a day in Kibble Town, told by the pets themselves doing what the product does. It plays muted as a looping hero on the landing page (captions burned in), and with sound when a visitor presses play. The same film opens the demo video.
 
 ## Format
 
@@ -29,7 +29,7 @@ A one-minute narrated film for the landing page and the submission: a day in Kib
 - **Characters stay on model** by passing each pet's render as an image reference; places use the town art the same way.
 - **Takes:** two to three takes per shot, the best one kept. The 2K model renders a 6-second shot in about a minute.
 - **Edit and sound** are assembled locally with ffmpeg: shot order, 8-frame cross-dissolves, colour matched to the site's cream palette, narration and music mixed with the music ducked under the voice, captions burned for the muted cut.
-- **Delivery:** `apps/web/public/film/kibble-film.mp4` (with sound, about 12 MB), `kibble-hero.mp4` (muted, captioned, about 6 MB) and a poster frame; the landing hero plays the muted cut and offers "Watch with sound".
+- **Delivery:** `apps/web/public/film/kibble-film.mp4` (with sound, 31.5 MB), `kibble-hero.mp4` (muted, captioned, 11.2 MB) and a poster frame; the landing hero plays the muted cut and offers "Watch with sound".
 
 ## Budget
 

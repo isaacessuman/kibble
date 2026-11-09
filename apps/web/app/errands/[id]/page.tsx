@@ -57,7 +57,7 @@ export default async function HiredErrand({ params }: { params: Promise<{ id: st
                 <h3 className="display-sm" style={{ fontSize: 16 }}>Receipts</h3>
                 <div className="er-tape">
                   {receipts.length === 0 && <span className="er-tape__empty">The first feed lands within the hour of posting (or of assignment, with a sitter).</span>}
-                  {receipts.map((r) => <div className="er-tape__row" key={r.day}><span className="ok">✓</span><span>day {r.day} · fed {target?.name ?? "the pet"} {fmt(near(f.per_feed))} NEAR{r.tx && <> · <a href={`https://nearblocks.io/txns/${r.tx}`} target="_blank" rel="noreferrer">tx {r.tx.slice(0, 8)}…</a></>}</span><span className="when">{new Date(r.at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</span></div>)}
+                  {receipts.map((r) => <div className="er-tape__row" key={r.day}><span className="ok">✓</span><span>day {r.day} · sent {target?.name ?? "the pet"} {fmt(near(f.per_feed))} NEAR{r.tx && <> · <a href={`https://nearblocks.io/txns/${r.tx}`} target="_blank" rel="noreferrer">tx {r.tx.slice(0, 8)}…</a></>}</span><span className="when">{new Date(r.at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</span></div>)}
                 </div>
                 <span className="er-fine">every feed is a NEAR transaction anyone can check</span>
               </>

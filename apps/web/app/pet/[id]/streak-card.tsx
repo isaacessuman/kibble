@@ -17,7 +17,7 @@ type Streak = {
 
 const REWARDS = [
   { sku: "streak-bandana", name: "Streak bandana", at: "7 days", emoji: "🧣", tint: "#d4433f", img: "/shop/items/streak-bandana.webp" },
-  { sku: "streak-collar", name: "Golden collar", at: "30 days", emoji: "🏅", tint: "#e0a800", img: "/shop/items/streak-collar.webp" },
+  { sku: "streak-collar", name: "Streak collar", at: "30 days", emoji: "🏅", tint: "#e0a800", img: "/shop/items/streak-collar.webp" },
   { sku: "rivalry-ribbon", name: "Rivalry ribbon", at: "win a rivalry", emoji: "🎀", tint: "#ff7a1a", img: null as string | null },
   { sku: "circle-pin", name: "Circle pin", at: "3 circle friends feed in a week", emoji: "📌", tint: "#5a3fc4", img: null as string | null },
 ];

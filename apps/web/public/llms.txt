@@ -1,7 +1,7 @@
 # Kibble
 
 > Kibble is an AI-pet game live on NEAR mainnet, built for the NEAR HACKATHON (Nov 2026). Each pet is a NEP-171 token
-> that holds its own NEAR balance (its bowl) and pays for every reply it thinks, inside a Private TEE model on NEAR AI
+> that holds its own NEAR balance (its bowl) and pays for every proven chat reply it thinks, inside a Private TEE model on NEAR AI
 > Cloud. The AI's server signs only with function-call keys that cannot send a pet's balance to anyone; caps and prices
 > are enforced by the contracts. Around the pets: signed riddle duels, Kibble Odds prediction markets with a backer pool,
 > a pet market, and a weekly pet lottery drawn by block randomness.
@@ -16,7 +16,7 @@ Site: https://playkibble.com · Repo: https://github.com/isaacessuman/kibble · 
 - market.kibble.near: listings and offers priced against the kibble inside a pet
 - lottery.kibble.near: weekly lottery: pets fixed at open, 10% fee, every pet the same chance, rollover
 
-RHEA Finance (7 Nov, alongside NEAR Intents, never instead of it): the Earn page stakes NEAR as rNEAR (lst.rhealab.near, RHEA's liquid staking) from the player's own wallet; pet savings can stake through rNEAR; and adoption can be paid from EVM chains 1-Click doesn't serve through RHEA's cross-chain swap: AVAX, MON, BERA, XPL and ETH on Robinhood Chain from the buyer's EVM wallet, routed over NEAR Intents.
+RHEA Finance (7 Nov, alongside NEAR Intents, never instead of it): the Earn page stakes NEAR as rNEAR (lst.rhealab.near, RHEA's liquid staking) from the player's own wallet; pet savings can stake through rNEAR; and adoption can be paid from EVM chains not on our adopt page's 1-Click list through RHEA's cross-chain swap: AVAX, MON, BERA, XPL and ETH on Robinhood Chain from the buyer's EVM wallet, routed over NEAR Intents.
 
 Every deployed code hash is in docs/releases.json; `pnpm verify` checks them against mainnet.
 

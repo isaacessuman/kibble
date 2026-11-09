@@ -85,7 +85,7 @@ export async function prepareErrand(petId: string, session: Session, kind: Erran
     await putDoc(`intents-quote-${q.depositAddress}`, "misc", { petId, at: Date.now(), errand: id }).catch(() => undefined);
     const p = await prepareUsdcTransfer(petId, q.depositAddress as `0x${string}`, planned.pocket.amountUsdc);
     await putDoc(`pocket-pending-${petId}-${p.hash.slice(2, 18)}`, "misc", { tx: p.tx, hash: p.hash, to: q.depositAddress, amount: planned.pocket.amountUsdc, by: session.accountId, at: Date.now() });
-    planned.rows.splice(3, 1, ["You get", `about ${q.amountOutFormatted} NEAR in the bowl (quote good for an hour)`]);
+    planned.rows.splice(3, 1, ["You get", `about ${(Number(q.amountOutFormatted) * 0.98).toFixed(3)} NEAR in the bowl (quote good for an hour)`]);
     pocket = { depositAddress: q.depositAddress, amountInFormatted: q.amountInFormatted, amountOutFormatted: q.amountOutFormatted, deadline: q.deadline, hash: p.hash, payload: Array.from(Buffer.from(p.hash.slice(2), "hex")), tx: p.tx, version: p.version, epoch: p.epoch, contractTx: p.contractTx };
     rec = { ...rec, pocket: { depositAddress: q.depositAddress, hash: p.hash, amountUsdc: planned.pocket.amountUsdc } };
   }

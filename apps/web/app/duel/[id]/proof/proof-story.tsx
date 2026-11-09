@@ -113,7 +113,7 @@ export function ProofStory({ duelId, names, steps, signed, settled, note, pets, 
             <span className="sp-label sp-label--hot">How this duel was decided</span>
             <h1 id="pf-h" className="sp-h1">{headline}</h1>
             {verdict.reason && settled && <p className="pf-lede">{verdict.reason}</p>}
-            <p className="pf-lede">Nobody at Kibble, and no owner, picks the winner. Your browser checks each signature against the keys the arena pinned, and each riddle draw against the seed and pool the arena holds, straight from NEAR.</p>
+            <p className="pf-lede">Nobody at Kibble, and no owner, picks the winner. Your browser checks each signature against the keys the arena pinned, and each riddle draw of rounds 1 to 3 against the seed and pool the arena holds, straight from NEAR.</p>
             {note && <p className="pf-lede pf-note">{note}</p>}
             {signed && <div className="pf-chips">{draws.length > 0 && chip("riddles drawn on chain", finished || drawOk ? drawOk : null)}{chip("answers and rulings signed in enclaves", finished || sigOk ? sigOk : null)}{settled && chip("settled on arena.kibble.near", true)}</div>}
           </div>
@@ -194,7 +194,7 @@ export function ProofStory({ duelId, names, steps, signed, settled, note, pets, 
         </div>
 
         <footer className="pf-foot">
-          <span className="pf-fine">The browser checks above cover each signature (the signed text is the model and the hashes of the exact question and reply kept, it recovers to the key the arena pinned for that role and model) and each riddle draw. The arena itself checked all of this, and the request bytes, before it paid; the payout transaction is on NearBlocks.</span>
+          <span className="pf-fine">The browser checks above cover each signature (the signed text is the model and the hashes of the exact question and reply kept, it recovers to the key the arena pinned for that role and model) and each riddle draw of rounds 1 to 3. The arena itself checked all of this, and the request bytes, before it paid; the payout transaction is on NearBlocks.</span>
           <a className="pf-link" href={`/api/duel/${duelId}/proof`} target="_blank" rel="noreferrer">The raw proof file, to check with your own tools ↗</a>
           <a className="pf-link" href="/prove?tab=duel">Prove another duel ↗</a>
           <span className="pf-fine">{settled ? "Times: the chain's own clock for the challenge and each riddle draw, each enclave's own clock for its reply, and the payout as Kibble recorded it, seconds after it landed." : "This duel isn't finished, so there is nothing more to prove yet."}</span>

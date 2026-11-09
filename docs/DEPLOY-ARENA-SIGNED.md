@@ -1,5 +1,7 @@
 # Arena: signed duels (built 28 Oct, NOT deployed)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Duel results stop being the brain's word. A duel accepted once the duel referee is registered is
 pinned at accept to both pets' levels and the signers in force then; it settles only through
 `settle_duel_signed`, which checks:

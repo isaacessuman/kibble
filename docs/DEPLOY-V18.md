@@ -1,5 +1,7 @@
 # Pets v18 (2 Nov 2026): errands
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 **Not deployed yet.** Code at commit `2b45167` (branch `claude/competent-satoshi-16c0f7`). This is a code-only
 upgrade: no init call, no migration, and no stored struct changed. The new state goes under four new
 storage keys appended to the enum: `Orders`, `OrdersDay`, `OrdersPaused` and `GiftDay`.

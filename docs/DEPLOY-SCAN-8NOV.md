@@ -1,5 +1,7 @@
 # Deploy: contract fixes from the 8 Nov forensic scan (phase 1)
 
+> **Status:** deployed 8 Nov 2026. Historical record; current code hashes are in `docs/releases.json`.
+
 Code commit `be247d7`. Reproducible builds (`cargo near build reproducible-wasm`):
 
 | Contract | Wasm | Size | Code hash (bs58) |
@@ -65,7 +67,7 @@ near contract call-function as-transaction odds.kibble.near set_pools_only json-
   before a result is proposed, re-announce a ruling. The admin also holds the upgrade key.
 - The arena brain chooses the pools' content (public a day ahead) and changes at once with `set_config`.
 - The pets contract trusts the arena to name a stake's owner.
-- Season S1 (market #5) settles on the brain's proposal; seasons from S2 are checked by the contract.
+- Season S1 (market #5) is voided from 9 Nov, as the contract couldn't check its result; S1b and later seasons are checked by the contract.
 - The market counts 30-day locked food in the kibble guarantee.
 - Not fixed yet (low): anyone can keep restarting an empty savings count, which freezes saves for a while at the
   cost of gas; a savings cash-out to a deleted account is not refunded; the lottery could miss a pet retired while

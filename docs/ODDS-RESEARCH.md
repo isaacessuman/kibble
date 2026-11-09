@@ -1,3 +1,5 @@
+> **Historical (24 Oct 2026).** Research before the build; the fees, mechanisms and limits below changed. What is live is in the README and docs/TRUST.md.
+
 # Kibble Odds: research and design rules
 
 Research for the prediction and trading feature ("Kibble Odds"), done 24 Oct 2026 before any design or code. It covers how these markets work, where they tend to break, what is specific to NEAR, and the rules Kibble Odds will follow. Nothing here is built yet.
@@ -158,7 +160,6 @@ What Kibble does about it:
 
 - Pools only on Kibble's own in-game events, not real-world events. Isaac chose no betting limits (section 4); with no caps, the notice and the practice-mode switch below matter more.
 - A plain notice on the page and before the first bet: real NEAR, you can lose it, 18+, only where this is legal for you.
-- A switch to run markets in **practice mode** (no real money) if the organisers or a judge raise it. The contract supports both.
 - Nothing about Kibble Odds goes public before the hackathon submission.
 
 ---

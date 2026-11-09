@@ -677,7 +677,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
                   <b>The fountain</b>
                   {board.fountain ? (
                     <>
-                      <span className="small">A coin for <b>{board.fountain.name}</b>, asleep {board.fountain.days === 1 ? "1 day" : `${board.fountain.days} days`}: 0.01 NEAR into its bowl, and {sel && selMine ? sel.name : "your pet"} makes a wish.</span>
+                      <span className="small">A coin for <b>{board.fountain.name}</b>, asleep {board.fountain.days === 1 ? "1 day" : `${board.fountain.days} days`}: 0.01 NEAR to its bowl (less 2%), and {sel && selMine ? sel.name : "your pet"} makes a wish: one thought from its own bowl.</span>
                       {sel && selMine ? <Button size="sm" variant="secondary" onClick={() => dropCoin(sel.id)} disabled={wishing !== null}>{wishing ?? "Drop a coin · 0.01 NEAR"}</Button> : <span className="small muted">Pick one of your pets to make a wish.</span>}
                       {wishErr && <Strip tone="warn">{wishErr}</Strip>}
                     </>

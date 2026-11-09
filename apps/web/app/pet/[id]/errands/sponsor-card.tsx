@@ -54,7 +54,7 @@ export function SponsorCard({ pet, live }: { pet: Pet; live: boolean }) {
         <h2 className="display-sm">Sponsor {pet.name}&apos;s meals</h2>
         {!live && <span className="er-soon">arrives with the next arena release</span>}
       </div>
-      <span className="small muted">A week of food in the arena&apos;s escrow: it feeds {pet.name} once a day, one transaction anyone can check. Cancel any time; the unfed days come back. For a friend&apos;s pet, a ghost on the lawn, or your own while you&apos;re away.</span>
+      <span className="small muted">A week of food in the arena&apos;s escrow: it feeds {pet.name} once a day, less the 2% feed fee, one transaction anyone can check. Cancel any time; the unfed days come back. For a friend&apos;s pet, a ghost on the lawn, or your own while you&apos;re away.</span>
       {msg && <Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip>}
       {list.length > 0 && (
         <div className="er-tape">

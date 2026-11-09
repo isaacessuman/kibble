@@ -1,5 +1,7 @@
 # Contract follow-ups from the 4 Nov forensic scan (odds, arena, pets)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Deployed by Isaac on 4 Nov 2026 (UTC): odds tx `7fNBs9yLG1P51htFzSyAEa8hD2ywdtnFdLKvXvponNC6`, arena tx `4Sf9ymLw9eSZTyWo9JxfCdFnqTVnMfFcZpeAx8yRDJ22`, pets tx `EkP88X5fgesmTAYSFvRrr7u2u5R9uvU7mZEynmzdGKwm`; `pnpm verify` 106/106 after.
 
 Built from commit `6b305aa` (branch `contract-followups-5nov`), reproducibly (`cargo near build reproducible-wasm`,

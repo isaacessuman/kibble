@@ -1,5 +1,7 @@
 # Pets v10: the audit fixes (deployed 23 Oct 2026)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 The chain side needs the admin key, which lives only in Isaac's keychain, so the deploy command is his, run with the app's auto mode off. Each step is safe to run twice. No state migration: v10 changes code only, every map and field stays as v9 left it, so the deploy carries no init call.
 
 ## What changes

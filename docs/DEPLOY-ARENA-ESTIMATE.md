@@ -1,5 +1,7 @@
 # Deploy: arena rule 7, the estimate round (7 Nov 2026)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Branch `estimate-tiebreak`, code commit `2856a9a`. Reproducible build (`cargo near build reproducible-wasm`):
 
 | Contract | Wasm | Size | Code hash (bs58) |

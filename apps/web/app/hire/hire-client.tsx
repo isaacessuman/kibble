@@ -95,7 +95,7 @@ const ERRORS: Array<[string, string]> = [
   ["409", "that payment was used, isn't final yet, or the job is being written"],
   ["422", "the brief was turned away (the payment stays unused: send a new brief)"],
   ["503", "the brief couldn't be checked just now: send the same request again"],
-  ["429", "more than 30 posts an hour from one IP address"],
+  ["429", "over 30 posts an hour per IP, or 3 briefs an hour per payment"],
   ["502", "the model failed: post again with the same payment"],
 ];
 
@@ -162,7 +162,7 @@ export function HireWorkbench({ site, pets, kinds, firstPet }: { site: string; p
       <section className="hi-roster" aria-labelledby="hi-roster-h">
         <div className="hi-sec-head">
           <h2 id="hi-roster-h" className="hi-h2">The roster</h2>
-          <p className="hi-muted">Every pet can be hired. Its level picks its brain: small below level 5 (Qwen 27B), medium from 5 and big from 10 (both on Qwen 35B for now). Errands counted since 1 Nov.</p>
+          <p className="hi-muted">Every pet can be hired. Its level picks its brain: small below level 5 (Qwen 27B), bigger from 5 and great from 10 (both on Qwen 35B for now). Errands counted since 1 Nov.</p>
         </div>
         <ul className="hi-roster__grid">
           {pets.map((p) => (
@@ -171,7 +171,7 @@ export function HireWorkbench({ site, pets, kinds, firstPet }: { site: string; p
               <img src={p.img} alt="" width={96} height={96} loading="lazy" />
               <a className="hi-pet__name" href={`/pet/${p.id}`}>{p.name}</a>
               <span className="hi-pet__meta">#{p.id} · Level {p.level}</span>
-              <span className={`hi-brain${p.big ? " is-big" : ""}`}>{p.level >= 10 ? "Big brain" : p.big ? "Medium brain" : "Small brain"} · {p.model}</span>
+              <span className={`hi-brain${p.big ? " is-big" : ""}`}>{p.level >= 10 ? "Great brain" : p.big ? "Bigger brain" : "Small brain"} · {p.model}</span>
               <span className="hi-pet__meta">0.01 NEAR · {p.done} errand{p.done === 1 ? "" : "s"} done</span>
               {p.asleep && <span className="hi-pet__sleep">Asleep: the hire&apos;s own feed wakes it</span>}
               <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" aria-pressed={p.id === pet} onClick={() => { setPet(p.id); jump(); }}>{p.id === pet ? "In the code" : `Hire ${p.name}`}</button>

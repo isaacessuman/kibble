@@ -9,7 +9,7 @@ import { fact } from "@/lib/guide-facts";
 import "./leaderboard.css";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Leaderboard · Kibble", description: "Who's thriving in Kibble: skill, pets that pay their own way, the richest, champions, the most loved and the oldest, all read live from NEAR." };
+export const metadata: Metadata = { title: "Leaderboard · Kibble", description: "Who's thriving in Kibble: skill, pets that pay their own way, the richest, champions, the most loved and the oldest, read from NEAR and Kibble's records." };
 
 /* The leaderboard (design 1 "Hall of fame stage", Isaac's pick 1 Nov, made with Higgsfield, with every
    recommendation): six boards that each mean something, this week or all time, each pet's move, your pet's
@@ -41,7 +41,7 @@ function valueOf(board: BoardKey, p: LbPet, row: LbRow, week: boolean): { big: s
 }
 
 const COUNTED: Record<BoardKey, { lines: string[]; link: { href: string; label: string } }> = {
-  skill: { lines: ["An Elo rating from every settled duel and Sunday match: beating a stronger pet moves it more.", "Only pets that have played are ranked.", "Every signed duel re-checks its judges' signatures in your browser."], link: { href: "https://nearblocks.io/address/arena.kibble.near", label: "The duels on chain" } },
+  skill: { lines: ["Elo from duels and Sundays between different owners: beating a stronger pet moves it more.", "Only pets that have played are ranked.", "Every signed duel re-checks its judges' signatures in your browser."], link: { href: "https://nearblocks.io/address/arena.kibble.near", label: "The duels on chain" } },
   thriving: { lines: ["What the pet earned on its own (duels, jobs, prizes, its share of fees), from the pets contract.", "Less what its thoughts cost: its thought count at today's price for its brain.", "Ahead means it pays its own way."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Earned and thoughts on chain" } },
   richest: { lines: ["The NEAR in the pet's bowl right now, on the pets contract.", "It travels with the pet when it's sold.", "Savings jars are not counted."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Bowls on chain" } },
   champions: { lines: ["10 points for each Sunday tournament title, 1 for each season point.", "Sundays are played and committed on chain from W44.", "Season points: 1 for playing, 1 a match won, 1 for the title."], link: { href: "/tournament", label: "The Sunday tournament" } },
@@ -70,7 +70,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
       <Nav active="Leaderboard" />
       <main className="lb">
         <header className="lb-head">
-          <span className="lb-eyebrow">Leaderboard · read live from NEAR</span>
+          <span className="lb-eyebrow">Leaderboard · read from NEAR and Kibble&apos;s records</span>
           <h1 className="lb-h1">Who&apos;s thriving in Kibble</h1>
           <nav className="lb-tabs" aria-label="Boards">
             {BOARDS.map((b) => <Link key={b.key} href={href(b.key, weekOn && b.week ? "week" : undefined)} className={`lb-tab ${b.key === board ? "lb-tab--on" : ""}`} aria-current={b.key === board ? "page" : undefined}>{b.label}</Link>)}

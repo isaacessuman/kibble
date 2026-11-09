@@ -360,7 +360,7 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
   return { order: done, text };
 }
 
-export const PAYSUPPORT = "Help with a Stars purchase: send /paysupport followed by what went wrong (for example: /paysupport my feast for pet 3 didn't arrive) and the team will answer you here. A purchase that couldn't be delivered is refunded automatically. Food bought with Stars is locked in the pet's bowl for 30 days (eaten, never withdrawn in that time); looks stay with the pet.";
+export const PAYSUPPORT = "Help with a Stars purchase: send /paysupport followed by what went wrong (for example: /paysupport my feast for pet 3 didn't arrive) and the team will answer you here. A purchase that couldn't be delivered is refunded, or checked by the team. Food bought with Stars is locked in the pet's bowl for 30 days (eaten, never withdrawn in that time); looks stay with the pet.";
 
 export type SupportRequest = { user: number; chat: string; text: string; at: number };
 

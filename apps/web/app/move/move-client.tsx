@@ -36,7 +36,7 @@ export function MoveClient() {
       <section className="wrap" style={{ paddingBlock: 32, display: "grid", gap: 14, maxWidth: 640 }}>
         {!res && !err && <p className="body">Bringing your pets over…</p>}
         {res && (res.added.length
-          ? <><p className="body"><b>{res.added.join(", ")}</b> {res.added.length === 1 ? "is" : "are"} here now. Everything else (their bowls, savings and memories) was always on NEAR, so nothing else needs moving.</p><Button href="/my">See my pets</Button></>
+          ? <><p className="body"><b>{res.added.join(", ")}</b> {res.added.length === 1 ? "is" : "are"} here now. Everything else (their bowls, savings and memories) never lived in this browser, so nothing else needs moving.</p><Button href="/my">See my pets</Button></>
           : <><p className="body">{res.total ? "Your pets were already here." : "There were no guest pets to bring."}</p><Button href="/my">My pets</Button></>)}
         {err && <><p className="body">Open this from the old address: go to playkibble.netlify.app and tap <b>Move my pets</b> in the bar at the top. If you signed in with a wallet, just connect it here; nothing needs moving.</p><Button variant="secondary" href="/">Go to Kibble</Button></>}
         <RestoreFile />

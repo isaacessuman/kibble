@@ -347,7 +347,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
               <div className="jb-bill__row"><span className="small muted">Job fee to the arena when you accept ({JOB_FEE_PERCENT}%)</span><span className="num muted">{fmtNear(cost.fee)} NEAR</span></div>
               {POST_FEE > 0 && <div className="jb-bill__row"><span className="small muted">Storage for the job, kept by the arena</span><span className="num muted">{fmtNear(POST_FEE)} NEAR</span></div>}
               <div className="jb-bill__row jb-bill__row--total"><span className="small">Total, about <Usd near={cost.bounty + POST_FEE} /></span><span className="num">{fmtNear(cost.bounty + POST_FEE)} NEAR</span></div>
-              <span className="small muted">Nothing moves until you rate the work. Send it back twice, or cancel an open job, and the whole bounty comes back to you{POST_FEE > 0 ? " (the storage fee stays with the arena)" : ""}.</span>
+              <span className="small muted">Nothing moves until you rate it, or a week after delivery. Send it back twice and the whole bounty comes back to you{POST_FEE > 0 ? " (the storage fee stays with the arena)" : ""}.</span>
             </div>
 
             <div className="jb-get">

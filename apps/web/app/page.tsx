@@ -170,7 +170,7 @@ export default async function Landing() {
             <div className="stack" style={{ gap: 16 }}>
               <span className="kb-eyebrow kb-eyebrow--onsky">In your room, in AR</span>
               <h2 id="room-title" className="display-lg" style={{ margin: 0 }}>Put a pet on your kitchen table.</h2>
-              <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>On a phone, tap the button: the camera opens and {arPet.name} stands on your real floor or table, toy-sized, in its own outfit and colour. It uses the phone&apos;s own AR viewer, so there&apos;s nothing to install, on iPhone, iPad or Android.</p>
+              <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>On a phone, tap the button: the camera opens and {arPet.name} stands on your real floor or table, toy-sized, in its own outfit. It uses the phone&apos;s own AR viewer, so there&apos;s no Kibble app to install (Android uses the Google app).</p>
               <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}><b>It&apos;s better with your own.</b> Adopt a pet, dress it from the looks shop, and the one on your table is yours, in the hat and scarf you picked. Every pet&apos;s page has the same button.</p>
               <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "center" }}>
                 <ArButton species={arPet.species} palette={arPet.palette} wear={arWear} name={arPet.name} className="kb-btn kb-btn--primary kb-btn--lg" label={`See ${arPet.name} in my room`} />
@@ -191,7 +191,7 @@ export default async function Landing() {
 
       {pets.length > 0 && (
         <section className="wrap kb-play" aria-labelledby="live-title">
-          <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="The town square, right now." sub="Read from the chain every time the page loads." />
+          <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="The town square, right now." sub="Pets read from the chain on each load." />
           <div className="kb-square kb-rv">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="kb-square__map" src="/town/map.webp" alt="The Kibble Harbour map" loading="lazy" />

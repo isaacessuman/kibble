@@ -1,5 +1,7 @@
 # Arena: moods fix (built 4 Nov, deployed 4 Nov: tx HEoUNNvf…)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 The 4 Nov forensic scan found one bug in rule 5 (moods), the release deployed on 3 Nov
 (docs/DEPLOY-ARENA-MOODS.md). No rule 5 duel has run yet: the mood answer keys take over on
 5 Nov between 00:15 and 00:17 UTC, so this fix has to be live before then.

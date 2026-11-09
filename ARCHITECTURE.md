@@ -1,6 +1,6 @@
 # Kibble — Architecture and Tech Plan
 
-> **Historical (20 Oct).** This is the plan written before the build. What was built differs: Netlify instead of Vercel, mainnet only, guests as `<nick>.guests.kibble.near` created by the sponsor `guests.kibble.near`, Supabase `docs` table, Next 16, the brain key list in the README. For the current design read the README's "How it works" and `docs/JUDGE-QA.md`.
+> **Historical (20 Oct).** This is the plan written before the build. What was built differs: Netlify instead of Vercel, mainnet only, guests as `<nick>.guests.kibble.near` created by the sponsor `guests.kibble.near`, Supabase `docs` table, Next 16, the brain key list in the README. Fees, keys, accounts, pages and contracts below are also out of date. For the current design read the README's "How it works" and `docs/JUDGE-QA.md`.
 
 Companion to `PRD.md`. This is the design we will implement starting 1 November 2026. Verify every endpoint, SDK version, and contract address against the live docs before use; the NEAR agent skills (`npx skills add near/agent-skills`) keep those current.
 

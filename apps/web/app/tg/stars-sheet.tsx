@@ -204,7 +204,7 @@ export function StarsSheet(props: {
         ) : mode === "adopt" ? (
           <>
             <h2>Adopt a pet</h2>
-            <p className="tgs-soft">Yours on NEAR, with a full bowl. It writes to you here every morning.</p>
+            <p className="tgs-soft">Yours on NEAR, with its first bowl. It writes to you here every morning.</p>
             <label className="tgs-field">
               <span>Name</span>
               <input value={name} maxLength={24} placeholder="Give it a name" onChange={(e) => setName(e.target.value)} autoFocus />

@@ -1,5 +1,7 @@
 # Arena: drawn duel riddles (built 29 Oct, NOT deployed)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Kibble stops picking duel riddles. On top of signed duels (`docs/DEPLOY-ARENA-SIGNED.md`, live as
 `88gMjUpg…`):
 

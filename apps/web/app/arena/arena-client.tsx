@@ -200,7 +200,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
         {poolFull && (
           <div className="sp-card sp-poolfull" role="status">
             <span className="sp-poolfull__dial" aria-hidden="true"><span>full</span></span>
-            <span><b>No betting duel right now</b><br /><span className="small muted">The Kibble Odds pool is full until open markets settle, so the 12:00 and 18:00 UTC featured duels and Showtime are paused. Duels and free picks work as normal.</span></span>
+            <span><b>Showtime is paused</b><br /><span className="small muted">Kibble Odds has no room for another player market until open ones settle. Featured duels open if the pool allows; duels and free picks work as normal.</span></span>
           </div>
         )}
         <div className="sp-body" style={slide ? { marginTop: 20 } : undefined}>
@@ -281,7 +281,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                           <div>{opp.name}<b>{pct(show.prices[1])}</b></div>
                         </div>
                       )}
-                      <span className="small muted">{show && !show.ok ? "Showtime is paused: the Kibble Odds pool is full until open markets settle. Duels still run now." : mode === "show" ? `Betting opens now and closes at ${bellAt} UTC, when the duel runs. You and ${opp.name}'s owner can't bet on it.` : "The duel runs as soon as it's accepted."}</span>
+                      <span className="small muted">{show && !show.ok ? "Showtime is paused: Kibble Odds has no room for another market yet. Duels still run now." : mode === "show" ? `Betting opens now and closes at ${bellAt} UTC, when the duel runs. You and ${opp.name}'s owner can't bet on it.` : "The duel runs as soon as it's accepted."}</span>
                     </div>
                   )}
                   <button type="button" className="kb-btn kb-btn--primary" style={{ minHeight: 56, fontSize: 18 }} onClick={challenge} disabled={!opponent || busy !== null}>{busy === "challenge" ? "Sending…" : opp ? (mode === "show" ? `Challenge ${opp.name} for ${bellAt}` : `Challenge ${opp.name}`) : "Pick an opponent"}</button>

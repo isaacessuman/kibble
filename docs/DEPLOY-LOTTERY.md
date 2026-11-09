@@ -1,5 +1,7 @@
 # The weekly pet lottery (built and deployed 4 Nov: account created, tx 5FemYkmR… deploy and init, brain key CbwxiAHX…)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Isaac's last Kibble Odds feature (4 Nov): a pot a week, one pet drawn by NEAR's block randomness, its
 tickets share 90%, Kibble keeps 10%. A new contract, `lottery.kibble.near` (contracts/lottery); the odds
 contract is not touched.

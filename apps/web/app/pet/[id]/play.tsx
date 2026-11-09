@@ -122,7 +122,7 @@ export function Play({ pet, others, isOwner, onSay, canTalk = true }: { pet: Pet
               {lines.map((l, i) => (
                 <div key={i} className="stack" style={{ gap: 2 }}>
                   <Badge tone={l.pet === pet.id ? "money" : "neutral"}>{l.name}</Badge>
-                  <ChatBubble from={l.pet === pet.id ? "you" : "pet"} cost={`-${thoughtNear(pet.level)} NEAR from ${pet.name}`}>{l.text}</ChatBubble>
+                  <ChatBubble from={l.pet === pet.id ? "you" : "pet"} cost={`paid by ${pet.name}`}>{l.text}</ChatBubble>
                 </div>
               ))}
             </div>

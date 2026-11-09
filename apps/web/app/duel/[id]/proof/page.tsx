@@ -39,7 +39,7 @@ export default async function DuelProofPage({ params }: { params: Promise<{ id: 
       <Nav active="Arena" />
       <ProofStory duelId={id} names={names} steps={stepsOf(p, names, feeBps)} signed={!!p.signed} settled={p.duel.status === "settled"} note={noteOf(p)}
         pets={{ a: { id: p.duel.pet_a, species: va?.species ?? "pup", palette: va?.palette }, b: { id: p.duel.pet_b, species: vb?.species ?? "cat", palette: vb?.palette } }}
-        verdict={{ winner: (p.duel.status === "settled" ? p.duel.winner ?? null : null) as "a" | "b" | "draw" | null, reason: p.named_reason ?? p.duel.reason ?? null }}
+        verdict={{ winner: (p.duel.status === "settled" ? p.duel.winner ?? null : null) as "a" | "b" | "draw" | null, reason: (p.named_reason ?? p.duel.reason ?? "").replace(/^No verdict within a day.*/, "No verdict in time; both stakes returned.") || null }}
         draws={(p.signed?.rounds?.length ? p.signed.rounds : p.signed ? [{ round: 1, draw: p.signed.draw, riddle: p.signed.riddle }] : []).filter((r) => r.draw).map((r) => ({ round: r.round, text: r.riddle.text, ...("correct" in r ? { correct: r.correct as { a: boolean; b: boolean } } : {}) }))} />
     </>
   );
@@ -50,7 +50,7 @@ function noteOf(p: DuelProof): string | null {
   const d = p.duel;
   if (d.status === "cancelled") return "This challenge was called off before anyone played, so every stake went back to its pet's bowl.";
   if (d.status !== "settled") return "This duel hasn't been played yet. Its steps, and the signatures that prove them, appear here once it's played.";
-  if (/^No verdict within a day/.test(d.reason ?? "")) return "This duel ended without being played: no verdict came within a day, so it was called a draw and both stakes went back.";
+  if (/^No verdict within a day/.test(d.reason ?? "")) return "This duel ended without being played: no verdict came in time, so an owner called it a draw and both stakes went back.";
   if (!p.signed && p.pins) return "This duel just settled and its proof is still being written. Check back in a minute.";
   if (!p.signed) return "This duel was played before signed duels (29 Oct), so it has no enclave signatures to check. Its result is the one the arena recorded on chain.";
   return null;
@@ -78,7 +78,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
       details: [
         [`${n.a} answers with`, `${modelName(pins.pet_a.model)} · ${pins.pet_a.address}`],
         [`${n.b} answers with`, `${modelName(pins.pet_b.model)} · ${pins.pet_b.address}`],
-        ...judges.map((j, i) => [`Judge ${i + 1}${judges.length === 3 && i === 2 ? " (only if 1 and 2 disagree)" : ""}`, `${modelName(j.model)} · ${j.address}`] as [string, string]),
+        ...judges.map((j, i) => [`Judge ${i + 1}`, `${modelName(j.model)} · ${j.address}`] as [string, string]),
         ["Rule", `${pins.rule ?? 1}: ${(pins.rule ?? 1) === 7 ? "each pet answers as its own personality, in a mood each round's seed gives it (never the same for both); a tied round, both right or both wrong, plays another from the pool one step harder or easier (up to three); after three ties each pet answers its own estimate question, both drawn by NEAR's randomness, and the smaller proportional error wins" : (pins.rule ?? 1) === 5 ? "each pet answers as its own personality, in a mood each round's seed gives it (never the same for both); a tied round, both right or both wrong, plays another from the pool one step harder or easier, within easy to hard (up to three); three ties are a draw" : (pins.rule ?? 1) === 4 ? "each pet answers as its own personality; a tied round, both right or both wrong, plays another from the pool one step harder or easier, within easy to hard (up to three); three ties are a draw" : (pins.rule ?? 1) >= 3 ? "both right plays a riddle from the next harder pool (sudden death, up to three rounds); both wrong is a draw" : (pins.rule ?? 1) === 2 ? "one right answer wins; both right is settled by a sealed coin toss from the draw's seed; both wrong is a draw" : "the referee picks the winner"}`],
         ...(pins.minds ? [["Personalities", `${n.a} ${pins.minds[0]} · ${n.b} ${pins.minds[1]}, as the arena recorded them at the accept`] as [string, string]] : []),
       ],

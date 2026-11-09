@@ -75,7 +75,7 @@ export default async function Card({ params, searchParams }: Props) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={renderFor(pet)} alt="" width={56} height={56} style={{ borderRadius: 12 }} />
             <span className="title">Get your own</span>
-            <span className="small muted">Adopt with a NEAR wallet or Telegram Stars, or free with an adoption code. A pet adopted with a wallet gets a welcome riddle duel from Judge.</span>
+            <span className="small muted">Adopt with a NEAR wallet or Telegram Stars, or free with an adoption code. A new pet usually gets a welcome riddle duel from Judge.</span>
             <Button size="sm" href="/adopt">Adopt a pet</Button>
           </div>
         </section>

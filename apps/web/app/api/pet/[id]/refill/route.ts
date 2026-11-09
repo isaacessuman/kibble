@@ -51,7 +51,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const out = (await sponsorRefill(id)) as { transaction?: { hash?: string } } | undefined;
     forget(`pet:${id}`);
-    await addEvent(id, { kind: "fed", at: Date.now(), text: "The shelter dropped 0.1 NEAR of kibble into your bowl, its one refill, because your owner asked. Next time it is on them." }).catch(() => undefined);
+    await addEvent(id, { kind: "fed", at: Date.now(), text: "The shelter dropped about 0.098 NEAR of kibble into your bowl, its one refill, because your owner asked. Next time it is on them." }).catch(() => undefined);
     return NextResponse.json({ ok: true, amount: "0.1 NEAR", tx: out?.transaction?.hash ?? null });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -71,7 +71,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const after = await getPetView(id).catch(() => null);
     if (!after) return NextResponse.json({ error: "The refill may still be on its way. Check the bowl in a minute; if nothing arrived, ask in @PlayKibbleBot." }, { status: 202 });
     if (BigInt(after.balance) > BigInt(pet.balance)) {
-      await addEvent(id, { kind: "fed", at: Date.now(), text: "The shelter dropped 0.1 NEAR of kibble into your bowl, its one refill, because your owner asked. Next time it is on them." }).catch(() => undefined);
+      await addEvent(id, { kind: "fed", at: Date.now(), text: "The shelter dropped about 0.098 NEAR of kibble into your bowl, its one refill, because your owner asked. Next time it is on them." }).catch(() => undefined);
       return NextResponse.json({ ok: true, amount: "0.1 NEAR", tx: null });
     }
     // the bowl hasn't moved yet, but a send whose answer was lost may still land: the one refill stays spent rather

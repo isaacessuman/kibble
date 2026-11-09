@@ -50,7 +50,7 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
           <p className="body-lg muted">
             {down
               ? "The chain didn't answer just now, so we can't see who is here. Try again in a moment."
-              : <>A pet comes here after two weeks asleep with an empty bowl and nobody touching it. Bring {food ? `${food} NEAR` : "a little NEAR"} of food and take one home: it wakes up yours, and keeps its diary, its level and its friends. What its old owner told it stays private to them.</>}
+              : <>A pet comes here after two weeks asleep with an empty bowl and nobody touching it. Bring {food ? `${food} NEAR` : "a little NEAR"} of food and take one home: it wakes up yours, and keeps its diary, its level and its looks. What its old owner told it stays private to them.</>}
           </p>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             {n > 0 && <Button href="#cots">See who is waiting</Button>}
@@ -93,7 +93,7 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
                   <div className="sh-cot__body">
                     <div className="sh-cot__top"><b>{p.name}</b><span className="small muted">Level {p.level} · {p.species}</span></div>
                     <span className="small muted">{p.personality}{p.trait ? ` · ${p.trait}` : ""} · left by {shortOwner(p.owner)} · {p.duelWins ?? 0} {p.duelWins === 1 ? "duel" : "duels"} won</span>
-                    <span className="small sh-cot__keeps">Keeps its diary, level, friends and looks</span>
+                    <span className="small sh-cot__keeps">Keeps its diary, level and looks</span>
                     {busyLocked
                       ? <span className="small sh-cot__why">Still in a duel or a job: it can&apos;t leave until that settles</span>
                       : mine
@@ -118,7 +118,7 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
                   <a key={p.id} href={`/pet/${p.id}?feed=1`} className="sh-ghost">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={roomArt({ ...p, mood: "asleep" })} alt="" />
-                    <span><b>{p.name}</b><small>asleep {dayWord(p.quietDays ?? GHOST_DAYS)} · {Math.max(0, SHELTER_DAYS - (p.quietDays ?? 0))} to go</small></span>
+                    <span><b>{p.name}</b><small>quiet {dayWord(p.quietDays ?? GHOST_DAYS)} · {Math.max(0, SHELTER_DAYS - (p.quietDays ?? 0))} to go</small></span>
                     <span className="sh-ghost__go">Feed it</span>
                   </a>
                 ))}
@@ -169,13 +169,13 @@ function TakeHome({ pet, minFood, feeBps, onClose }: { pet: Pet; minFood: string
         <h2 id="sh-sheet-title" className="display-md">Take {pet.name} home</h2>
         <ul className="sh-facts">
           <li><b>🐾</b><span>{pet.species}, level {pet.level}, {pet.duelWins ?? 0} {pet.duelWins === 1 ? "duel" : "duels"} won</span></li>
-          <li><b>💤</b><span>Asleep {dayWord(pet.quietDays ?? SHELTER_DAYS)}, left by {shortOwner(pet.owner)}</span></li>
-          <li><b>📖</b><span>Keeps its diary, level, friends and looks</span></li>
+          <li><b>💤</b><span>Untouched {dayWord(pet.quietDays ?? SHELTER_DAYS)}, left by {shortOwner(pet.owner)}</span></li>
+          <li><b>📖</b><span>Keeps its diary, level and looks</span></li>
           <li><b>☀️</b><span>Wakes up the moment the food lands; its old owner can&apos;t take it back</span></li>
         </ul>
         <dl className="sh-bill">
-          <div><dt>Food into {pet.name}&apos;s bowl</dt><dd>{food !== null && fee !== null ? `${nearStr(food - fee)} NEAR` : "…"}</dd></div>
-          <div className="sh-bill__sub"><dt>Kibble&apos;s feed fee ({feeBps / 100}%)</dt><dd>{fee !== null ? `${nearStr(fee)} NEAR` : "…"}</dd></div>
+          <div><dt>Food into {pet.name}&apos;s bowl</dt><dd>{food !== null && fee !== null ? `about ${nearStr(food - fee)} NEAR` : "…"}</dd></div>
+          <div className="sh-bill__sub"><dt>Kibble&apos;s feed fee ({feeBps / 100}%), plus 0.001 NEAR feeder record</dt><dd>{fee !== null ? `${nearStr(fee)} NEAR` : "…"}</dd></div>
           <div className="sh-bill__total"><dt>Total, one signature</dt><dd>{food !== null ? `${nearStr(food)} NEAR` : "…"}</dd></div>
         </dl>
         {err && <Strip tone="warn">{err}</Strip>}

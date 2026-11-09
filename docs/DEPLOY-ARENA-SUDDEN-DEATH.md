@@ -1,5 +1,7 @@
 # Arena: sudden death instead of a coin toss (built 31 Oct, NOT deployed)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 > **Superseded build (31 Oct, later):** this release ships together with the judge panel, no-farming,
 > market-freeze and auto-accept changes. Deploy the wasm in docs/DEPLOY-ARENA-DUEL-UPGRADES.md
 > (`8AhXLjeJ…`), not the `6cfGSF96…` build below; the rules here still hold.

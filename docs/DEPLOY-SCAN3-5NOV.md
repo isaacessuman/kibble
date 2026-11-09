@@ -1,5 +1,7 @@
 # Deploy: third scan contract fixes (5 Nov 2026)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Commit `2ca6739`. Reproducible builds (`cargo near build reproducible-wasm`) of that commit:
 
 | Contract | Wasm | Code hash (bs58) |

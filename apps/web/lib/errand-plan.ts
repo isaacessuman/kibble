@@ -41,7 +41,7 @@ export const ERRANDS: Array<{ kind: ErrandKind; label: string; hint: string; nee
   { kind: "cashout", label: "Cash out 1 NEAR to me", hint: "from the jar to your wallet" },
   { kind: "pocket_swap", label: "Swap the pocket USDC into the bowl", hint: "USDC on Base → NEAR, via NEAR Intents" },
   { kind: "gift", label: "Feed a friend from the bowl", hint: "0.01 NEAR or more, up to 1 NEAR a day", needs: "v18" },
-  { kind: "sunday", label: "Sit out Sundays", hint: "no seat in the tournament field", needs: "v18" },
+  { kind: "sunday", label: "Sit out Sundays", hint: "recorded on chain; the Competitions switch is what leaves the field", needs: "v18" },
 ];
 
 /** A sentence to the pet, read as an errand. Returns null when it is just talk. */
@@ -91,7 +91,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     const left = r2(p.bowlNear - amount);
     return {
       kind, title: `Save ${fmt(amount)} NEAR to the jar`, amountNear: amount,
-      rows: [["From", `${p.petName}'s bowl (${fmt(p.bowlNear)} NEAR)`], ["Stays for thoughts", `${fmt(left)} NEAR ≈ ${thoughts(left)} thoughts`], ["Earns about", `${fmt(p.rate * 100, 1)}% a year ≈ ${fmt(yearly(amount), 3)} NEAR`], ["Undo", "takes about 2 days (one unstaking cycle)"], ["Signature", "one, from the owner's wallet"]],
+      rows: [["From", `${p.petName}'s bowl (${fmt(p.bowlNear)} NEAR)`], ["Stays for thoughts", `${fmt(left)} NEAR ≈ ${thoughts(left)} thoughts`], ["Earns about", `${fmt(p.rate * 100, 1)}% a year ≈ ${fmt(yearly(amount), 3)} NEAR`], ["Undo", "takes about 2 days (about 4 if a payout is under way)"], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
       call: { contract: "pets", method: "save", args: { pet_id: "", amount: toYocto(amount) }, deposit: p.isGuest ? "0" : "1", gas: "100000000000000" },
       warnings: left < 0.05 ? [`${p.petName} would have under 0.05 NEAR left for thoughts.`] : [],
       facts: `${fmt(amount)} NEAR goes from the bowl into the jar; ${fmt(left)} NEAR stays, about ${thoughts(left)} thoughts; the jar earns about ${fmt(p.rate * 100, 1)}% a year, roughly ${fmt(yearly(amount), 3)} NEAR by next year; taking it out again takes about two days.`,
@@ -110,7 +110,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     if (p.isGuest && !p.v18) return { error: "Withdrawing needs the owner's wallet signature until pets v18 lets a guest key sign it." };
     return {
       kind, title: toWallet ? `Cash out ${fmt(amount)} NEAR to ${p.owner}` : `Top up the bowl with ${fmt(amount)} NEAR from the jar`, amountNear: amount,
-      rows: [["From", `${p.petName}'s jar (${fmt(p.jarNear)} NEAR)`], ["To", toWallet ? p.owner : `${p.petName}'s bowl`], ["Arrives", "in about 2 days, when the validator releases it (about 4 if a payout is under way)"], ["Left in the jar", `${fmt(after)} NEAR`], ["Signature", "one, from the owner's wallet"]],
+      rows: [["From", `${p.petName}'s jar (${fmt(p.jarNear)} NEAR)`], ["To", toWallet ? p.owner : `${p.petName}'s bowl`], ["Arrives", "in about 2 days, when the validator releases it (about 4 if a payout is under way)"], ["Left in the jar", `${fmt(after)} NEAR`], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
       call: { contract: "pets", method: "unsave", args: { pet_id: "", amount: all ? "ALL" : toYocto(amount), to_wallet: toWallet }, deposit: p.isGuest ? "0" : "1", gas: "30000000000000" },
       warnings: [],
       facts: `${fmt(amount)} NEAR leaves the jar for ${toWallet ? "the owner's wallet" : "the bowl"}; it lands in about two days; ${fmt(after)} NEAR stays saved.`,
@@ -125,7 +125,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     if (p.isGuest) return { error: "A pocket errand needs the owner's wallet: it signs the Base transaction through the pet." };
     return {
       kind, title: `Swap ${fmt(amount)} USDC from the pocket into the bowl`, amountNear: 0,
-      rows: [["From", `${p.petName}'s pocket on Base (${fmt(p.pocketUsdc)} USDC)`], ["Through", "NEAR Intents (1-Click): USDC on Base → NEAR"], ["Lands in", `${p.petName}'s bowl, usually within a minute of the Base transaction`], ["Fees", "1-Click's swap fee and Kibble's 2%, shown on the quote"], ["Gas", "a little ETH from the pocket"], ["Signature", "one: the wallet asks the pet's pocket to sign on Base"]],
+      rows: [["From", `${p.petName}'s pocket on Base (${fmt(p.pocketUsdc)} USDC)`], ["Through", "NEAR Intents (1-Click): USDC on Base → NEAR"], ["Lands in", `${p.petName}'s bowl, usually within a minute of the Base transaction`], ["Fees", "1-Click's fee and Kibble's 2% on the quote, then the 2% feed fee"], ["Gas", "a little ETH from the pocket"], ["Signature", "one: the wallet asks the pet's pocket to sign on Base"]],
       pocket: { amountUsdc: String(args.amountUsdc) },
       warnings: [],
       facts: `${fmt(amount)} USDC leaves the pet's Base pocket, NEAR Intents swaps it to NEAR and it lands in the bowl within about a minute; the quote shows the exact NEAR after fees.`,
@@ -154,7 +154,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     const optOut = args.optOut !== false;
     return {
       kind, title: optOut ? "Sit out Sundays" : "Back in for Sundays", amountNear: 0,
-      rows: [["What changes", optOut ? "no seat in the Sunday tournament field" : "eligible for the Sunday field again"], ["Money", "none moves"], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
+      rows: [["What changes", optOut ? "recorded on chain; the Competitions switch is what leaves the field" : "the note on chain is cleared"], ["Money", "none moves"], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
       call: { contract: "pets", method: "set_orders", args: { pet_id: "", orders: args.orders ?? null }, deposit: p.isGuest ? "0" : "1", gas: "60000000000000" },
       warnings: [],
       facts: optOut ? "the pet is marked out of the Sunday field; no money moves; the rules it already has stay as they are" : "the pet is back in the Sunday field; no money moves",

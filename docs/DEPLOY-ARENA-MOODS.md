@@ -1,5 +1,7 @@
 # Arena: moods (built 3 Nov, deployed 3 Nov: tx CRY9UUj6…)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Personal duels (docs/DEPLOY-ARENA-PERSONAL.md) made pets of one brain size answer differently when their
 personalities differ. Two pets of one size **and** one personality (four of the eight pets are sages) still
 gave the same answer. Isaac chose moods (3 Nov): for duels **accepted once the answer keys are registered

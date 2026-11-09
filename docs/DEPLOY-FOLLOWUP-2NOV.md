@@ -1,5 +1,7 @@
 # Deploy: the audit follow-ups of 2 Nov (arena and pets)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 **Not deployed yet.** Code on branch `claude/nostalgic-sanderson-0322a2`: arena at commit `8c19ab2`,
 pets at `76b60fc`. Both are code-only upgrades: no init call, no migration, no stored struct changed, no
 new storage key. They answer the audit of 2 Nov (no exploits found; one medium, three low), and the

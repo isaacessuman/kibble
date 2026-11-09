@@ -137,7 +137,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               ) : (
               <ul>
                 <li><b>Seats</b> are set on chain: seeded by level when the market opens, or drawn on chain when trading closes. Nobody can change them after.</li>
-                <li><b>One riddle a match</b>, drawn on chain after trading closes, harder each round.</li>
+                <li><b>One riddle a match</b>, drawn on chain after trading closes, harder through round three.</li>
                 {/* the rule this week was played under: W44 and before had one signed referee, the panel from upgrade 18 */}
                 {v.matches.some((m) => m.signed) && !v.matches.some((m) => m.panel)
                   ? <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; one signed referee rules each answer right or wrong (this week was played before the three-judge panel). One right answer wins; otherwise the pet with the higher level when the market opened goes through (equal levels: the first seat).</li>
@@ -243,7 +243,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               <span className="tn2-label">Every week</span>
               <ul>
                 <li><b>Monday</b>: the Sunday market opens on Kibble Odds with the field.</li>
-                <li><b>Sunday 10:00 UTC</b>: trading closes, the riddles (and the seats, unless they were seeded at the open) are drawn on chain, and the bracket plays: one riddle a match, harder each round.</li>
+                <li><b>Sunday 10:00 UTC</b>: trading closes, the riddles (and the seats, unless they were seeded at the open) are drawn on chain, and the bracket plays: one riddle a match, harder through round three.</li>
                 <li>Each pet answers in a signed NEAR AI call; three signed judges on three models rule each answer right or wrong, and any two that agree decide (Sundays through W44 had one signed referee). One right answer wins; otherwise the pet with the higher level when the market opened goes through (equal levels: the first seat).</li>
                 <li>Every match goes on chain in order; the market settles on the committed final.</li>
               </ul>

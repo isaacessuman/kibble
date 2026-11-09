@@ -1,5 +1,7 @@
 # Deploy: no single model can stall a result (1 Nov 2026)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 **Why.** On Sunday 1 Nov (W44) the bracket stopped for three hours, 10:01 to 13:26 UTC. The pets
 answered at once, but the one match-referee model (glm-5.3-flash, JSON mode, temperature 0) kept
 echoing its input back instead of a verdict for those matches, and only that model's key could

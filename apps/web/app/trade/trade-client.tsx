@@ -89,7 +89,7 @@ function Ladder({ m, o }: { m: Market; o: number }) {
       {(cum ? asks.map((a, k) => ({ ...a, size: a.size - (asks[k + 1]?.size ?? 0), near: a.near - (asks[k + 1]?.near ?? 0) })) : asks).map((a) => row(a, "is-dn"))}
       <div className="kt-mid"><b>{now.toFixed(3)}</b><span>{Math.round(now * 100)}% chance</span></div>
       {bids.length ? (cum ? bids.map((x, k) => ({ ...x, size: x.size - (bids[k - 1]?.size ?? 0), near: x.near - (bids[k - 1]?.near ?? 0) })) : bids).map((x) => row(x, "is-up")) : <p className="kt-note">Nobody holds these shares yet, so there is nothing to sell back.</p>}
-      <p className="kt-note">No order book: the market maker always quotes. Each row is the price after buying (red) or selling (green) that much in one trade{cum ? "; Step shows what each row adds to the one before" : ""}. Always fills, no waiting.</p>
+      <p className="kt-note">No order book: the market maker always quotes. Each row is the price after buying (red) or selling (green) that much in one trade{cum ? "; Step shows what each row adds to the one before" : ""}. No counterparty needed.</p>
     </div>
   );
 }
@@ -162,7 +162,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const row = (k: string, v: string, cls = "", tip?: string) => <div className="kt-qrow" title={tip}><span>{k}</span><b className={cls}>{v}</b></div>;
   return (
     <div className="kt-panel kt-form">
-      <div className="kt-ftabs"><b>Spot</b><span className="kt-fsub">Market order · always fills · ⌘/Ctrl+Enter to send · pay from another chain below</span>{flash && <span className="ko-flash" role="status">Quote updated</span>}</div>
+      <div className="kt-ftabs"><b>Spot</b><span className="kt-fsub">Market order · no waiting · ⌘/Ctrl+Enter to send · pay from another chain below</span>{flash && <span className="ko-flash" role="status">Quote updated</span>}</div>
       <div className="kt-sides">
         <div className="kt-side" onKeyDown={submitOnKey("buy")}>
           <div className="kt-field"><span>Price</span><span>Market ({p0.toFixed(3)})</span></div>
@@ -212,7 +212,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
       </div>
       <SlippagePicker />
       {demo ? <p className="kt-note">Preview: these are sample prices, and nothing here can be traded until Season 1 opens.</p>
-        : m.guardian_paused ? <p className="kt-note">{m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: everyone is refunded from 9 Nov. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : "The guardian has paused this market while its result is reviewed: no trading for now. It resumes, or the market is voided and everyone refunded."}</p>
+        : m.guardian_paused ? <p className="kt-note">{m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: everyone is refunded from 9 Nov. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : "The guardian has paused this market while its result is reviewed: no more trading. The admin settles it or voids it and refunds everyone."}</p>
         : !tradable(m) && !(m.paused_until && Number(BigInt(m.paused_until) / 1_000_000n) > Date.now()) ? <p className="kt-note">This market has closed; trading is over.</p>
         : barredMe ? <p className="kt-note">{wallet.account} owns a pet in this season, so it can’t trade it: owners never bet on their own pets.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused {pauseWhy(m)}.</p>
@@ -241,14 +241,14 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
   return (
     <>
       <div className="kt-shead">
-        <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.countsFrom ?? s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}{m.guardian_paused && m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: no trading, and everyone is refunded from 9 Nov. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : m.guardian_paused ? "This market is paused while its result is reviewed: no trading for now." : "The pet that tops the season pays 1 NEAR a share. Sell any time before the close, except on Sundays from 10:00 UTC to midnight, while the tournament is played."}</p></div>
+        <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.countsFrom ?? s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}{m.status === "void" && m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market was voided, and everyone can claim a refund. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : m.guardian_paused && m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: no trading, and everyone is refunded from 9 Nov. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : m.guardian_paused ? "This market is paused while its result is reviewed: no trading for now." : "The pet that tops the season pays 1 NEAR a share. Sell any time before the close, except on Sundays from 10:00 UTC to midnight, while the tournament is played."}</p></div>
         <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link><Link href="/predict?view=mine"><b>Mine</b><span>positions and claims</span></Link></nav>
       </div>
       <div className="kt-tiles">
         <div className="kt-panel kt-tile"><em>Season volume</em><b>{nearFmt(yocto(m.volume))} NEAR</b><span>{m.trades} trades</span></div>
         <div className="kt-panel kt-tile"><em>Favourite</em><b>{top?.p?.name ?? "–"}</b><span>{top ? `${Math.round(top.now * 100)}% to top the season` : "none yet: no pet leads by half a point"}</span></div>
         <div className="kt-panel kt-tile"><em>Biggest climber this week</em><b>{climber && climber.week > 0 ? climber.p?.name : "–"}</b><span className="is-up">{climber && climber.week > 0 ? `+${climber.week.toFixed(1)} pts` : "no moves yet"}</span></div>
-        <div className="kt-panel kt-tile"><em>Days left</em><b>{daysLeft}</b><span>pays {new Date(ms(m.close_at)).toUTCString().slice(0, 11)}</span></div>
+        <div className="kt-panel kt-tile"><em>Days left</em><b>{daysLeft}</b><span>closes {new Date(ms(m.close_at)).toUTCString().slice(0, 11)}</span></div>
       </div>
       <div className="kt-panel kt-table">
         <div className="kt-htabs" role="group" aria-label="Show">{([["all", "All pets"], ["up", "Climbers"], ["down", "Sliders"]] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={tab === k} className={tab === k ? "is-on" : ""} onClick={() => setTab(k)}>{t}</button>)}</div>
@@ -267,7 +267,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         ))}
         {!shown.length && <p className="kt-note">{tab === "up" ? "Nobody has climbed this week yet." : "Nobody has slid this week."}</p>}
       </div>
-      <div className="kt-panel kt-how"><b>How a season pays</b><span>Each price is the market’s chance that the pet finishes the season with the most Sunday-tournament points: 1 for playing, 1 for each match won, 1 more for the title. Every season pet plays every Sunday, with no owner whispers; each Sunday's matches are signed and committed on chain, and the season's result is the odds brain's proposal from them, which anyone can dispute. Ties go to more titles, more matches won, the higher level when the season opened, then the older pet. At the end the top pet’s shares pay 1 NEAR each; if no pet scores or a Sunday ends void, everyone is refunded.</span></div>
+      <div className="kt-panel kt-how"><b>How a season pays</b><span>Each price is the market’s chance that the pet finishes the season with the most Sunday-tournament points: 1 for playing, 1 for each match won, 1 more for the title. Every season pet plays every Sunday, with no owner whispers; each Sunday's matches are signed and committed on chain, and the season's result comes from that table on chain, and anyone can dispute it. Ties go to more titles, more matches won, the higher level when the season opened, then the older pet. At the end the top pet’s shares pay 1 NEAR each; if no pet scores or a Sunday ends void, everyone is refunded.</span></div>
     </>
   );
 }

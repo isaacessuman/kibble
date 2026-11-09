@@ -24,11 +24,11 @@ export function stageOf(m: StageInput, now: number): Stage {
     return { key: "dispute", at: 4, label: "Result proposed: dispute window", next: { what: "Final, unless disputed", at: m.final_at ?? null } };
   }
   if (now < m.close_at) {
-    if (m.guardian_paused) return { key: "paused", at: 0, label: "Paused by the admin", next: { what: "Trading resumes when the admin lifts it", at: null } };
+    if (m.guardian_paused) return { key: "paused", at: 0, label: "Paused by the admin", next: { what: "The admin settles it or voids it", at: null } };
     if (m.paused_until && m.paused_until > now) return { key: "paused", at: 0, label: m.kind === "season" ? "Paused: Sunday play" : "Paused: clarification", next: { what: "Trading resumes", at: m.paused_until } };
     return { key: "open", at: 0, label: "Open", next: { what: m.kind === "duel" ? "The bell: trading stops" : "Trading closes", at: m.close_at } };
   }
-  if (m.guardian_paused) return { key: "closed", at: 1, label: "Closed: paused by the admin", next: { what: "The admin lifts it, or voids", at: null } };
+  if (m.guardian_paused) return { key: "closed", at: 1, label: "Closed: paused by the admin", next: { what: "The admin settles it, or voids", at: null } };
   if (m.kind === "season") return { key: "closed", at: 1, label: "Closed: the Sundays play out", next: { what: "A result once every Sunday has ended, or the market voids", at: resultDueBy(m) } };
   const drawn = m.kind === "duel" ? m.sealed : (m.drawn ?? m.sealed);
   if (drawn) return { key: "drawn", at: 2, label: m.kind === "duel" ? "Sealed: the duel is on" : "Riddle drawn: the pets answer", next: { what: "A result is proposed, or the market voids", at: resultDueBy(m) } };

@@ -62,8 +62,8 @@ const ROLES: Record<string, string> = {
   "arena.kibble.near": "duels, jobs and market escrow",
   "odds.kibble.near": "Predict and Trade markets",
   "brain.kibble.near": "the referee: charges thoughts, settles duels, delivers jobs",
-  "relayer.kibble.near": "pays guests' gas, owns the featured pet, savings ticks",
-  "oddsbrain.kibble.near": "the odds brain: opens and settles markets (function-call key only)",
+  "relayer.kibble.near": "pays guests' gas, savings ticks",
+  "oddsbrain.kibble.near": "the odds brain: opens and settles markets",
   "players.kibble.near": "owns the house pets",
   "guests.kibble.near": "makes guest accounts and pays their first bowl",
 };
@@ -131,7 +131,7 @@ export function AdminClient(p: Props) {
   type Alert = { tone: "bad" | "warn"; text: string; action?: { label: string; go: () => void } };
   const alerts: Alert[] = [];
   if (cfg.pets.testnet_tools) alerts.push({ tone: "bad", text: "Demo tools are ON on mainnet. A stolen brain key could fake a pet's neglect and send it to the shelter.", action: { label: "Turn demo tools off", go: () => void run("tt", () => wallet.call(PETS, "set_config", { config: { ...cfg.pets, testnet_tools: false } }, "1"), "Demo tools are off.") } });
-  if (flagged.length) alerts.push({ tone: "bad", text: `${flagged.length} market result${flagged.length === 1 ? " was" : "s were"} flagged. You settle ${flagged.length === 1 ? "it" : "them"} (within three days, or the proposal stands).`, action: { label: "Open markets", go: () => document.getElementById("markets")?.scrollIntoView() } });
+  if (flagged.length) alerts.push({ tone: "bad", text: `${flagged.length} market result${flagged.length === 1 ? " was" : "s were"} flagged. You settle ${flagged.length === 1 ? "it" : "them"} (within three days: then a contract-checked result stands, any other voids).`, action: { label: "Open markets", go: () => document.getElementById("markets")?.scrollIntoView() } });
   if (oddsHead !== null && oddsHead < 10n ** 24n) alerts.push({ tone: "warn", text: `Odds headroom is ${fmt(oddsHead)} NEAR. A plain transfer to odds.kibble.near raises it (fund() raises the pool instead).`, action: { label: "Send 1 NEAR", go: () => void run("t-odds", () => wallet.transfer(ODDS, nearToYocto(1)), "Sent 1 NEAR to odds.kibble.near.") } });
   if (bal("guests.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `guests.kibble.near has ${bal("guests.kibble.near").toFixed(3)} NEAR; sponsored adoptions pause under 0.5.`, action: { label: "Send 3 NEAR", go: () => void run("t-guests", () => wallet.transfer("guests.kibble.near", nearToYocto(3)), "Sent 3 NEAR to guests.kibble.near.") } });
   // the pets contract's slack is the admin's own treasury, so only the arena's headroom is checked here
@@ -300,7 +300,7 @@ export function AdminClient(p: Props) {
           <PrizeSettings wallet={wallet} />
           <LotterySettings wallet={wallet} />
         </div>
-        <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.06·p·(1−p), 20% of the house half to the treasury), flag bond 0.1 NEAR and windows, minimum trades; breeding share (10%), savings fee (10% of yield), sponsorship fee (5%), rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: free adoption only with an adoption code (Adoption codes below), thought price 0.0012 / 0.0018 / 0.003 NEAR by level (lib/pets.ts THOUGHT_TIERS).</p>
+        <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.06·p·(1−p), 50% of the house half to the treasury), flag bond 0.1 to 1 NEAR and windows, minimum trades; breeding share (10%), savings fee (10% of yield), sponsorship fee (5%), thought price 0.0012 / 0.0018 / 0.003 NEAR by level, rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: free adoption only with an adoption code (Adoption codes below).</p>
 
         <h2 id="codes" className="ac-h2">Adoption codes</h2>
         <CodesAdmin wallet={wallet} />
@@ -636,7 +636,7 @@ function HeldBonds({ busy, run, wallet }: { busy: boolean; run: Run; wallet: Wal
   return (
     <section id="bonds" className="ac-panel">
       <h2 className="ac-h3">Held flag bonds <span className="ac-pill ac-pill--info">{rows === null ? "…" : rows.length}</span></h2>
-      {rows === null ? <p className="ac-muted">Reading…</p> : !rows.length ? <p className="ac-muted">None held. When a flagged result isn&rsquo;t settled in three days, the market voids and the flagger&rsquo;s bond waits here for your ruling.</p> : (
+      {rows === null ? <p className="ac-muted">Reading…</p> : !rows.length ? <p className="ac-muted">None held. When a flagged result the contract didn&rsquo;t check isn&rsquo;t settled in three days, the market voids and the flagger&rsquo;s bond waits here for your ruling.</p> : (
         <table className="ac-table">
           <thead><tr><th>Market</th><th>Flag</th><th>Bond</th><th>Decide by</th><th className="ac-right">Ruling</th></tr></thead>
           <tbody>{rows.map((b) => (

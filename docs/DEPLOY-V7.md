@@ -1,5 +1,7 @@
 # Pets v7: breeding (deployed 22 Oct 2026)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 The record of what was run for the v7 contract and the recipe for the next version. The chain side needs the admin key, which lives only in Isaac's keychain, so the deploy command is his, run with the app's auto mode off. Each step is safe to run twice.
 
 Built 22 Oct 2026 from `docs/BREEDING.md`: stud listings, a payable `breed` that rolls the child from both parents, parents and children on chain, a seven-day rest for both parents, and the birth-only comet trait. The app side (`/breed`, the Family card, the diary lines from `/api/pet/<id>/born`) is deployed by the push to `main`.

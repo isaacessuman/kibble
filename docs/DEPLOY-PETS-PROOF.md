@@ -1,5 +1,7 @@
 # Pets release: the brain's word made checkable (28 Oct 2026)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Built, **not deployed**. No migration: no state struct changed; three storage keys appended (`MemorySnaps`, `AwardedMarkets`, `ConfigNext`).
 
 ## What changed

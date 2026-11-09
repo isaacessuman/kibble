@@ -13,7 +13,7 @@ export function KeySheet({ name, onApprove, onSkip, onClose }: { name: string; o
         <h2 id="duelkey-title" style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 30, lineHeight: 1.05 }}>Let {name} take duels with one tap</h2>
         <p className="body muted" style={{ margin: 0 }}>Approve once in your wallet. It adds a duel key to your account, kept on this device, so accepting a challenge never opens your wallet again.</p>
         <div style={{ background: "var(--cream-100)", borderRadius: 20, padding: 16, display: "flex", flexDirection: "column", gap: 8 }}>
-          <b style={{ color: "var(--mint)", fontSize: 14 }}>The duel key can</b><span>Send, accept, turn down and take back riddle duels, and end one stuck without a verdict for a day as a draw</span>
+          <b style={{ color: "var(--mint)", fontSize: 14 }}>The duel key can</b><span>Send, accept, turn down and take back riddle duels, and end one stuck without a verdict for three days as a draw</span>
           <b style={{ color: "var(--coral)", fontSize: 14, marginTop: 6 }}>It can never</b><span>Send NEAR, sell a pet or move it, or stake more than {name}&apos;s level allows</span>
         </div>
         <span className="small muted">Its gas (about 0.002 NEAR a duel) comes from your account, up to 0.25 NEAR in all. Stakes still come from the pet&apos;s bowl.</span>

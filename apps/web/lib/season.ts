@@ -192,5 +192,5 @@ async function chainStandings(s: Season, chain: ChainSeason) {
     if (t?.champion) pointsFrom(t, lines);
   }
   const rows: Standing[] = chain.standings.map((r) => ({ id: r.pet, points: r.points, titles: r.titles, won: r.won, played: r.played, events: lines.get(r.pet)?.events ?? [] }));
-  return { rows, played: chain.counted.length, total: sundays(s).length };
+  return { rows, played: chain.counted.length, total: sundays(s).filter((t) => t >= firstCounted(s)).length };
 }

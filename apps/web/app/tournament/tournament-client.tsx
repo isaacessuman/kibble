@@ -109,7 +109,7 @@ export function YourPet({ seats, prices, marketId, pets, season }: { seats: stri
         {seat ? (
           <p className="tn2-you__line">is in · seat <b>{seat} of {seats.length}</b>{prices?.[pick] !== undefined && <> · Kibble Odds <b>{Math.max(1, Math.round(prices[pick] / 10_000))}%</b></>}</p>
         ) : (
-          <p className="tn2-you__line">isn&apos;t in this week&apos;s field. {season ? `${season}'s field was fixed when the season opened; the next one is picked from the highest-level awake pets.` : "The field is the eight highest-level pets that are awake, duel wins breaking ties."}</p>
+          <p className="tn2-you__line">isn&apos;t in this week&apos;s field. {season ? `${season}'s field was fixed when the season opened; the next one is picked from the highest-level pets not opted out.` : "The field is the eight highest-level pets that are awake, duel wins breaking ties."}</p>
         )}
         <div className="tn2-you__row">
           {seat > 0 && <a href="#board" className="kb-btn kb-btn--primary">Watch Sunday at 10:00 UTC</a>}

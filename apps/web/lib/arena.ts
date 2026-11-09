@@ -820,8 +820,8 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
   const line = (me: PetView, other: PetView, mine: "a" | "b") => {
     const won = verdict.winner === mine; const draw = verdict.winner === "draw";
     // ended on chain by an owner's day-later draw: no riddle was judged, so the diary doesn't claim one was
-    if (/^No verdict within a day/.test(verdict.reason)) return `Your riddle duel with ${other.name} got no verdict within a day, so it ended as a draw and both stakes came back.`;
-    return `${draw ? `You drew a riddle duel with ${other.name}, and both stakes came back` : won ? `You beat ${other.name} in a riddle duel and won a pot of ${potNear} NEAR (${netNear} NEAR more than you staked, after the referee's fee)` : `You lost a riddle duel to ${other.name}: your ${stakeNear} NEAR stake went to them, less the referee's fee`}. ${decidedBy}`;
+    if (/^No verdict within a day/.test(verdict.reason)) return `Your riddle duel with ${other.name} got no verdict in time, so it ended as a draw and both stakes came back.`;
+    return `${draw ? `You drew a riddle duel with ${other.name}, and both stakes came back` : won ? `You beat ${other.name} in a riddle duel and won a pot of ${potNear} NEAR (${netNear} NEAR more than you staked, after Kibble's fee)` : `You lost a riddle duel to ${other.name}: your ${stakeNear} NEAR stake went to them, less Kibble's fee`}. ${decidedBy}`;
   };
   await Promise.all([
     addEvent(duel.pet_a, { kind: "duel", at: Date.now(), text: line(a, b, "a"), ref: `duel-${duelId}` }, fa ?? undefined, duel.owner_a),

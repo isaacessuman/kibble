@@ -232,17 +232,17 @@ export function StallClient({ pet, book, savings, toBowl = "0", marketApproved =
             {isOwner ? (
               priceN !== null ? (
                 <>
-                  {heldUntil && <span className="body"><b>No one can buy {pet.name} before {new Date(heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.</b> <span className="small muted">It&apos;s in an open Kibble Odds market, so the Buy button stays off until that market is settled. Your listing can stay up, or you can take it down.</span></span>}
+                  {heldUntil && <span className="body"><b>No one can buy {pet.name} before {new Date(heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.</b> <span className="small muted">It&apos;s in an open Kibble Odds market, so the Buy button stays off until that date. Your listing can stay up, or you can take it down.</span></span>}
                   <button type="button" className="kb-btn kb-btn--secondary" style={{ width: "100%" }} onClick={unlist} disabled={busy !== null}>Take {pet.name} off the market</button>
                 </>
               ) : heldUntil ? (
-                <span className="body"><b>{pet.name} can be sold from {new Date(heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.</b> <span className="small muted">It&apos;s in an open Kibble Odds market, so it can&apos;t change hands until that market is settled: people betting on it are counting on that.</span></span>
+                <span className="body"><b>{pet.name} can be sold from {new Date(heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.</b> <span className="small muted">It&apos;s in an open Kibble Odds market, so it can&apos;t change hands before then: people betting on it are counting on that.</span></span>
               ) : (
                 <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%" }} onClick={() => { setPrice(String(Math.max(0.1, Math.round(bookN * 1.5 * 100) / 100))); setSheet("list"); }}>List {pet.name} for sale</button>
               )
             ) : (
               <>
-                {priceN !== null && heldUntil && <span className="body"><b>{pet.name} can be bought from {new Date(heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.</b> <span className="small muted">It&apos;s in an open Kibble Odds market, so it can&apos;t change hands until that market is settled. You can still make an offer now.</span></span>}
+                {priceN !== null && heldUntil && <span className="body"><b>{pet.name} can be bought from {new Date(heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.</b> <span className="small muted">It&apos;s in an open Kibble Odds market, so it can&apos;t change hands before then. You can still make an offer now.</span></span>}
                 {priceN !== null && !heldUntil && <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%", minHeight: 56, fontSize: 18 }} onClick={buy} disabled={busy !== null}>{busy === "buy" ? "Buying…" : `Buy ${pet.name} · ${fmt(priceN, 2)} NEAR`}</button>}
                 <button type="button" className="kb-btn kb-btn--secondary" style={{ width: "100%" }} onClick={() => { setAmount(String(presets[0])); setSheet("offer"); }} disabled={!live}>{live ? "Make an offer" : "Offers open with the new market"}</button>
               </>

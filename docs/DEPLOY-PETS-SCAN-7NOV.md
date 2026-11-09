@@ -1,5 +1,7 @@
 # Deploy: pets fixes from the 7 Nov forensic scan
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Code commit `0798caa`. Reproducible build (`cargo near build reproducible-wasm`):
 
 | Contract | Wasm | Size | Code hash (bs58) |

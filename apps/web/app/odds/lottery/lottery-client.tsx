@@ -148,7 +148,7 @@ function Board({ week, pets, pick, onPick, open }: { week: LotteryWeek; pets: Re
               <span className="lt-pet">{p?.img ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={p.img} alt="" width={40} height={40} loading="lazy" /> : <i aria-hidden="true">🐾</i>}<b>{p?.name ?? `Pet #${r.id}`}</b><small>#{r.id}</small></span>
               <span className="lt-num">{r.t.toString()}</span>
               <span className="lt-bar"><i style={{ width: `${Math.min(100, share)}%` }} /><small>{share.toFixed(1)}%</small></span>
-              <span className="lt-pay">{r.pay === null ? <em>No ticket yet: if drawn, its first tickets share the whole pot</em> : <><b>{near(r.pay)} NEAR</b> each</>}</span>
+              <span className="lt-pay">{r.pay === null ? <em>{open ? "No ticket yet: if drawn, its first tickets share the whole pot" : "No ticket: if drawn, the pot rolls over"}</em> : <><b>{near(r.pay)} NEAR</b> each</>}</span>
             </button></li>
           );
         })}
@@ -358,7 +358,7 @@ function Rules() {
         <li><b>The drawn pet&apos;s tickets</b> share {POT}% of the week&apos;s sales, plus any rollover, equally per ticket. {FEE}% of every week&apos;s sales is Kibble&apos;s fee, fixed in the contract and taken at every draw. Nobody on the drawn pet: the whole prize rolls into next week&apos;s pot, with no second fee on it (rounding dust rolls over too).</li>
         <li><b>Winners are paid</b> by Kibble&apos;s server within the hour of the draw, straight to their wallets; any winner can also claim from this page sooner.</li>
       </ol>
-      <p className="lt-small lt-muted">Can it be rigged? The pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners. The admin can change only the price and the draw delay of weeks not yet open, and where the fee goes. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose.</p>
+      <p className="lt-small lt-muted">Can it be rigged? The pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners. The admin can change only the price and the draw delay of weeks not yet open, and where the fee goes; like the other contracts, this one can still be upgraded by its full-access key. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose.</p>
     </section>
   );
 }

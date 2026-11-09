@@ -21,7 +21,7 @@ Never send `website`; it is a spam trap. Generate `requestId` once with `uuidgen
 
 ## Description (idea field, 20–2000 characters)
 
-Current draft, 1,995 characters:
+Current draft, 2,000 characters with paragraph breaks (recount before sending):
 
 > Kibble is a digital pet that is alive because it pays its own bills.
 >
@@ -95,7 +95,7 @@ Source: https://nearhackathon.com/HACKATHON.md. It says dates and rules may chan
 - [ ] **RHEA tests, 13 Nov** (real money, so yours; tell Claude when each is sent and it checks the result):
   - **Adopt one pet through RHEA:** /adopt → Another chain → one of the "via RHEA" coins (AVAX, MON, BERA, XPL, or ETH on Robinhood Chain), from an EVM wallet holding about $3 of it. Claude watches the order land and the pet mint.
   - **Stake on Earn:** "Stake NEAR with RHEA", stake 0.1 NEAR from your NEAR wallet, then try the instant swap back on part of it.
-  - **A pet save into rNEAR** (after Claude has moved savings to rNEAR, from 10 Nov): save at least 1 NEAR into a pet's jar on its page (a new jar starts at 1 NEAR), so the first rNEAR stake is proven on chain.
+  - **A pet save into rNEAR** (after savings have moved to rNEAR, planned about 9 Nov): save at least 1 NEAR into a pet's jar on its page (a new jar starts at 1 NEAR), so the first rNEAR stake is proven on chain.
 
 ### Claude does, on the day (14 Nov morning)
 - [ ] Re-read the live HACKATHON.md and diff it against these rules.

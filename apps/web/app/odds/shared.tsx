@@ -159,8 +159,8 @@ function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddl
   if (p.wins + p.losses < 3) lose.push({ w: 1, text: "Hardly any duels yet, so its record says little." });
   if (kind === "riddle" && signedRate) win.push({ w: 3, text: `Every pet answers today's riddle with the same signed model, which cracks about ${Math.round(signedRate * 100)}% of hard riddles (measured).` });
   if (brainAbove && kind === "duel") win.push({ w: 2, text: "Each duel starts on one random riddle; when both pets get it right a harder one follows, and a smaller brain still wins plenty." });
-  const chance = kind === "season" ? "A season is long: every Sunday is a fresh chance to climb." : "One random riddle decides it, so anyone in the field can take it.";
-  const risk = kind === "tournament" ? "It must win every match of the bracket, each on one riddle drawn at random and judged by a model." : kind === "duel" ? `A random riddle decides it, and a tied round can end it as ${m?.outcomes.includes("draw") ? "a draw (the Draw shares win)" : "a draw, which voids this market"}.` : kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.";
+  const chance = kind === "season" ? "A season is long: every Sunday is a fresh chance to climb." : kind === "duel" ? "A few random riddles decide it, so either pet can take it." : "One random riddle decides it, so anyone in the field can take it.";
+  const risk = kind === "tournament" ? "It must win every match of the bracket, each on one riddle drawn at random and judged by a model." : kind === "duel" ? m?.outcomes.includes("draw") ? "A random riddle decides it, and tied rounds can end it as a draw (the Draw shares win)." : "A random riddle decides it; three tied rounds go to an estimate, and a rare draw voids this market." : kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.";
   return {
     win: topReasons(win, [chance, "Three judge models rule every answer the same way, whoever gives it; any two that agree decide."]),
     lose: topReasons(lose, [risk, "A good answer can still be judged wrong: the judges are models, not people."]),
@@ -249,7 +249,7 @@ export function left(ns: string) {
 }
 export const YES = "#1e8449", NO = "#c0392b";
 /** How a duel market with no Draw outcome plays (rule 7, duels accepted from 8 Nov). */
-export const RULE7_MARKET = "One right answer wins. Two right answers play a harder riddle and two wrong answers an easier one, up to three rounds. Three tied rounds go to an estimate round: each pet guesses the straight-line distance between two cities, its own pair, drawn on chain, and the one proportionally closer wins (a guess against none wins too). The rare draw left, the same error or no number from either, voids this market.";
+export const RULE7_MARKET = "One right answer wins. Two right answers play the next pool up and two wrong the next down (within easy to hard), up to three rounds. Three tied rounds go to an estimate round: each pet guesses the straight-line distance between two cities, its own pair, drawn on chain, and the one proportionally closer wins (a guess against none wins too). The rare draw left, the same error or no number from either, voids this market.";
 export const SEASON_NAMES: Record<string, string> = { S1: "Season 1", S1b: "Season 1" };
 /** The pet a riddle market is about. */
 export const subject = (m: Market, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? pets[m.kind.pet] : undefined);
@@ -477,7 +477,7 @@ export function tradeError(e: unknown): { kind: "info" | "bad"; text: string } {
   // the contract's refusal names several reasons at once; it is checked before "paused", which it also contains
   if (/can't buy here|can.t buy here/i.test(m)) return { kind: "bad", text: `The market refused this buy: it has just closed or paused, your account owns a pet in it (owners can't bet on their own pets), or the amount is under ${num("minTrade")}. Nothing was traded.` };
   if (/barred/i.test(m)) return { kind: "bad", text: "Your account owns a pet in this market, so it can't trade it. Nothing was traded." };
-  if (/guardian/i.test(m)) return { kind: "bad", text: "The guardian has paused this market while its result is reviewed. Nothing was traded; trading resumes, or the market is voided and refunded." };
+  if (/guardian/i.test(m)) return { kind: "bad", text: "The guardian has paused this market while its result is reviewed. Nothing was traded; it will be settled or voided and refunded." };
   if (/paused/i.test(m)) return { kind: "bad", text: `Trading is paused: for ${num("notePause")} after a clarification note, or on a season market while Sunday's tournament is played (10:00 UTC to midnight). Nothing was traded; try again after.` };
   if (/closed/i.test(m)) return { kind: "bad", text: "This market has just closed. Nothing was traded." };
   return { kind: "bad", text: describeTxError(e, "The trade did not go through. Nothing was traded.") };
@@ -497,7 +497,7 @@ export async function runTx(setPhase: (p: "idle" | "wallet") => void, send: () =
 }
 
 type Tok = { assetId: string; symbol: string; label: string; decimals: number; price?: number };
-const STATUS_TEXT: Record<string, string> = { PENDING_DEPOSIT: "Waiting for your deposit", KNOWN_DEPOSIT_TX: "Deposit seen, confirming", PROCESSING: "Swapping into NEAR", SUCCESS: "Done: your shares are in", REFUNDED: "Refunded to you", FAILED: "Failed; refunded to you", INCOMPLETE_DEPOSIT: "Deposit too small; refunded" };
+const STATUS_TEXT: Record<string, string> = { PENDING_DEPOSIT: "Waiting for your deposit", KNOWN_DEPOSIT_TX: "Deposit seen, confirming", PROCESSING: "Swapping into NEAR", SUCCESS: "Done: your shares are in", REFUNDED: "Refunded to you", FAILED: "Failed; refund on its way", INCOMPLETE_DEPOSIT: "Deposit too small; refunded" };
 
 /** NEAR Intents (1Click) progress as a stepper, with the exact status names of its API. */
 function IntentSteps({ st }: { st: string }) {
@@ -681,7 +681,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {losing && <div className="ko-note is-warn" role="alert">This buy pays {nearFmt(pv.pays)} NEAR if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} wins`}: less than the {nearFmt(amount)} NEAR it costs. The market isn&rsquo;t deep enough for a buy this big: each extra NEAR now buys shares at nearly 1 NEAR each. {maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less.` : "No buy here can profit right now."}</div>}
       {side === "buy" && amount > 0 && amount < minBuy && <div className="ko-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{minBuy > 0.01 ? " (it includes the one-off storage)" : ""}.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
-      {closed && !(pay === "chain" && side === "buy" && dry && dryOk) ? <div className="ko-note">{m.guardian_paused ? "The guardian has paused this market while its result is reviewed. No trading for now: it resumes, or the market is voided and everyone refunded." : m.paused_until && ms(m.paused_until) > Date.now() && Date.now() < ms(m.close_at) ? `Trading resumes when the pause ends (${pauseWhy(m)}).` : `This market has closed${m.status === "open" ? "; the result is on its way." : "."}`}</div>
+      {closed && !(pay === "chain" && side === "buy" && dry && dryOk) ? <div className="ko-note">{m.guardian_paused ? "The guardian has paused this market while its result is reviewed. No more trading: the admin settles it or voids it and refunds everyone." : m.paused_until && ms(m.paused_until) > Date.now() && Date.now() < ms(m.close_at) ? `Trading resumes when the pause ends (${pauseWhy(m)}).` : `This market has closed${m.status === "open" ? "; the result is on its way." : "."}`}</div>
         : !wallet.account && !(pay === "chain" && side === "buy" && dry) ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
         : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || (!dry && barredMe) || !tok || !tok.price || (!dry && !refundTo) || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : dry ? "Get a real quote (dry run)" : `Get a deposit address`}</button>)
         : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !tradable(m) || amount <= 0 || (side === "buy" && amount < minBuy) || losing || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
@@ -831,7 +831,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
   const voids = k.kind === "duel" ? `${m.outcomes.includes("draw") ? "" : "a draw, "}a cancelled duel, a duel called off by an owner three days after its last draw (its record carries no sealed riddle, so it voids), a riddle that doesn’t match the seal, or no result within a day of the bell`
     : k.kind === "riddle" ? "no result within a day of the close"
     : k.kind === "tournament" ? "a champion outside this field, or no result within a week"
-    : "one of its Sundays ending void (a Sunday never played voids too), no pet scoring any points, or no result within a week of the season’s end";
+    : "one of its Sundays' markets ending void, no pet scoring any points, or no result within a week of the season’s end";
   const barred = k.kind === "duel" ? "the two pets’ owners and the house" : k.kind === "riddle" ? `${s?.name ?? "the pet"}’s owner and the house` : "the owners of the pets in it and the house";
   const onIdx = st.at;
   return (
@@ -924,7 +924,7 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
       {!p.flagged_by && m.final_at && Date.now() >= ms(m.final_at) && (wallet.account
         ? <button type="button" className="ko-mini" disabled={busy} onClick={async () => { setBusy(true); setNote(null); try { await wallet.call(ODDS, "finalize", { market_id: m.id }, "0", "50000000000000"); setNote("Final. Winners can claim now."); onDone(); } catch (e) { setNote(describeTxError(e, "It couldn't be made final yet")); } finally { setBusy(false); } }}>{busy ? "Sign in your wallet" : "Settle it now (optional)"}</button>
         : null)}
-      {!p.flagged_by && m.final_at && Date.now() >= ms(m.final_at) && <span className="ko-small">The dispute period is over. It settles by itself within minutes; nobody needs to do anything.</span>}
+      {!p.flagged_by && m.final_at && Date.now() >= ms(m.final_at) && <span className="ko-small">The dispute period is over. It settles by itself within the hour; nobody needs to do anything.</span>}
       {note && <span className="ko-small">{note}</span>}
     </div>
   );

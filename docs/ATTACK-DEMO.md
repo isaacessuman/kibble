@@ -48,6 +48,8 @@ cd apps/web && node scripts/attack-demo.mjs --live
 - **Hold pets for a market:** a hold the admin can release.
 - **Award a prize:** only to the champion of a resolved Sunday market, once per market, at most 0.05 NEAR at a
   time and 0.2 NEAR a day.
+- **Run standing orders:** only between a pet's own bowl and jar, under rules the owner signed.
+- **Propose riddle pools:** public, in force a day later; it could propose a tiny pool or drop the estimate pool.
 
 See [TRUST.md](TRUST.md) for the full table.
 

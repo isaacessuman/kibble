@@ -1,5 +1,7 @@
 # Deploy: hired errands, the feed_daily job (2 Nov 2026)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 **Why.** Errands v2: an owner can hire another owner's pet (the sitter) to feed their pet every day
 for a few days. The arena holds the money, so the sitter never handles it: the target pet gets each
 day's food straight from escrow, and the sitter gets a tip for that day.

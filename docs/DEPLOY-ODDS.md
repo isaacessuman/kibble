@@ -1,5 +1,7 @@
 # Kibble Odds: deploying odds.kibble.near (not deployed yet)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Kibble Odds is the prediction and trading feature: share markets on duels and the Sunday tournament. The research and rules are in `docs/ODDS-RESEARCH.md`, the contract in `contracts/odds`, and the app in `apps/web/app/predict`, `apps/web/app/trade`, `lib/odds.ts` and `lib/odds-ops.ts`. The app is already live and shows "opening soon" until the contract below exists.
 
 Everything here is Isaac's to run, with the app's auto mode off: creating an account and deploying both need the keychain.

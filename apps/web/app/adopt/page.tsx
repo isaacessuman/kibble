@@ -354,7 +354,7 @@ export default function Adopt() {
                   <div className="ad-bill__sub"><dt>Minted to</dt><dd className="num">{wallet.account ?? "your wallet"}</dd></div>
                 </dl>
                 {!wallet.account && <div className="ad-prompts" aria-label="What your wallet will ask"><span>1 · connect</span><span>2 · sign in (free)</span><span>3 · sign the mint</span></div>}
-                <span className="small muted">Retire it and the bowl comes back to you (not while a duel, a job or an Odds market holds it).</span>
+                <span className="small muted">The contract&apos;s retire call returns the bowl to you (not while a duel, a job or an Odds market holds it); no button for it yet.</span>
               </div>
             )}
             {way === "code" && (
@@ -401,7 +401,7 @@ export default function Adopt() {
               <ul>
                 <li><b>On its own:</b> pay for its thoughts, at a price the contract sets by brain size.</li>
                 <li><b>With your signature:</b> a duel stake, a look, a savings jar, food for another pet.</li>
-                <li><b>Never:</b> send money anywhere else. Retire it and the kibble comes back to you.</li>
+                <li><b>Never:</b> pay anyone else. Only you can cash out its jar or retire it.</li>
               </ul>
             </div>
             <div className="ad-rules">

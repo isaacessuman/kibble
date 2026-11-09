@@ -1,5 +1,7 @@
 # Deploy: pet savings through rNEAR (RHEA Finance), 7 Nov 2026
 
+> **Status, 8 Nov 2026:** steps 1 to 3 are done; step 4 waits until the last jar is back, planned about 9 Nov.
+
 Code commit `78ea4e2`. Reproducible build (`cargo near build reproducible-wasm`):
 
 | Contract | Wasm | Size | Code hash (bs58) |

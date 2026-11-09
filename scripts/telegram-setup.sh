@@ -59,4 +59,4 @@ echo "Webhook: $OK1 · commands: $OK2 · description: $OK3"
 # 5. rebuild so the site and the function see the new variables
 netlify api createSiteBuild --data "{\"site_id\":\"${SITE_ID}\"}" >/dev/null 2>&1 && echo "Netlify: rebuild started (about two minutes)" || echo "Netlify: start a rebuild from the dashboard or push any commit"
 
-echo "Done. In a couple of minutes, open https://t.me/${BOT}?start=3 to get Judge's letter."
+echo "Done. In a couple of minutes, open the bot from your pet's page."

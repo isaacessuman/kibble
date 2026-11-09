@@ -94,7 +94,7 @@ function Body({ s }: { s: Stats }) {
       </section>
 
       <section className="st-tiles" aria-labelledby="st-tiles-h">
-        <h2 id="st-tiles-h" className="st-h2">Live numbers</h2>
+        <h2 id="st-tiles-h" className="st-h2">The numbers</h2>
         <div className="st-tiles__grid">
           {s.tiles.map((t) => (
             <article key={t.key} className="st-tile">
@@ -120,7 +120,7 @@ function Body({ s }: { s: Stats }) {
       <section className="st-treas" aria-labelledby="st-treas-h">
         <div className="st-sec-head">
           <h2 id="st-treas-h" className="st-h2">Four treasuries</h2>
-          <p className="st-muted">What each contract holds for Kibble right now, read live: fees collected, less what was paid out and withdrawn. Held, not profit.</p>
+          <p className="st-muted">What each contract held for Kibble when last counted: fees collected, less what was paid out and withdrawn. Held, not profit.</p>
         </div>
         <div className="st-shelf">
           {s.treasuries.map((t, i) => (

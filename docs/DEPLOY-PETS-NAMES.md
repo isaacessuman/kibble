@@ -1,5 +1,7 @@
 # Pets upgrade: unique names (27 Oct 2026)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Two pets can no longer share a name. Names compare without case, spaces, dashes or apostrophes, so "Mochi", "mochi" and "Mo-chi" are one name. Markets, duels and leaderboards show pets by name, and two pets called the same would be confusing in a market where you pick one of them to back.
 
 - New storage key `Names` (appended last): folded name → token id. No migration; the existing pets are indexed by `index_names` once after the deploy.

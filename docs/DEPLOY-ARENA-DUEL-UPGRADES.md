@@ -1,5 +1,7 @@
 # Arena duel upgrades: judge panel, no farming, market freeze, auto-accept (built 31 Oct, NOT deployed)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 One deploy that carries **sudden death** (docs/DEPLOY-ARENA-SUDDEN-DEATH.md, whose rules all still hold)
 and four more changes. It replaces that note's build: deploy **this** wasm, not `6cfGSF96…`.
 

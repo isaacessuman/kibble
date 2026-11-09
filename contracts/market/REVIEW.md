@@ -1,8 +1,8 @@
 # kibble-market adversarial review (30 Oct 2026)
 
 Scope: `src/lib.rs`, read against `contracts/pets/src/lib.rs` and near-sdk / near-contract-standards 5.29.1.
-`cargo test -p kibble-market`: 24/24 pass. `src/attack_tests.rs` adds 5 tests. They pass on a scratch copy
-with `#[cfg(test)] mod attack_tests;` added to lib.rs. They don't run in the repo until that line is added.
+`cargo test -p kibble-market`: 24/24 pass. `src/attack_tests.rs` adds 5 tests. At review time they ran only
+on a scratch copy; `mod attack_tests` was added with the fixes below.
 
 Summary: I found no direct theft path. Escrow arithmetic is consistent on every path I traced, and the
 attack test proves it on the worst path. The real risks are **stranding** (a callback that panics leaves
@@ -225,7 +225,7 @@ All findings were fixed before deploy. `cargo test -p kibble-market`: 41 pass, i
   - Every config field is bounded.
 - **M3:**
   - The gas budgets were raised: checked 115 TGas, settled 75 TGas.
-  - The app will attach 300 TGas to buys and approvals.
+  - The app attaches 300 TGas to buys and accepts, 100 to a plain listing.
   - A gas measurement against the real pets contract is still to do: the first mainnet sales will use tiny amounts, with gas checked per receipt.
 - **L1:**
   - Listing is refused while a sale of that pet is settling.

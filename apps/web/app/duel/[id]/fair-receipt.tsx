@@ -105,7 +105,7 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
     <section className="sp-card sp-receipt" aria-labelledby="sp-rc-title">
       <div className="sp-rc-head">
         <span id="sp-rc-title" className="sp-rc-title">Duel #{duelId} · fair-play receipt</span>
-        <span className="sp-rc-sub">Nobody at Kibble, and no owner, picks the winner. Each pet answers alone in a sealed NEAR AI enclave, {!s.rounds?.length && !s.decision ? "a referee model reads both answers and picks the winner" : "judge models say only whether each answer is right"}, and arena.kibble.near pays out only when every signature below checks.{RULE_LINE[t.rule ?? 0] ? ` ${RULE_LINE[t.rule ?? 0]}` : ""}</span>
+        <span className="sp-rc-sub">Nobody at Kibble, and no owner, picks the winner. Each pet answers alone in a sealed NEAR AI enclave, {!s.rounds?.length && !s.decision ? "a referee model reads both answers and picks the winner" : "judge models say only whether each answer is right"}, and arena.kibble.near pays out only when every signature checks.{RULE_LINE[t.rule ?? 0] ? ` ${RULE_LINE[t.rule ?? 0]}` : ""}</span>
       </div>
       <div className="sp-rc-body">
         {lines.map((l) => row({ k: l.key, label: l.label, value: l.value, href: l.href ?? `/duel/${duelId}/proof#${l.key}` }))}
@@ -113,7 +113,7 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
         {row({ k: "settled", label: "Paid by arena.kibble.near", value: t.tx ? `tx ${short(t.tx)}` : "on chain", href: t.tx ? `https://nearblocks.io/txns/${t.tx}` : `https://nearblocks.io/address/${ARENA}`, ext: true })}
       </div>
       <div className="sp-rc-foot">
-        <span className="sp-rc-stamp">{checks ? (allOk ? `All ${signedCount} signatures and every riddle draw check against the arena` : "Something didn't check · see the ✗ lines") : "No one at Kibble can change a line"}</span>
+        <span className="sp-rc-stamp">{checks ? (allOk ? `All ${signedCount} signatures and the riddle draws listed check against the arena` : "Something didn't check · see the ✗ lines") : "No one at Kibble can change a line"}</span>
         <div className="sp-rc-actions">
           <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" onClick={run} disabled={busy}>{busy ? "Checking on NEAR…" : checks ? "Check again" : "Check it in my browser"}</button>
           <a className="kb-btn kb-btn--secondary kb-btn--sm" href={`/duel/${duelId}/proof`}>How this duel was decided →</a>

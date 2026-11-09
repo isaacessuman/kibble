@@ -1,5 +1,7 @@
 # Deploy: pets v18.2, unbiased birth rolls (3 Nov)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 **Deployed 3 Nov 2026** by Isaac, transaction `GfCe4S9p9J4n2Y1jG5RAuw6kEbTX7NBvaBPL8hkbJcPA`; the code hash on chain is `HTCsQAzuv4F8Nv9ha6Z9cxGo9uKfTe1sZpdi9Q1LG6N6`, built at commit `80de149`. A code-only upgrade of
 `pets.kibble.near`: no init call, no migration, no stored struct changed, no new storage key, no method
 added or removed. Everything but the birth roll behaves exactly as v18.1.

@@ -1,5 +1,7 @@
 # Arena: the duel judge, bigger pools, weekly pool proposals (built 30 Oct, NOT deployed)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 One deploy, three changes: the duel judge (below), riddle pools of up to 4096 riddles each (was 256), and
 `propose_riddle_pools` so the server can register each week's bank.
 

@@ -1,5 +1,7 @@
 # Arena: personal duels (built 3 Nov, deployed 3 Nov: tx 5Gm3NTHT…)
 
+> **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
+
 Same-size pets drew six duels of six (3 Nov): both answer with one model, one fixed prompt, at
 temperature 0, so they give the same answer, and only the pet id label differs. Isaac chose two changes
 (3 Nov), both in this release, for duels **accepted once the new answer keys are in force**:
