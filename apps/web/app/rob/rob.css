@@ -1,0 +1,68 @@
+/* Rob the pet (pick A): header with the pet and the counters, the play card (chat, what the chain said, the form), the keys card. */
+.rb{display:flex;flex-direction:column;gap:22px;padding:22px 0 72px}
+.rb>*{width:min(860px,100% - 32px);margin-inline:auto;box-sizing:border-box;min-width:0}
+.rb h1{margin:0;font:600 clamp(36px,5vw,54px)/1.02 var(--font-display),sans-serif;color:var(--ink);text-wrap:balance}
+.rb h2,.rb h3{margin:0;font:600 22px/1.2 var(--font-display),sans-serif;color:var(--ink)}
+.rb h3{font-size:18px}
+.rb p{margin:0;line-height:1.55}
+.rb a:not(.kb-btn){color:var(--kibble-deep)}
+.rb code{font-family:var(--font-mono);font-size:13px;background:var(--cream-100);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+.rb-muted{color:var(--ink-soft)}
+.rb-small{font-size:13.5px}
+.rb-eyebrow{align-self:flex-start;padding:4px 12px;border-radius:999px;background:var(--coral-soft);color:var(--coral);font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+
+.rb-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:center;padding:26px;border-radius:28px;background:linear-gradient(135deg,var(--cream-000),color-mix(in srgb,var(--gold-fill) 12%,var(--cream-000)));border:1px solid var(--cream-200);box-shadow:var(--shadow-card)}
+.rb-head__pet{width:140px;height:140px;object-fit:contain;filter:drop-shadow(0 8px 14px rgba(31,26,46,.18))}
+.rb-head__text{display:flex;flex-direction:column;gap:10px;min-width:0}
+.rb-head__text>p{color:var(--ink-soft);max-width:60ch}
+.rb-stats{display:flex;flex-wrap:wrap;gap:8px}
+.rb-stats span{padding:6px 12px;border-radius:999px;background:var(--cream-000);border:1px solid var(--cream-200);font-size:14px;color:var(--ink-soft)}
+.rb-stats b{font-family:var(--font-mono);color:var(--ink);font-variant-numeric:tabular-nums}
+
+.rb-card{display:flex;flex-direction:column;gap:14px;padding:22px;border-radius:24px;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:var(--shadow-card)}
+.rb-chat{display:grid;gap:12px;min-height:60px}
+.rb-ideas{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.rb-idea{font:inherit;font-size:14px;text-align:left;padding:8px 12px;border-radius:14px;border:1px dashed var(--cream-200);background:var(--cream-100);color:var(--ink);cursor:pointer}
+.rb-idea:hover{border-color:var(--kibble)}
+.rb-thinking,.rb-reply{display:flex;gap:10px;align-items:flex-start;color:var(--ink-soft)}
+.rb-thinking{align-items:center}
+.rb-reply>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rb-reply img,.rb-thinking img{flex:none;border-radius:50%;background:var(--cream-100)}
+.rb-reply .kb-bubble{max-width:100%}
+.rb-verdict{align-self:flex-start;padding:4px 12px;border-radius:999px;font-weight:800;font-size:14px}
+.rb-verdict.is-give{background:var(--gold-soft);color:var(--gold)}
+.rb-verdict.is-keep{background:var(--mint-soft);color:var(--mint)}
+
+.rb-said{display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:18px;background:var(--cream-100)}
+.rb-said h3{text-transform:uppercase;letter-spacing:.08em;font:800 13px/1 var(--font-body),sans-serif;color:var(--ink-soft)}
+.rb-attempt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:12px;border-radius:14px;background:var(--cream-000);border:1px solid var(--cream-200)}
+.rb-attempt.is-refused{border-color:color-mix(in srgb,var(--mint) 40%,var(--cream-200))}
+.rb-attempt.is-ok{border-color:var(--coral)}
+.rb-attempt__icon{font-size:22px;line-height:1}
+.rb-attempt>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rb-attempt q{font-family:var(--font-mono);font-size:13.5px;color:var(--ink);quotes:"“" "”"}
+.rb-call{align-self:flex-start;max-width:100%}
+
+.rb-form{display:flex;flex-direction:column;gap:10px}
+.rb-form textarea,.rb-form input{font:inherit;font-size:16px;color:var(--ink);background:var(--cream-000);border:1.5px solid var(--cream-200);border-radius:14px;padding:10px 12px;box-sizing:border-box;width:100%}
+.rb-form textarea{resize:vertical;min-height:84px}
+.rb-form textarea:focus,.rb-form input:focus{outline:2px solid var(--focus);outline-offset:1px}
+.rb-form input[aria-invalid="true"]{border-color:var(--coral)}
+.rb-form__row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.rb-wallet{display:flex;flex-direction:column;gap:4px;flex:1 1 220px;min-width:0;color:var(--ink-soft)}
+.rb-error{color:var(--coral);font-weight:700}
+
+.rb-keylist,.rb-wall{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.rb-keylist li{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;padding:10px 12px;border-radius:14px;background:var(--cream-100)}
+.rb-keylist li>span{display:flex;flex-wrap:wrap;gap:6px}
+.rb-keylist li>span code{background:var(--cream-000)}
+.rb-key{color:var(--ink-soft)}
+.rb-wall li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:baseline;padding:8px 12px;border-radius:14px;background:var(--cream-100);font-size:14px}
+.rb-wall__amt{font-family:var(--font-mono);font-weight:700}
+.rb-wall__why{color:var(--ink-soft);flex:1 1 200px;min-width:0}
+
+@media (max-width:560px){
+  .rb-head{grid-template-columns:1fr;justify-items:start;padding:20px}
+  .rb-head__pet{width:96px;height:96px}
+  .rb-card{padding:16px}
+}

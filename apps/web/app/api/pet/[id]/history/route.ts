@@ -30,6 +30,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     .filter((m) => !memory.ownerSince || m.at >= memory.ownerSince)
     .slice(-12)
     .filter((m) => !m.content.startsWith("[asleep]"))
-    .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" && (m.verified === false || m.cost === "0") ? "free, unproven" : undefined, chatId: m.role === "assistant" ? m.chatId : undefined }));
+    .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" && (m.verified === false || m.cost === "0") ? "free, unproven" : undefined, chatId: m.role === "assistant" ? m.chatId : undefined , ...(m.sealed ? { sealed: true } : {})}));
   return NextResponse.json({ history }, { headers: { "Cache-Control": "private, no-store" } });
 }

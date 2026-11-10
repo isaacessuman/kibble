@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { BriefLine } from "./brief";
 import { Badge, Button } from "@/components/kibble";
 
 export type Cost = "free" | "wallet" | "funds";
@@ -19,7 +20,38 @@ export type Stop = {
   costNote?: string;
   tracks: string[];
 };
-export type Track = { key: string; label: string; icon: string; claim: string; where?: string };
+export type Track = { key: string; label: string; icon: string; claim: string; where?: string; brief?: BriefLine[]; repo?: string };
+const STATUS = { yes: "Yes", partly: "Partly", no: "Not yet" } as const;
+
+/** The picked track's brief, line by line (Isaac's pick A, 10 Nov). */
+function Brief({ track }: { track: Track | undefined }) {
+  if (!track?.brief?.length) return <p className="small muted jd-brief__hint">Pick a track to see its brief, line by line, with what answers each line and where to check it.</p>;
+  const href = (h: string) => (h.startsWith("repo:") ? `${track.repo}/blob/main/${h.slice(5)}` : h);
+  return (
+    <div className="jd-brief">
+      <h3 className="jd-brief__title">The brief, line by line</h3>
+      <ul className="jd-brief__list">
+        {track.brief.map((b) => (
+          <li key={b.line} className={`jd-brief__row is-${b.status}`}>
+            <span className={`jd-brief__pill is-${b.status}`}>{STATUS[b.status]}</span>
+            <div className="jd-brief__body">
+              <b>&ldquo;{b.line}&rdquo;</b>
+              <span className="small">{b.answer}</span>
+              {b.proof.length > 0 && (
+                <span className="jd-brief__proof small">
+                  {b.proof.map((p) => {
+                    const h = href(p.href);
+                    return <a key={p.label} href={h} {...(h.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>{p.label} ↗</a>;
+                  })}
+                </span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export const CHAPTERS = ["Meet a pet", "Watch it live", "Own it, check it"] as const;
 const COST: Record<Cost, string> = { free: "Free, no wallet", wallet: "Needs a wallet", funds: "Needs real funds" };
@@ -113,6 +145,7 @@ export function JudgesTour({ stops, tracks }: { stops: Stop[]; tracks: Track[] }
           <p className="small jd-lights__claim" aria-live="polite">
             {picked ? <><b>{picked.label}.</b> {picked.claim}{picked.where ? <> Also: {picked.where}.</> : null}</> : "Every stop proves something; a track narrows it to the ones its judges care about."}
           </p>
+          <Brief track={picked} />
         </div>
       </section>
 

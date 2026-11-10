@@ -10,6 +10,8 @@ import { getPetView, type PetView } from "./near";
 
 export type StoredMessage = {
   role: "user" | "assistant"; content: string; at: number; cost?: string; chatId?: string;
+  /** a sealed chat turn: the words were encrypted to the enclave, so Kibble only keeps this placeholder */
+  sealed?: boolean;
   /** the enclave's receipt for an assistant reply */
   model?: string; signing_address?: string; signature?: string; kind?: string; tokens?: { prompt: number; completion: number };
   /** the signed text, whether it checked out against the attested key, and why not if it did not */

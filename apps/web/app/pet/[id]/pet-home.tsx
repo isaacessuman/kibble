@@ -28,8 +28,9 @@ import { accountToken, cachedToken, forgetToken, guestOwnerToken, paidToken, wal
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 import { nearAiVerifyUrl } from "@/lib/near-ai-verify";
+import { preferSealed, sealedPreferred, sendSealed, withSealedCopies, type EnclaveKey } from "./sealed-chat";
 
-type Msg = { from: "pet" | "you"; text: string; cost?: string; chatId?: string; errandHref?: string };
+type Msg = { from: "pet" | "you"; text: string; cost?: string; chatId?: string; errandHref?: string; sealed?: boolean };
 
 /** The pet home, "Cozy Den" (Isaac, 1 Nov): the pet in its room, three vitals, four tabs (Talk, Money,
  *  Life, Style) and one action bar (Feed, Talk, Play). Every reply is a real thought in a NEAR AI Cloud
@@ -119,6 +120,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     }
   };
   const [msgs, setMsgs] = useState<Msg[]>(history);
+  // sealed chat (Isaac's pick A, 10 Nov): the owner's choice, remembered on this device
+  const [sealedOn, setSealedOn] = useState(false);
+  const [enclave, setEnclave] = useState<EnclaveKey | null>(null);
+  useEffect(() => { setSealedOn(sealedPreferred()); }, []);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(lastReceipt);
@@ -151,7 +156,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     let gone = false;
     fetch(`/api/pet/${initial.id}/history`, { headers: { Authorization: `Bearer ${access.token}` }, cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { history?: Msg[] } | null) => { if (!gone && d?.history) setMsgs((now) => (now.length > d.history!.length ? now : d.history!)); })
+      .then((d: { history?: Msg[] } | null) => { if (!gone && d?.history) { const h = withSealedCopies(d.history); setMsgs((now) => (now.length > h.length ? now : h)); } })
       .catch(() => undefined);
     return () => { gone = true; };
   }, [access?.kind, access?.token, initial.id]);
@@ -270,12 +275,22 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     if (!text || mood === "asleep" || busy) return;
     setDraft("");
     setError(null);
-    setMsgs((m) => [...m, { from: "you", text }]);
+    const seal = sealedOn && access?.kind === "owner";
+    setMsgs((m) => [...m, { from: "you", text, ...(seal ? { sealed: true } : {}) }]);
     setBusy(true);
     try {
-      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: pet.id, text, token: access?.token }) });
-      const d = await r.json();
-      if (r.status === 403) {
+      let r: { ok: boolean; status: number }, d;
+      if (seal) {
+        const out = await sendSealed(pet.id, access!.token, text);
+        r = { ok: out.status >= 200 && out.status < 300, status: out.status };
+        d = out.d as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        setEnclave(out.key);
+      } else {
+        const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: pet.id, text, token: access?.token }) });
+        r = res;
+        d = await res.json();
+      }
+      if (r.status === 403 && !/sealed chat/i.test(d.error ?? "")) {
         forgetToken(pet.id);
         setAccess(null);
       }
@@ -283,7 +298,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       if (r.status === 429) throw new Error(d.error ?? `${pet.name} needs a rest. Come back in a little while.`);
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       if (typeof d.messagesLeft === "number" && d.messagesLeft >= 0) setAccess((a) => (a ? { ...a, left: d.messagesLeft } : a));
-      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: d.proven === false ? "free, unproven" : `-${thoughtNear(level)} NEAR`, chatId: d.chatId, errandHref: typeof d.errandHref === "string" ? d.errandHref : undefined }]);
+      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: d.proven === false ? "free, unproven" : `-${thoughtNear(level)} NEAR`, chatId: d.chatId, errandHref: typeof d.errandHref === "string" ? d.errandHref : undefined, ...(seal ? { sealed: true } : {}) }]);
       speech.speak(d.reply);
       absorb(d.pet);
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
@@ -437,6 +452,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           <div className="den__msgs">
             {msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own bowl. Only {pet.name}&apos;s owner sees the chat; visitors see the town&apos;s lines.</p>}
             {msgs.map((m, i) => {
+              if (m.sealed) return <div key={i} className={`den__sealed den__sealed--${m.from}`}><ChatBubble from={m.from} cost={m.cost}><span className="den__lock" aria-label="Sealed">🔒</span> {m.text}</ChatBubble></div>;
               const sys = m.from === "you" ? m.text.match(/^\[(.+?)\]\s*(.*)$/s) : null;
               if (sys && /^You bump into|^You visited|^You drop|says, bumping/.test(sys[1])) return <span key={i} className="small muted den__aside">{sys[1].replace(/\.$/, "")}</span>;
               if (sys && /^A visitor/.test(sys[1])) return <ChatBubble key={i} from="you" cost={m.cost}><span className="label" style={{ marginRight: 8, opacity: .8 }}>Visitor</span>{sys[2]}</ChatBubble>;
@@ -511,11 +527,22 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             </div>
           )}
           <form className="den__say" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            {isOwner && (
+              <button type="button" className={`den__sealbtn${sealedOn ? " is-on" : ""}`} aria-pressed={sealedOn} onClick={() => { preferSealed(!sealedOn); setSealedOn(!sealedOn); }}
+                title={sealedOn ? "Sealed: encrypted in this browser to the enclave" : "Turn on Sealed: encrypt your messages to the enclave"}>
+                <span aria-hidden="true">🔒</span> Sealed <span className="den__sealbtn__dot" aria-hidden="true" />
+              </button>
+            )}
             <label htmlFor="say" className="sr-only">Message {pet.name}</label>
             <input ref={sayRef} className="input" id="say" placeholder={mood === "asleep" ? `${pet.name} is asleep` : access ? `Say something to ${pet.name}` : `Sign in or pay to talk to ${pet.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={mood === "asleep" || !access} />
             <MicButton petId={pet.id} token={access?.token} disabled={mood === "asleep" || busy || !access} onText={(t) => send(t)} onError={setError} />
             <Button type="submit" disabled={mood === "asleep" || busy || !access}>{busy ? "Thinking" : "Send"}</Button>
           </form>
+          {isOwner && sealedOn && (
+            <p className="small den__sealnote">
+              <span aria-hidden="true">🔒</span> Sealed: your words are encrypted in this browser to the attested enclave{enclave ? <> <code title={enclave.signingAddress}>{enclave.signingAddress.slice(0, 10)}…</code></> : null}, and the reply is encrypted back to this browser. Kibble&apos;s server can&apos;t read either, and {pet.name} won&apos;t remember it: only this browser keeps a copy. The thought is still charged with its enclave signature.
+            </p>
+          )}
           {speech.supported && access && (
             <div className="row small muted den__speech">
               <span>Hold the mic to talk: Whisper on NEAR AI Cloud turns your voice into text.{access.kind === "paid" ? " Each recording uses one paid message, its reply another." : ""}</span>

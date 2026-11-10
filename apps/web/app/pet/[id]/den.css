@@ -164,3 +164,21 @@ a.den__vital:hover,a.den__vital:focus-visible{background:var(--cream-100)}
 .den__refill{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border-radius:20px;background:var(--gold-soft);border:1px solid var(--cream-200)}
 .den__refill-ico{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--cream-000);font-size:22px}
 .born__room--den{background:var(--cream-100) url(/pets/rooms/den.webp) center 62%/cover}
+/* sealed chat (10 Nov) */
+.den__sealed{display:contents}
+.den__sealbtn{display:inline-flex;align-items:center;gap:6px;flex:none;padding:8px 12px;border-radius:999px;border:1px solid var(--cream-300,var(--cream-200));background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.den__sealbtn__dot{width:8px;height:8px;border-radius:50%;background:var(--cream-300,#ccc)}
+.den__sealbtn.is-on{background:#efe6fb;border-color:#b9a2e3;color:#4a3278}
+.den__sealbtn.is-on .den__sealbtn__dot{background:#7c5cc4}
+.den__sealbtn:focus-visible{outline:2px solid #7c5cc4;outline-offset:2px}
+.den__sealnote{margin:0;padding:8px 20px 12px;color:#4a3278;background:#f6f0fd;border-top:1px solid #e4d8f6}
+.den__sealnote code{font-size:12px}
+.den__sealed .kb-bubble{background:#efe6fb !important;color:#2f2050 !important;border-color:#cdb9ef !important}
+.den__lock{font-size:.9em}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .den__sealbtn.is-on{background:#3a2c57;border-color:#6d55a3;color:#e6dbfa}
+  :root:not([data-theme="light"]) .den__sealnote{background:#2a2140;color:#ddd0f5;border-top-color:#43355f}
+  :root:not([data-theme="light"]) .den__sealed .kb-bubble{background:#3a2c57 !important;color:#efe7fd !important;border-color:#5b4889 !important}}
+:root[data-theme="dark"] .den__sealbtn.is-on{background:#3a2c57;border-color:#6d55a3;color:#e6dbfa}
+:root[data-theme="dark"] .den__sealnote{background:#2a2140;color:#ddd0f5;border-top-color:#43355f}
+:root[data-theme="dark"] .den__sealed .kb-bubble{background:#3a2c57 !important;color:#efe7fd !important;border-color:#5b4889 !important}
+@media (max-width:640px){.den__sealnote{padding-left:14px;padding-right:14px}.den__sealbtn{padding:8px 10px}}

@@ -11,6 +11,8 @@ import { THOUGHT_TIERS, thoughtNear } from "./pets";
 import { FORMS, type Form } from "./care-rules";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 import { publishSnapshot } from "./nearfs";
+import { sealedKeyFor } from "./sealed";
+import { SEALED_TEXT, sealFor } from "./sealed-crypto";
 import { petNames, scrubPersonal } from "./privacy-filter";
 
 /* The brain: builds the pet's prompt from the words held on chain, thinks inside NEAR AI
@@ -115,17 +117,19 @@ export type ThoughtResult = {
   /** the diary snapshot committed with the charge, on NEARFS */
   memoryRoot: string | null;
   memoryCid: string | null;
+  /** a sealed turn: `reply` is the enclave's encrypted hex, for the owner's browser to open */
+  sealed?: boolean;
 };
 
 /** One chat completion by hand, keeping the exact bytes sent and received so the enclave's
     signature over them can be checked. `x-no-aliasing` keeps the model id as signed. */
-export async function completeRaw(body: Record<string, unknown>, timeoutMs = 60_000) {
+export async function completeRaw(body: Record<string, unknown>, timeoutMs = 60_000, extraHeaders: Record<string, string> = {}) {
   const apiKey = process.env.NEAR_AI_API_KEY;
   if (!apiKey) throw new Error("NEAR_AI_API_KEY is not set in .env");
   const requestBytes = Buffer.from(JSON.stringify(body), "utf8");
   const r = await fetch(`${BASE_URL}/chat/completions`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json", "Accept-Encoding": "identity", "x-no-aliasing": "true" },
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json", "Accept-Encoding": "identity", "x-no-aliasing": "true", ...extraHeaders },
     body: requestBytes,
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -145,7 +149,10 @@ export async function completeRaw(body: Record<string, unknown>, timeoutMs = 60_
     `gate`: runs holding the pet's lease, before the enclave is asked (a visitor's credit is checked there).
     `onCharged`: runs once the charge has landed, still holding the lease (the credit is spent there); it
     must not throw, and its failure never undoes the thought. */
-export type ThinkOptions = { budgetMs?: number; gate?: () => Promise<void>; onCharged?: () => Promise<void> };
+export type ThinkOptions = { budgetMs?: number; gate?: () => Promise<void>; onCharged?: () => Promise<void>; sealed?: Sealed };
+/** A sealed chat turn (10 Nov): the owner's words, encrypted in their browser to `modelKey` (the attested enclave
+    key, lib/sealed.ts), and the browser's own public key, which the enclave encrypts the reply to. */
+export type Sealed = { message: string; clientKey: string; modelKey: string };
 
 /** The pet's lease: short, renewed while the thought runs, so a run the platform kills frees the pet within
     about 45 s instead of the 130 s the old lease held it for ("still answering" for two minutes, 5 Nov scan). */
@@ -237,11 +244,24 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   const private_ = from === "owner";
   const context = private_ ? memory : { ...memory, summary: "", ownerName: undefined };
   const system = systemPrompt(pet, context, waking, onChain, form);
-  const messages = [
+  const sealed = opts.sealed;
+  if (sealed) {
+    // only the owner's own words can be sealed: a visitor is answered from public context in plain text
+    if (!private_) throw new Error("Only the owner can use a sealed chat.");
+    const key = await sealedKeyFor(model);
+    if (!key) throw new Error("The enclave's key couldn't be checked just now. Try again in a minute, or turn Sealed off.");
+    if (key.publicKey.toLowerCase() !== sealed.modelKey.replace(/^0x/i, "").toLowerCase()) throw new Error("The enclave's key has changed since this page fetched it. Send it again.");
+  }
+  const plainMessages = [
     { role: "system" as const, content: system },
     ...(private_ ? memory.messages.filter((m) => !memory.ownerSince || m.at >= memory.ownerSince) : publicTurns(memory.messages)).slice(-12).map((m) => ({ role: m.role, content: m.content })),
     { role: "user" as const, content: text },
   ];
+  // sealed: every field is encrypted to the enclave (it refuses a mix); the pet's own context by the server, the
+  // owner's new words as the browser sent them, which the server can't read
+  const messages = sealed
+    ? await Promise.all(plainMessages.map(async (m, i) => ({ role: m.role, content: i === plainMessages.length - 1 ? sealed.message : await sealFor(sealed.modelKey, m.content) })))
+    : plainMessages;
 
   // the payer must be able to pay before the model runs: an empty bowl or a spent daily cap would
   // otherwise get a free reply (the charge comes after the model call and would just fail)
@@ -275,9 +295,10 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
     temperature: 0.9,
     // NEAR AI Cloud extension: skip the thinking phase for a quick in-character reply
     chat_template_kwargs: { enable_thinking: false },
-  }, enclaveMs);
+  }, enclaveMs, sealed ? { "X-Signing-Algo": "ecdsa", "X-Client-Pub-Key": sealed.clientKey, "X-Model-Pub-Key": sealed.modelKey } : {});
   // the prompt root covers everything the enclave was sent: model, parameters and every message
   const promptRoot = sha256hex(requestBytes);
+  // sealed: the reply is hex only the owner's browser can open; it goes back to them as it came
   const reply = completion.choices[0]?.message?.content?.trim() || "...";
   const chatId = completion.id;
   const tokens = { prompt: completion.usage?.prompt_tokens ?? 0, completion: completion.usage?.completion_tokens ?? 0 };
@@ -314,8 +335,8 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   const visitorRoot = payer === petId || (await proofContract());
   const before = await loadMemory(petId);
   const turns: StoredMessage[] = [
-    { role: "user", content: text, at: Date.now(), ...(from ? { from } : {}) },
-    { role: "assistant", content: reply, at: Date.now(), cost: proven ? THOUGHT_COST_YOCTO.toString() : "0", chatId, model, tokens, promptRoot, ...(receipt ? { receipt } : {}), ...signature },
+    { role: "user", content: sealed ? SEALED_TEXT : text, at: Date.now(), ...(from ? { from } : {}), ...(sealed ? { sealed: true } : {}) },
+    { role: "assistant", content: sealed ? SEALED_TEXT : reply, ...(sealed ? { sealed: true } : {}), at: Date.now(), cost: proven ? THOUGHT_COST_YOCTO.toString() : "0", chatId, model, tokens, promptRoot, ...(receipt ? { receipt } : {}), ...signature },
   ];
   const updated = await appendMessages(petId, turns);
   // older turns the append pushed past the cap, put back if the charge fails
@@ -324,7 +345,7 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   if (!proven) {
     // free and marked unproven: nothing is charged, and no root is committed for a turn the chain can't back
     forget(`pet:${petId}`);
-    return { reply, chatId, model, cost: "0", pet, signature, tokens, promptRoot, promptSource, proven: false, receipt: null, memoryRoot: null, memoryCid: null };
+    return { reply, chatId, model, cost: "0", pet, signature, tokens, promptRoot, promptSource, proven: false, receipt: null, memoryRoot: null, memoryCid: null, ...(sealed ? { sealed: true } : {}) };
   }
 
   // the diary snapshot (v2: summary, events, tricks, the root before it, and the turns by hash only) goes on NEARFS;
@@ -411,6 +432,7 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
     receipt,
     memoryRoot,
     memoryCid,
+    ...(sealed ? { sealed: true } : {}),
   };
 }
 

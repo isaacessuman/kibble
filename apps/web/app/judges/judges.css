@@ -197,3 +197,25 @@
 .jd-also__more{margin:0}
 .jd-also__more a{color:var(--kibble-deep);font-weight:700}
 .jd-also__list a,.jd-strip a{margin-block:0}
+
+/* the brief, line by line (10 Nov) */
+.jd-brief{display:flex;flex-direction:column;gap:10px;margin-top:14px;text-align:left}
+.jd-brief__title{margin:0;font:600 20px/1.2 var(--font-display),sans-serif;color:var(--ink)}
+.jd-brief__hint{margin:12px 0 0}
+.jd-brief__list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.jd-brief__row{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:12px;align-items:start;padding:12px 14px;border-radius:16px;background:var(--cream-000);border:1px solid var(--cream-200)}
+.jd-brief__pill{justify-self:start;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:800;white-space:nowrap}
+.jd-brief__pill.is-yes{background:var(--mint-soft);color:var(--mint)}
+.jd-brief__pill.is-partly{background:var(--gold-soft);color:var(--gold)}
+.jd-brief__pill.is-no{background:var(--cream-100);color:var(--ink-soft)}
+.jd-brief__body{display:flex;flex-direction:column;gap:4px;min-width:0}
+.jd-brief__body b{color:var(--ink)}
+.jd-brief__proof{display:flex;flex-wrap:wrap;gap:4px 14px}
+.jd-brief__proof a{color:var(--kibble-deep);overflow-wrap:anywhere}
+@media (max-width:560px){.jd-brief__row{grid-template-columns:1fr;gap:6px}}
+
+/* what isn't true yet */
+.jd-limits{margin-top:14px;padding:14px 18px;border-radius:18px;background:var(--cream-100);border:1px dashed var(--cream-200)}
+.jd-limits__label{color:var(--coral)}
+.jd-limits ul{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:14.5px;line-height:1.5;color:var(--ink-soft)}
+.jd-limits b{color:var(--ink)}

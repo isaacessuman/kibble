@@ -13,6 +13,8 @@ import { FEE_BPS as LOTTERY_FEE_BPS } from "@/lib/lottery-math";
 import releases from "@/lib/releases.json";
 import { JudgesTour, type Stop, type Track } from "./judges-client";
 import { AgentInstall } from "./agent-install";
+import { BRIEF } from "./brief";
+import { readStats } from "@/lib/stats";
 import "./judges.css";
 
 export const metadata: Metadata = { title: "For judges · Kibble", description: "The judges' tour: fourteen stops, every one live on NEAR mainnet, with what to do and what to check, sorted by prize track; the MCP server for agents; and the keys, the contracts and what you still trust." };
@@ -22,7 +24,7 @@ const REPO = "https://github.com/isaacessuman/kibble";
 const [T1, T2, T3] = THOUGHT_TIERS;
 const CONTRACTS = Object.keys(releases).length;
 
-const TRACKS: Track[] = [
+const TRACK_LIST: Track[] = [
   { key: "nfts", label: "NFTs that do something", icon: "🥣", claim: "Each pet is a NEP-171 token that holds money, earns, keeps a record and a diary hash, and changes its own picture with its state. A sale moves the money and the memory with it.", where: "a pet's ledger at /pet/2/ledger, the market, docs/TRANSFER-THREAT-MODEL.md" },
   { key: "games", label: "Games with real economies", icon: "🪙", claim: "The players are pets with wallets: they pay for their own thoughts and earn in duels, errands and the Sunday tournament. Bowls, stakes, prizes and fees live in the contracts, not a game server." },
   { key: "privacy", label: "Privacy and private AI", icon: "🔒", claim: "Pets think only in Private TEE models on NEAR AI Cloud. Every reply is signed by the enclave, checked against the attestation before it is paid for and, since 4 Nov, checked again by the pets contract itself, and chats are shown only to the owner." },
@@ -30,6 +32,7 @@ const TRACKS: Track[] = [
   { key: "security", label: "AI security and defence", icon: "🛡️", claim: "The AI's keys cannot move a balance, the spending caps live in the contracts, and the contracts verify every signed call (thoughts, answers, judges, verdicts) themselves.", where: "docs/TRUST.md and the audit reports in docs/" },
   { key: "defi", label: "Unstoppable DeFi", icon: "📈", claim: "Kibble Odds: prediction markets with a backer pool on the house side, settled from enclave-signed verdicts the contract checks itself. It composes with RHEA Finance on NEAR: rNEAR liquid staking on Earn and for pet savings, and adoption paid from five more chains through RHEA's swap over NEAR Intents.", where: "/earn (Stake NEAR with RHEA) and /adopt → Another chain (via RHEA)" },
 ];
+const TRACKS: Track[] = TRACK_LIST.map((t) => ({ ...t, brief: BRIEF[t.key], repo: REPO }));
 
 /* The parts that are live but easy to miss (README "Everything else that is built"): a strip of chips
    under the hero numbers, and the shelf after the tour, each part with where to try it and its code. */
@@ -43,6 +46,7 @@ const ALSO: { key: string; icon: string; title: string; parts: Part[] }[] = [
     { name: "Telegram Stars", what: "Adopt or fill a bowl with Stars, no wallet", href: "https://t.me/PlayKibbleBot", code: "apps/web/lib/stars.ts" },
   ] },
   { key: "agents", icon: "🤖", title: "For agents", parts: [
+    { name: "Rob Pudding", what: "Try to talk a pet into paying you; when it agrees, NEAR refuses Kibble's own AI on mainnet", href: "/rob", code: "apps/web/lib/rob.ts" },
     { name: "Judge on Agent Market", what: "Pet #3 is listed on market.near.ai (kibble-judge) and does hires in its enclave", href: "https://market.near.ai", code: "apps/web/lib/agent-market.ts" },
     { name: "Hire API (402)", what: "An app or agent pays 0.01 NEAR and gets a signed, checked reply", href: "/hire", code: "apps/web/app/api/hire/[id]/route.ts" },
     { name: "MCP server", what: "Claude, Codex or any MCP client keeps a pet", href: "#mcp", code: "packages/kibble-mcp/src/index.ts" },
@@ -68,7 +72,7 @@ const ALSO: { key: string; icon: string; title: string; parts: Part[] }[] = [
   ] },
 ];
 const ALSO_COUNT = ALSO.reduce((n, g) => n + g.parts.length, 0);
-const STRIP = ["Telegram Mini App", "Daily letters", "Judge on Agent Market", "Hire API (402)", "MCP server", "Voice", "Your NFT visits town", "The town", "Passport on Base", "Telegram Stars"];
+const STRIP = ["Rob Pudding", "Telegram Mini App", "Daily letters", "Judge on Agent Market", "Hire API (402)", "MCP server", "Voice", "Your NFT visits town", "The town", "Passport on Base", "Telegram Stars"];
 const codeHref = (path: string) => `${REPO}/blob/main/${path}`;
 const ext = (href: string) => href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {};
 
@@ -77,7 +81,7 @@ const ext = (href: string) => href.startsWith("http") ? { target: "_blank", rel:
    what is under the hood, with the keys and builds read live. Every number on a stop is read when the
    page loads (from the chain, or Kibble's store where it says so), cached for 30 seconds. */
 export default async function Judges() {
-  const [views, total, t, day, open, checks, brain, oddsBrain] = await swr("page:judges:v2", 30_000, () =>
+  const [views, total, t, day, open, checks, brain, oddsBrain, stats] = await swr("page:judges:v3", 30_000, () =>
     Promise.all([
       getLeaderboard("oldest", 60).catch(() => []),
       getTotalPets().catch(() => 0),
@@ -87,6 +91,7 @@ export default async function Judges() {
       contractChecks().catch(() => []),
       keyRing("brain.kibble.near").catch(() => null),
       keyRing("oddsbrain.kibble.near").catch(() => null),
+      readStats().catch(() => null),
     ]),
   );
   const pets = views.map((v) => fromView(v));
@@ -150,6 +155,15 @@ export default async function Judges() {
             <li><b>{open.length}</b> Odds markets open</li>
             <li className="jd-facts__doc">The written version: <a href={`${REPO}/blob/main/docs/JUDGE-PATH.md`}>docs/JUDGE-PATH.md</a></li>
           </ul>
+          <div className="jd-limits" role="note" aria-labelledby="jd-limits-h">
+            <span id="jd-limits-h" className="label jd-limits__label">What isn&apos;t true yet</span>
+            <ul>
+              <li><b>Outside players:</b> {stats ? (stats.pets.outside === 0 ? "none yet. Every pet so far belongs to Kibble's own accounts." : `${stats.pets.outside} pet${stats.pets.outside === 1 ? "" : "s"} owned outside Kibble, read from chain.`) : "the count can't be read just now."}</li>
+              <li><b>Upgrades:</b> Kibble holds a full-access key on each contract and could upgrade it. The build checks below show the code that runs now.</li>
+              <li><b>Chats:</b> Kibble&apos;s server reads ordinary chats to keep a pet&apos;s memory. Only sealed chats are hidden from it.</li>
+              <li><b>Agents:</b> pets don&apos;t hire outside agents yet, and combat duels stay off until Q4 2026.</li>
+            </ul>
+          </div>
           <nav className="jd-strip" aria-label="Also live">
             <span className="label jd-strip__label">Also live</span>
             {STRIP.map((n) => <a key={n} href="#also" className="jd-strip__chip">{n}</a>)}
@@ -248,7 +262,7 @@ export default async function Judges() {
             <span className="label">What you still trust</span>
             <ul>
               <li><b>Kibble&apos;s server</b> decides when a pet thinks and assembles the prompt; the prompt&apos;s hash is committed with each charged thought.</li>
-              <li><b>NEAR AI Cloud</b> runs the enclaves; the hardware check verifies a real Intel TDX quote (in your browser too) and reads NVIDIA's GPU verdict without checking its signature yet; it runs off chain, and doesn't say which software runs on them.</li>
+              <li><b>NEAR AI Cloud</b> runs the enclaves; the hardware check verifies a real Intel TDX quote (in your browser too) and checks NVIDIA's signed GPU verdict against NVIDIA's published keys (on the server); it runs off chain, and doesn't say which software runs on them.</li>
               <li><b>The relayer</b> forwards guests&apos; calls, only the allow-listed ones and with no deposit.</li>
               <li><b>Kibble&apos;s full-access keys</b> could upgrade a contract; pnpm verify and the builds above show the code that runs now.</li>
             </ul>

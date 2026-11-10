@@ -7,10 +7,11 @@
      the key that signs replies lives inside that very enclave;
    - the measured configuration (MRCONFIGID) is the sha256 of the app_compose the report shows;
    - the event log replays to the quote's RTMR3;
-   - the GPU evidence carries our nonce and NVIDIA's attestation service (NRAS) returns an overall pass.
+   - the GPU evidence carries our nonce and NVIDIA's attestation service (NRAS) returns an overall pass, in
+     tokens NVIDIA signed, that carry our nonce, with every GPU's measurements matched, secure boot on, debug off.
    A reply's signer is then accepted only when it is one of the candidates that passed.
    No `server-only` import and no path aliases: scripts/attest.mts runs this file directly with Node. */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { getCollateralAndVerify } from "@phala/dcap-qvl";
 
 export const NRAS_URL = "https://nras.attestation.nvidia.com/v3/attest/gpu";
@@ -18,11 +19,12 @@ export const NRAS_URL = "https://nras.attestation.nvidia.com/v3/attest/gpu";
 export const ACCEPTED_TCB = ["UpToDate"];
 
 export type Check = { name: string; ok: boolean; detail?: string };
-export type Candidate = { role: "gateway" | "model"; signingAddress: string; checks: Check[]; ok: boolean; tcb?: string };
+export type Candidate = { role: "gateway" | "model"; signingAddress: string; checks: Check[]; ok: boolean; tcb?: string; /** the key behind signingAddress, hex: sealed chats encrypt to it */ publicKey?: string };
 export type AttestationResult = { model: string; nonce: string; at: number; candidates: Candidate[]; ok: boolean; error?: string };
 
 type Report = {
   signing_address: string;
+  signing_public_key?: string;
   signing_algo: string;
   request_nonce?: string;
   intel_quote: string;
@@ -55,6 +57,53 @@ export function replayRtmr3(eventLog: unknown): Buffer {
 
 const b64urlJson = (part: string) => JSON.parse(Buffer.from(part.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
 
+/* NRAS's verdict is a signed token, not just an answer over HTTPS: the overall token and one per GPU, each
+   ES384 under a key NVIDIA publishes. We check the signatures, that the tokens are current and carry our nonce,
+   and that every GPU reports its measurements matched, secure boot on and debug off. */
+export const NRAS_JWKS_URL = "https://nras.attestation.nvidia.com/.well-known/jwks.json";
+type Jwk = { kid: string; kty: string; crv?: string; x?: string; y?: string };
+let jwksCache: { at: number; keys: Jwk[] } | null = null;
+async function nvidiaKeys(fresh = false): Promise<Jwk[]> {
+  if (!fresh && jwksCache && Date.now() - jwksCache.at < 10 * 60_000) return jwksCache.keys;
+  const r = await fetch(NRAS_JWKS_URL, { signal: AbortSignal.timeout(20_000) });
+  if (!r.ok) throw new Error(`NVIDIA keys: HTTP ${r.status}`);
+  jwksCache = { at: Date.now(), keys: ((await r.json()) as { keys: Jwk[] }).keys ?? [] };
+  return jwksCache.keys;
+}
+
+/** Whether `jwt` is an ES384 token signed by one of `keys` (by kid). */
+export function jwtSignedBy(jwt: string, keys: Jwk[]): boolean {
+  const [h, p, s] = jwt.split(".");
+  if (!h || !p || !s) return false;
+  const head = b64urlJson(h) as { alg?: string; kid?: string };
+  const jwk = keys.find((k) => k.kid === head.kid);
+  if (head.alg !== "ES384" || !jwk) return false;
+  try {
+    return verify("sha384", Buffer.from(`${h}.${p}`), { key: createPublicKey({ key: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }, format: "jwk" }), dsaEncoding: "ieee-p1363" }, Buffer.from(s, "base64url"));
+  } catch { return false; }
+}
+
+export async function nrasTokenChecks(jwt: string, gpus: Record<string, string>, nonce: string, now = Date.now()): Promise<Check[]> {
+  const tokens = [jwt, ...Object.values(gpus)];
+  let keys: Jwk[] = [];
+  try {
+    keys = await nvidiaKeys();
+    // a key NVIDIA rotated in since our last fetch
+    if (!tokens.every((t) => keys.some((k) => k.kid === (b64urlJson(t.split(".")[0]) as { kid?: string }).kid))) keys = await nvidiaKeys(true);
+  } catch (e) {
+    return [{ name: "NVIDIA's signature on the verdict", ok: false, detail: e instanceof Error ? e.message.slice(0, 120) : "keys unreachable" }];
+  }
+  const claims = (t: string) => b64urlJson(t.split(".")[1]) as Record<string, unknown>;
+  const current = (c: Record<string, unknown>) => typeof c.exp === "number" && c.exp * 1000 > now - 60_000;
+  const all = tokens.map(claims);
+  const gpu = Object.values(gpus).map(claims);
+  return [
+    { name: "NVIDIA's signature on the verdict and on each GPU's token", ok: tokens.every((t) => jwtSignedBy(t, keys)), detail: `${tokens.length} token(s), ES384` },
+    { name: "The tokens are current and carry our nonce", ok: all.every((c) => current(c) && String(c.eat_nonce ?? "").toLowerCase() === nonce.toLowerCase()) },
+    { name: "Every GPU: measurements match, secure boot on, debug off", ok: gpu.length > 0 && gpu.every((c) => c.measres === "success" && c.secboot === true && c.dbgstat === "disabled"), detail: gpu.map((c) => String(c.hwmodel ?? "GPU")).join(", ") },
+  ];
+}
+
 async function gpuChecks(r: Report, nonce: string): Promise<Check[]> {
   if (!r.nvidia_payload) return [{ name: "GPU evidence present", ok: false, detail: "no nvidia_payload in this report" }];
   const payload = JSON.parse(r.nvidia_payload) as { nonce?: string };
@@ -67,7 +116,9 @@ async function gpuChecks(r: Report, nonce: string): Promise<Check[]> {
     const jwt = (body.find((x) => Array.isArray(x) && x[0] === "JWT") as [string, string] | undefined)?.[1];
     const claims = jwt ? b64urlJson(jwt.split(".")[1]) : null;
     const pass = claims?.["x-nvidia-overall-att-result"] === true;
-    out.push({ name: "NVIDIA NRAS verdict: overall pass", ok: pass, detail: pass ? `${Object.keys(body[1] ?? {}).length || "?"} GPU(s)` : `HTTP ${res.status}` });
+    const gpus = (body.find((x) => x && typeof x === "object" && !Array.isArray(x)) ?? {}) as Record<string, string>;
+    out.push({ name: "NVIDIA NRAS verdict: overall pass", ok: pass, detail: pass ? `${Object.keys(gpus).length || "?"} GPU(s)` : `HTTP ${res.status}` });
+    if (jwt) out.push(...(await nrasTokenChecks(jwt, gpus, nonce)));
   } catch (e) {
     out.push({ name: "NVIDIA NRAS verdict: overall pass", ok: false, detail: e instanceof Error ? e.message.slice(0, 120) : "NRAS unreachable" });
   }
@@ -102,7 +153,7 @@ export async function checkReport(r: Report, nonce: string, role: Candidate["rol
     add("Intel TDX quote verifies against Intel's collateral", false, e instanceof Error ? e.message.slice(0, 160) : String(e));
   }
   if (role === "model") checks.push(...(await gpuChecks(r, nonce)));
-  return { role, signingAddress: r.signing_address, checks, ok: checks.every((c) => c.ok), tcb };
+  return { role, signingAddress: r.signing_address, checks, ok: checks.every((c) => c.ok), tcb, ...(r.signing_public_key ? { publicKey: r.signing_public_key } : {}) };
 }
 
 /** Fetch a fresh report for `model` with our own nonce and check the gateway and every model candidate. */
