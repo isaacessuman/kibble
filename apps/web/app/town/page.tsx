@@ -1,40 +1,28 @@
 import type { Metadata } from "next";
-import { Nav } from "@/components/kibble";
 import { withOwners } from "@/lib/live";
 import { getPetsOf, getPetsPage, getTotalPets, type PetView } from "@/lib/near";
-import { TownClient } from "./town-client";
-import "./town.css";
 import { swr } from "@/lib/swr";
+import { liveOn } from "@/lib/world/live-server";
+import { WorldClient } from "../world/world-client";
+import "../world/world.css";
 
-export const metadata: Metadata = { title: "The town · Kibble", description: "Kibble Harbour, where the pets live: walk, say hi, drop a coin in the fountain." };
-
+export const metadata: Metadata = { title: "The town · Kibble", description: "Kibble Harbour and the islands around it, walked in 3D as your own pet: every place, every pet." };
 export const dynamic = "force-dynamic";
 
-/* Kibble Town shows a cast, not the whole census: the house pets, pets that need attention, and a
-   set of neighbours that rotates every hour so everyone gets seen. The viewer's own pets are added
-   in the browser, and any pet can be called onto the map by name or number. */
+/* The same cast as the 2D town: the house pets, anyone who needs attention, and neighbours that rotate hourly. */
 const HOUSE = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
-const CAST = 28;
-const PAGE = 48;
+const CAST = 28, PAGE = 48;
 
 export default async function Town() {
-  // the neighbourhood: a window over the collection that moves every hour
   const hour = Math.floor(Date.now() / 3_600_000);
-  const { total, pets } = await swr("page:town", 30_000, async () => {
+  const pets = await swr("page:world", 30_000, async () => {
     const [total, house] = await Promise.all([getTotalPets().catch(() => 0), getPetsOf(HOUSE).catch(() => [])]);
     const offset = total > PAGE ? (hour * 17) % Math.max(1, total - PAGE) : 0;
     const page = await getPetsPage(offset, PAGE).catch(() => [] as PetView[]);
     const seen = new Set(house.map((p) => p.id));
     const neighbours = page.filter((p) => !seen.has(p.id));
     const attention = neighbours.filter((p) => p.mood === "hungry" || p.mood === "asleep").slice(0, 4);
-    const rest = neighbours.filter((p) => !attention.includes(p));
-    const cast = [...house, ...attention, ...rest].slice(0, CAST);
-    return { total, pets: await withOwners(cast) };
+    return withOwners([...house, ...attention, ...neighbours.filter((p) => !attention.includes(p))].slice(0, CAST));
   });
-  return (
-    <>
-      <Nav active="Town" />
-      <TownClient pets={pets} total={total} />
-    </>
-  );
+  return <WorldClient pets={pets} liveVoice={liveOn()} />;
 }

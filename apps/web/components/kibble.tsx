@@ -154,8 +154,7 @@ type NavGroup = { id: "town" | "arena" | "odds" | "learn"; label: string; entrie
    Arena for the games; Kibble Odds for every market (the DeFi product, in one place); Learn. */
 const NAV_GROUPS: NavGroup[] = [
   { id: "town", label: "Town", entries: [
-    { label: "Town", href: "/town", desc: "The village: every place, every pet", img: "/town/places/lawn.jpg" },
-    { label: "Kibble Isles", href: "/world", desc: "Walk the harbour and its islands in 3D, as your pet", img: "/town/places/lawn.jpg" },
+    { label: "Town", href: "/town", desc: "Walk the harbour and its islands in 3D, as your pet", img: "/town/places/lawn.jpg" },
     { label: "Errands", href: "/errands", desc: "Your pet does chain chores; sponsor any pet's meals", img: "/town/places/workshop.jpg" },
     { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
     { label: "Market", href: "/market", desc: "Buy and sell pets with their kibble inside", img: "/town/places/market.jpg" },

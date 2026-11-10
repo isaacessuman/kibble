@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { BOXES, DOORS, LANDMARKS, NOTICE, PATHS, SPAWN, TREES, VISITOR_SPOTS, heightAt, islandName, pathMask, pushOut, walkable } from "./layout";
+import { BOAT_LOOPS, BOXES, DOORS, MOORINGS, HOUSES, ISLANDS, LANDMARKS, NOTICE, PATHS, PROPS, SPAWN, SOLIDS, TREES, VISITOR_SPOTS, WORLD_BOUNDS, heightAt, islandName, pathMask, pushOut, walkable } from "./layout";
 
 /* Flood fill from the spawn on a 1-unit grid, walking only where a pet really can. */
 function reach() {
-  const X0 = -240, Z0 = -200, NX = 480, NZ = 360;
+  const X0 = WORLD_BOUNDS.x0, Z0 = WORLD_BOUNDS.z0, NX = WORLD_BOUNDS.x1 - X0, NZ = WORLD_BOUNDS.z1 - Z0;
   const seen = new Uint8Array(NX * NZ);
   const free = (x: number, z: number) => {
     if (!walkable(x, z)) return false;
@@ -52,11 +52,29 @@ describe("the world's map", () => {
   it("keeps trees off the paths and out of the buildings", () => {
     for (const t of TREES) {
       expect(pathMask(t.x, t.z)).toBeLessThan(0.03);
-      expect(BOXES.some((b) => t.x > b.x0 && t.x < b.x1 && t.z > b.z0 && t.z < b.z1)).toBe(false);
+      expect(SOLIDS.some((b) => t.x > b.x0 && t.x < b.x1 && t.z > b.z0 && t.z < b.z1)).toBe(false);
     }
   });
   it("has paths with land under them", () => {
     for (const p of PATHS) for (const k of [0, 0.5, 1]) expect(heightAt(p.a.x + (p.b.x - p.a.x) * k, p.a.z + (p.b.z - p.a.z) * k)).toBeGreaterThan(0.1);
+  });
+  it("is about twice the land it was before the four outer islands", () => {
+    let land = 0, outer = 0;
+    for (let x = WORLD_BOUNDS.x0; x < WORLD_BOUNDS.x1; x += 4) for (let z = WORLD_BOUNDS.z0; z < WORLD_BOUNDS.z1; z += 4) if (walkable(x, z)) { land++; if (["Sunpeak Highlands", "Mistfen Marsh", "Coral Reach", "Orchard Downs"].includes(islandName(x, z))) outer++; }
+    expect(outer / (land - outer)).toBeGreaterThan(0.75); expect(outer / (land - outer)).toBeLessThan(1.3);
+  });
+  it("gives every island its name inside the map", () => { for (const i of ISLANDS) { expect(i.cx - i.rx).toBeGreaterThan(WORLD_BOUNDS.x0 + 5); expect(i.cx + i.rx).toBeLessThan(WORLD_BOUNDS.x1 - 5); expect(i.cz - i.rz).toBeGreaterThan(WORLD_BOUNDS.z0 + 5); expect(i.cz + i.rz).toBeLessThan(WORLD_BOUNDS.z1 - 5); } });
+  it("keeps boats on the water", () => {
+    expect(BOAT_LOOPS.length).toBeGreaterThanOrEqual(4);
+    expect(MOORINGS.length).toBeGreaterThanOrEqual(5);
+    for (const l of BOAT_LOOPS) for (let a = 0; a < 6.28; a += 0.3) expect(heightAt(l.x + Math.cos(a) * l.r, l.z + Math.sin(a) * l.r)).toBeLessThan(0.05);
+  });
+  it("builds a real neighbourhood, none of it in anyone's way", () => {
+    expect(HOUSES.length).toBeGreaterThan(50);
+    for (const h of HOUSES) { expect(walkable(h.x, h.z)).toBe(true); expect(BOXES.some((b) => h.x1 > b.x0 && h.x0 < b.x1 && h.z1 > b.z0 && h.z0 < b.z1)).toBe(false); }
+    for (const d of DOORS) expect(SOLIDS.some((b) => d.x > b.x0 && d.x < b.x1 && d.z > b.z0 && d.z < b.z1), d.place.id).toBe(false);
+    expect(PROPS.length).toBeGreaterThan(40);
+    for (const p of PROPS) expect(SOLIDS.some((b) => p.x > b.x0 && p.x < b.x1 && p.z > b.z0 && p.z < b.z1)).toBe(false);
   });
   it("is the same world on every load", () => { expect(TREES.length).toBeGreaterThan(200); expect(heightAt(12.5, -40.25)).toBe(heightAt(12.5, -40.25)); });
 });

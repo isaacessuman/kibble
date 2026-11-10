@@ -10,19 +10,20 @@ import { BASE_HUE_3D, paletteTint } from "@/lib/palette";
 import { patchTint } from "@/lib/pet3d-tint";
 import { buildItem, cleanWear } from "@/lib/pet3d-items";
 import { outfitsOf, type Worn } from "@/lib/looks";
-import { BOXES, DOORS, FOUNTAIN, LANDMARKS, NOTICE, SPAWN, VISITOR_SPOTS, WORLD_BOUNDS as B, heightAt, insideBox, islandName, pushOut, walkable, type Doorway, type Landmark } from "./layout";
+import { DOORS, FOUNTAIN, LANDMARKS, NOTICE, SOLIDS, SPAWN, VISITOR_SPOTS, WORLD_BOUNDS as B, heightAt, insideBox, islandName, pushOut, walkable, type Doorway, type Landmark } from "./layout";
 import { makeGround, makeSea, makeSky, paintMap } from "./terrain";
 import { makeTown } from "./buildings";
-import { makeClouds, makeForest, makeGrowth, makeLamps } from "./props";
+import { makeLife } from "./life";
+import { makeClouds, makeForest, makeGrowth, makeLamps, type Patch } from "./props";
 import { LOOKS, type Look } from "./looks";
 import type { LandmarkId } from "./campaign";
 
-/* The 3D world: a third-person walk around Kibble Isles. Raw three.js, everything but the pets made in code, all
+/* The 3D world: a third-person walk around Kibble Town. Raw three.js, everything but the pets made in code, all
    assets from this site. The React page around it (app/world) draws the buttons and panels; this file only says what
    the player is standing next to. */
 
 export type WorldPet = { id: string; name: string; species: string; palette?: string | null; mood?: string; personality?: string; owner?: string | null; looks?: Worn; outfit?: string[]; form?: string | null; trait?: string | null };
-export type WorldVisitor = { account: string; title: string; collection: string; media: string | null; line: string | null };
+export type WorldVisitor = { account: string; title: string; collection: string; media: string | null; line: string | null; contract?: string; tokenId?: string };
 export type WorldPlayer = { id: string; pet: WorldPet };
 export type Prompt = { kind: "player"; player: WorldPlayer } | { kind: "door"; door: Doorway } | { kind: "pet"; pet: WorldPet } | { kind: "landmark"; landmark: Landmark } | { kind: "board" } | { kind: "visitor"; visitor: WorldVisitor };
 export type WorldState = { area: string; prompt: Prompt | null };
@@ -31,6 +32,7 @@ export type WorldApi = {
   drawMap: (g: CanvasRenderingContext2D, w: number, h: number) => void; dispose: () => void; pose: (x: number, z: number, yaw: number, pitch: number, dist: number, heading?: number) => void;
   setObjective: (at: { x: number; z: number } | null) => void; setPickups: (spots: Array<{ x: number; z: number }>) => void; setLit: (ids: LandmarkId[]) => void; setEvening: (on: boolean, instant?: boolean) => void; setLamps: (on: boolean) => void; freeze: (on: boolean) => void; setVisitors: (list: WorldVisitor[]) => void;
   addPlayer: (p: WorldPlayer) => void; removePlayer: (id: string) => void; movePlayer: (id: string, x: number, z: number, heading: number, moving: boolean) => void; setTalking: (ids: string[]) => void; playerSpot: (id: string) => { x: number; z: number } | null;
+  teleport: (x: number, z: number) => void; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
   stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; heading: number; moving: boolean };
 };
 type Opts = { look: Look; cast: WorldPet[]; me: WorldPet; phone: boolean; onState: (s: WorldState) => void; onAct: (p: Prompt) => void; onProgress: (n: number) => void; onPickup?: (left: number) => void };
@@ -89,11 +91,16 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const tick0 = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
   const sky = makeSky(look); scene.add(sky); await tick0(); opts.onProgress(0.2);
   const sea = makeSea(look); scene.add(sea.mesh); await tick0(); opts.onProgress(0.35);
-  scene.add(makeGround(look, { cell: phone ? 2.5 : 1.25, paint: phone ? 1024 : Math.min(4096, renderer.capabilities.maxTextureSize), aniso })); await tick0(); opts.onProgress(0.5);
+  const ground = makeGround(look, { cell: phone ? 2.5 : 1.25, paint: phone ? 1024 : Math.min(4096, renderer.capabilities.maxTextureSize), aniso }); scene.add(ground); await tick0(); opts.onProgress(0.5);
   const town = makeTown(look); scene.add(town); await tick0(); opts.onProgress(0.65);
-  const forest = makeForest(look, tier > 0); const lamps = makeLamps(look); scene.add(forest.group, lamps.group, makeGrowth(look, phone ? 0.35 : 1)); await tick0(); opts.onProgress(0.75);
+  const forest = makeForest(look, tier > 0); const lamps = makeLamps(look); const growth = makeGrowth(look, phone ? 0.35 : 1); scene.add(forest.group, lamps.group, growth.group); await tick0(); opts.onProgress(0.75);
+  const life = makeLife(look, phone); scene.add(life.group);
   const clouds = makeClouds(look); scene.add(clouds.mesh);
-  const mapImg = paintMap(look);
+  const mapImg = paintMap(look, ground.userData.base as HTMLCanvasElement);
+  // far things are only drawn once you are near enough to see them
+  const streams: Array<[Patch[], number]> = [[growth.patches, phone ? 90 : 140], [forest.patches, phone ? 300 : 440], [town.userData.stream as Patch[], phone ? 320 : 520], [life.patches, phone ? 100 : 150]];
+  const stream = () => { for (const [list, r] of streams) for (const p of list) p.obj.visible = (p.x - me.x) ** 2 + (p.z - me.z) ** 2 < r * r; };
+  const spin = town.userData.spin as THREE.Object3D[];
 
   // ------------------------------------------------------------------ pets
   const blobCv = document.createElement("canvas"); blobCv.width = blobCv.height = 64; { const g = blobCv.getContext("2d")!, r = g.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, "rgba(20,20,40,.42)"); r.addColorStop(1, "rgba(20,20,40,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }
@@ -181,12 +188,13 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const beamTex = new THREE.CanvasTexture(beamCv), beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: 0xffd98f, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 70, 18, 1, true), beamMat); beam.visible = false; scene.add(beam);
   let objective: { x: number; z: number } | null = null;
-  const LIT: Record<LandmarkId, { y: number; r: number; c: number; s: number }> = { lighthouse: { y: 27, r: 1.72, c: 0xffe2a0, s: 22 }, stones: { y: 2.1, r: 0.85, c: 0x8ffcd4, s: 9 }, beacon: { y: 6.8, r: 1.3, c: 0xff9a3c, s: 17 }, shrine: { y: 2.2, r: 1.1, c: 0xbfe6ff, s: 12 } };
+  const LIT: Partial<Record<LandmarkId, { y: number; r: number; c: number; s: number }>> = { lighthouse: { y: 27, r: 1.72, c: 0xffe2a0, s: 22 }, stones: { y: 2.1, r: 0.85, c: 0x8ffcd4, s: 9 }, beacon: { y: 6.8, r: 1.3, c: 0xff9a3c, s: 17 }, shrine: { y: 2.2, r: 1.1, c: 0xbfe6ff, s: 12 } };
   const lit = new Map<LandmarkId, THREE.Group>();
   let sweep: THREE.Group | null = null;
   const lightUp = (id: LandmarkId) => {
     if (lit.has(id)) return;
-    const l = LANDMARKS.find((x) => x.id === id)!, c = LIT[id], g = new THREE.Group(); g.position.set(l.x, heightAt(l.x, l.z) + c.y, l.z);
+    const l = LANDMARKS.find((x) => x.id === id)!, c = LIT[id]; if (!c) return;
+    const g = new THREE.Group(); g.position.set(l.x, heightAt(l.x, l.z) + c.y, l.z);
     g.add(new THREE.Mesh(new THREE.SphereGeometry(c.r, 18, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(c.c).multiplyScalar(2.2) })), halo(c.c, c.s));
     if (id === "lighthouse") {
       sweep = new THREE.Group();
@@ -325,16 +333,16 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     const ux = Math.sin(cam.yaw) * cp, uy = sp, uz = Math.cos(cam.yaw) * cp;
     // a building between the pet and the camera pulls the camera in: fast going in, slow coming back
     let free = geared;
-    for (const b of BOXES) {
+    for (const b of SOLIDS) {
       let t0 = 0.5, t1 = geared, hit = true;
       for (const [o, u, lo, hi] of [[cam.tx, ux, b.x0, b.x1], [cam.tz, uz, b.z0, b.z1]] as const) {
         if (Math.abs(u) < 1e-5) { if (o < lo || o > hi) hit = false; continue; }
         const a = (lo - 0.5 - o) / u, c = (hi + 0.5 - o) / u; t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c));
       }
-      if (hit && t0 < t1 && cam.ty + uy * t0 < BUILDING_TOP) free = Math.min(free, Math.max(2.2, t0 - 0.4));
+      if (hit && t0 < t1 && cam.ty + uy * t0 < ("place" in b ? BUILDING_TOP : 9.5)) free = Math.min(free, Math.max(0.8, t0 - 0.4));
     }
     cam.actual = damp(cam.actual, free, free < cam.actual ? 22 : 2.4, dt);
-    const x = cam.tx + ux * cam.actual, z = cam.tz + uz * cam.actual; let y = cam.ty + uy * cam.actual;
+    const x = cam.tx + ux * cam.actual, z = cam.tz + uz * cam.actual; let y = cam.ty + uy * cam.actual + Math.max(0, 2.2 - cam.actual) * 2.4; // backed against a wall, the camera looks down from above instead
     const floor = Math.max(heightAt(x, z), 0) + 0.7; if (y < floor) y = floor;
     camera.position.set(x, y, z); camera.lookAt(cam.tx, cam.ty + 0.25, cam.tz);
     sun.target.position.set(me.x, me.y, me.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 170);
@@ -343,7 +351,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const updatePrompt = () => {
     let p: Prompt | null = null, best = Infinity;
     for (const n of npcs) { const d = Math.hypot(n.x - me.x, n.z - me.z); if (d < 3.3 && d < best && !liveNpc.has(n.pet.id)) { best = d; p = { kind: "pet", pet: n.pet }; } }
-    for (const r of remotes.values()) { const d = Math.hypot(r.x - me.x, r.z - me.z); if (r.placed && d < 3.6 && d < best) { best = d; p = { kind: "player", player: r.player }; } }
+    for (const r of remotes.values()) { const d = Math.hypot(r.x - me.x, r.z - me.z); if (r.placed && d < 3.6 && d < best) { best = d; p = r.player.id.startsWith("called:") ? { kind: "pet", pet: r.player.pet } : { kind: "player", player: r.player }; } }
     for (const v of guests) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 3.6 && d < best) { best = d; p = { kind: "visitor", visitor: v.visitor }; } }
     if (!p && Math.hypot(NOTICE.x - me.x, NOTICE.z - me.z) < 4.4) p = { kind: "board" };
     if (!p) for (const d of DOORS) { const q = Math.hypot(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
@@ -382,6 +390,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       }
     }
     sea.tick(clock); forest.tick(clock); clouds.tick(clock);
+    if (!reduced) { life.tick(clock, me.x, me.z); for (const s of spin) s.rotation.z = clock * 0.5; }
+    if (Math.floor(clock * 4) !== Math.floor((clock - dt) * 4)) stream();
     if (Math.floor(clock * 8) !== Math.floor((clock - dt) * 8)) updatePrompt();
     renderer.info.reset();
     if (tier >= 1) composer.render(dt); else renderer.render(scene, camera);
@@ -442,6 +452,18 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     setEvening: (on, instant) => { eveTo = on ? 1 : 0; if (instant) eve = eveTo; },
     setLamps: (on) => lamps.setOn(on),
     freeze: (on) => { frozen = on; },
+    teleport: (x, z) => {
+      const p = pushOut(x, z), ok = walkable(p.x, p.z) && !insideBox(p.x, p.z), at = ok ? p : pushOut(SPAWN.x, SPAWN.z);
+      me.x = at.x; me.z = at.z; me.y = heightAt(at.x, at.z); vx = vz = vy = speedNow = 0; grounded = true; cam.tx = at.x; cam.tz = at.z; cam.ty = me.y + 1.5; cam.actual = cam.dist;
+      updatePrompt(); stream();
+    },
+    callPet: (p, x, z) => {
+      const id = `called:${p.id}`, a = (hashOf(p.id) % 628) / 100; let at = pushOut(x + Math.cos(a) * 3.2, z + Math.sin(a) * 3.2, 1); if (!walkable(at.x, at.z)) at = { x, z };
+      api.addPlayer({ id, pet: p });
+      const tries = { n: 0 }, put = () => { api.movePlayer(id, at.x, at.z, a + Math.PI, false); if (!api.playerSpot(id) && ++tries.n < 40) window.setTimeout(put, 250); };
+      put();
+    },
+    mapImage: () => mapImg,
     addPlayer: (p) => {
       if (remotes.has(p.id) || loadingRemote.has(p.id) || remotes.size + loadingRemote.size >= MAX_REMOTE || p.pet.id === opts.me.id) return;
       loadingRemote.add(p.id);
@@ -483,7 +505,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     },
     stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: me.x, z: me.z, heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };
-  updatePrompt();
+  updatePrompt(); stream(); life.tick(0, me.x, me.z);
   opts.onProgress(1);
   raf = requestAnimationFrame(frame);
   return api;

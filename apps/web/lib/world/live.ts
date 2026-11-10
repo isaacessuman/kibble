@@ -1,7 +1,7 @@
 import { WORLD_BOUNDS as B } from "./layout";
 import type { WorldPet } from "./engine";
 
-/* Who else is online in Kibble Isles, as plain data with nothing of LiveKit in it. A position is 7 bytes and carries no
+/* Who else is online in Kibble Town, as plain data with nothing of LiveKit in it. A position is 7 bytes and carries no
    text, so the only words anyone can send each other are spoken ones. */
 
 export const LIVE_ROOM = "kibble-isles";

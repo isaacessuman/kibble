@@ -746,7 +746,7 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 /* the circle pin (earned by a care circle): a mint ring with a little enamel pin on its corner */
 .pl-frame-circle-pin{box-shadow:0 0 0 8px #2fae7d,0 0 0 11px #e6f7ef,var(--shadow-card)}
 .pl-frame-circle-pin::before{content:"";position:absolute;top:-10px;left:-10px;width:26px;height:26px;border-radius:50%;z-index:4;pointer-events:none;background:radial-gradient(circle at 35% 30%,#fff 0 18%,transparent 19%),radial-gradient(circle at 50% 50%,#2fae7d 0 58%,#fff 59% 72%,#1f8f63 73%);box-shadow:0 2px 6px rgba(31,26,46,.25)}
-/* the lamplighter (earned by finishing the Kibble Isles story): a warm gold ring with a lit lantern on its corner */
+/* the lamplighter (earned by finishing the Kibble Town story): a warm gold ring with a lit lantern on its corner */
 .pl-frame-lamplighter{box-shadow:0 0 0 8px #e8a93a,0 0 0 11px #fff3d6,0 0 26px rgba(255,190,70,.55),var(--shadow-card)}
 .pl-frame-lamplighter::before{content:"";position:absolute;top:10px;left:10px;right:auto;bottom:auto;transform:none;width:24px;height:32px;border-radius:7px 7px 9px 9px;z-index:4;pointer-events:none;background:linear-gradient(#6b4426 0 6px,transparent 6px),radial-gradient(circle at 50% 60%,#fff6d2 0 26%,#ffbe45 62%,#d9822b 100%);box-shadow:0 2px 6px rgba(31,26,46,.3),0 0 14px rgba(255,190,70,.85)}
 .pl-frame-frame-holo::after,.pl-frame-frame-night::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;background:linear-gradient(115deg,transparent 30%,rgba(255,110,200,.22) 42%,rgba(90,200,255,.24) 50%,rgba(255,220,80,.22) 58%,transparent 70%);background-size:300% 100%;animation:plSheen 5s linear infinite}

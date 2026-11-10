@@ -6,7 +6,7 @@ import { addEvent, memoryForOwner } from "../store";
 import { grantEarned } from "../shop";
 import { BEATS } from "./campaign";
 
-/* The server's side of the Kibble Isles story: when a pet set out, the reward at the end, and the lines a pet says in its
+/* The server's side of the Kibble Town story: when a pet set out, the reward at the end, and the lines a pet says in its
    own words. The story itself runs in the browser, so the reward is earned by playing and not proven: a pet has to have
    started at least a few minutes ago, and that is the whole check. It is a cosmetic frame and nothing more. */
 

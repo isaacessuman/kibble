@@ -4,7 +4,7 @@ import type { Pet } from "../pets";
 import { LIVE_ROOM, MAX_ONLINE } from "./live";
 import { adminClaims, playerClaims, signJwt } from "./live-token";
 
-/* Voice and presence in Kibble Isles run on LiveKit; NEAR decides who gets in. A token goes only to the wallet or guest key that
+/* Voice and presence in Kibble Town run on LiveKit; NEAR decides who gets in. A token goes only to the wallet or guest key that
    owns the pet on chain right now, with the pet's real name and looks written in by this server. Nothing is recorded. */
 
 const url = () => process.env.NEXT_PUBLIC_LIVEKIT_URL ?? "", key = () => process.env.LIVEKIT_API_KEY ?? "", secret = () => process.env.LIVEKIT_API_SECRET ?? "";

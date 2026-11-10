@@ -7,7 +7,7 @@ import { beginStory, claimLamps, storyBeat } from "@/lib/world/story-server";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-/* Kibble Isles. POST {action: "begin", petId} notes when a pet set out (anyone may: the earliest note stands, and it only ever
+/* Kibble Town. POST {action: "begin", petId} notes when a pet set out (anyone may: the earliest note stands, and it only ever
    opens the reward's time gate). POST {action: "beat", token, petId, chapter} is the pet's own line at a chapter's end.
    POST {action: "claim", token, petId} writes the reward onto the pet. Beat and claim are for the pet's owner. */
 export async function POST(req: Request) {

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { BOXES, BRIDGES, DOORS, FOUNTAIN, LANDMARKS, NOTICE, TOWN_Y, heightAt, type Landmark, type WorldPlaceId } from "./layout";
+import { BOXES, BRIDGES, DOORS, FOUNTAIN, HOUSES, LANDMARKS, NOTICE, TOWN_Y, heightAt, type House, type Landmark, type WorldPlaceId } from "./layout";
 import type { Look } from "./looks";
 
 /* The town, built in code from a small kit of chunky pieces so it reads as one toy-like place, and costs a few
@@ -57,7 +57,7 @@ export class Kit {
   door(x: number, z: number, w = 2.6, h = 3.8, c = 0x7a4a2a) {
     this.box(w + 0.5, h + 0.3, 0.2, 0xfff4dd, x, 0, z);
     this.box(w, h, 0.28, c, x, 0, z + 0.06);
-    this.ball(0.13, 0xf2c14e, x + w * 0.34, h * 0.48, z + 0.26, 1, 1, 1, "shiny");
+    this.add(new THREE.IcosahedronGeometry(0.13, 1), 0xf2c14e, this.at(x + w * 0.34, h * 0.48, z + 0.26), "shiny");
     this.box(w + 1.2, 0.3, 1.5, 0xd8c8a8, x, 0, z + 0.7);
   }
   awning(x: number, y: number, z: number, w: number, depth: number, a: number, b: number) {
@@ -289,9 +289,83 @@ function landmark(k: Kit, l: Landmark) {
     k.cyl(l.r, l.r + 0.3, 1, 0x7c8087, 0, 0, 0, 14); k.ball(0.8, 0x7c8087, 0, 2, 0, 1, 1.2, 1);
   } else if (l.id === "beacon") {
     k.cyl(l.r, l.r + 0.8, 2.4, 0x6c6058, 0, 0, 0, 12); k.cyl(1.2, 1.5, 3, 0x584c44, 0, 2.4, 0, 10); k.lathe([[0, 0], [1, 0], [2.5, 1.6], [2.2, 1.6], [0, 0.5]], 0x3e3833, 0, 5.4, 0); k.ball(1.25, 0x4a403a, 0, 6.8, 0, 1, 1.35, 1);
+  } else if (l.id === "summit") {
+    k.cyl(l.r, l.r + 0.7, 1.2, 0x8d8a88, 0, 0, 0, 14); k.cyl(2.8, 3.5, 9, 0xb4aca4, 0, 1.2, 0, 12); for (let y = 2.8; y < 9; y += 2.4) k.add(new THREE.TorusGeometry(3.45 - y * 0.075, 0.09, 6, 20).rotateX(Math.PI / 2), 0x8d8a88, M().makeTranslation(0, y, 0));
+    k.cyl(3.9, 3, 1, 0x8d8a88, 0, 10.2, 0, 14); for (let a = 0; a < 6.28; a += 0.524) k.box(0.34, 1.2, 0.34, 0xb4aca4, Math.sin(a) * 3.65, 11.2, Math.cos(a) * 3.65);
+    flat(k, new THREE.CylinderGeometry(0.2, 0.34, 3.4, 12), GOLD, 0.2, 12.8, 0.8, 1.1, 0.5, "shiny"); k.box(0.3, 1.6, 0.3, 0x5a5048, 0, 11.2, 0); k.win(0, 5, 3.15, 1.3, 2); k.door(0, 3.45, 2.2, 3.2, NAVY); k.flag(0, 11.2, -2.6, TERRA, 6);
+  } else if (l.id === "willow") {
+    k.cyl(1.1, 2.1, 6, 0x5f4d3a, 0, 0, 0, 10); k.ball(5.6, 0x5f8f55, 0, 8.6, 0, 1.25, 0.72, 1.25); k.ball(3.8, 0x79a862, 1.8, 10.2, -1, 1.1, 0.8, 1.1);
+    for (let a = 0; a < 6.28; a += 0.22) { const R = 4.6 + (Math.sin(a * 5) + 1) * 1.1; k.add(new THREE.ConeGeometry(0.3, 6, 5).rotateX(Math.PI), a % 0.68 < 0.34 ? 0x75a55e : 0x88b56c, M().makeTranslation(Math.cos(a) * R, 5.4, Math.sin(a) * R)); }
+    for (let a = 0.3; a < 6.28; a += 0.9) { const R = 3.6, x = Math.cos(a) * R, z = Math.sin(a) * R, y = 3.1 + (a % 1.4); k.box(0.05, 7 - y, 0.05, 0x4c4238, x, y + 0.6, z); k.ball(0.26, 0xffd27a, x, y + 0.3, z, 1, 1.25, 1, "glow"); }
+  } else if (l.id === "wreck") {
+    const was = k.base; k.base = M().multiplyMatrices(was, M().compose(new THREE.Vector3(0, 0.5, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0.5, 0.3)), new THREE.Vector3(1, 1, 1)));
+    k.add(new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), 0x5d4530, M().compose(new THREE.Vector3(0, 2.8, 0), new THREE.Quaternion(), new THREE.Vector3(3.4, 3, 7)));
+    for (let z = -5.5; z <= 5.5; z += 1.1) { const R = Math.sqrt(Math.max(0.05, 1 - (z / 7) ** 2)); k.torus(3.4 * R, 0.13, z > 1.7 && z < 4.4 ? 0x3f2e20 : 0x7d5c3d, 0, 2.8, z, 0); }
+    k.box(5.2, 0.24, 7, 0x8a6a48, 0, 2.5, -2.2); k.box(4.2, 2.2, 3.4, 0x6e5238, 0, 2.7, -4.1); k.win(0, 3.2, -2.35, 1.1, 1.1); k.cyl(0.26, 0.38, 8.5, 0x4a3726, 0, 2.5, 0.6, 8); k.box(5, 0.2, 0.2, 0x4a3726, 0.2, 8.4, 0.6, 0.3);
+    const sail = new THREE.BoxGeometry(3.6, 2.6, 0.05); k.add(sail, 0xd9c8a4, M().compose(new THREE.Vector3(0.2, 7, 0.75), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, 0.3, -0.25)), new THREE.Vector3(1, 1, 1)));
+    k.base = was;
+    for (const [x, z, s] of [[5.6, 3.2, 1.1], [-5.8, -2.4, 0.8], [3.4, -6.6, 0.9]]) k.ball(s, 0xb0a48d, x, s * 0.25, z, 1.4, 0.8, 1);
+    k.box(1.4, 1, 1, WOOD, -4.6, 0, 4, 0.4); k.cyl(0.5, 0.5, 1.2, 0x7d5533, 6.1, 0, -1, 10);
+  } else if (l.id === "mill") {
+    k.cyl(l.r, l.r + 0.5, 1, STONE2, 0, 0, 0, 16); k.cyl(2.7, 4.1, 12, 0xf4e6c8, 0, 1, 0, 16); for (let y = 3; y < 13; y += 3.2) k.add(new THREE.TorusGeometry(4.05 - (y - 1) * 0.118, 0.09, 6, 20).rotateX(Math.PI / 2), 0xb08a60, M().makeTranslation(0, y, 0));
+    k.add(new THREE.SphereGeometry(3.15, 16, 9, 0, Math.PI * 2, 0, Math.PI / 2), TERRA, M().makeTranslation(0, 12.9, 0)); k.door(0, 4.08, 2.2, 3.2, GREEN); k.win(0, 6.5, 3.5, 1.2, 1.7); k.win(0, 9.6, 3, 1.1, 1.5);
+    k.add(new THREE.CylinderGeometry(0.36, 0.36, 2, 10).rotateX(Math.PI / 2), 0x6b4426, M().makeTranslation(0, 13.3, 3));
+    for (const [x, z] of [[-7, 2], [7, 3], [-6.4, -5]]) { k.cyl(0.8, 1, 1.1, 0xe6c56a, x, 0, z, 12); k.cone(1, 0.7, 0xd9b558, x, 1.1, z, 12); }
   } else {
     for (let i = 0; i < 9; i++) { const a = -1.2 + (i / 8) * 2.4; const g = new THREE.TorusGeometry(5.4, 0.42 + (1 - Math.abs(i - 4) / 4) * 0.34, 8, 24, Math.PI); g.rotateY(a); k.add(g, i % 2 ? 0xffe6dc : 0xf7c9d8, M().compose(new THREE.Vector3(0, 0.4, 0), new THREE.Quaternion(), new THREE.Vector3(1, 1.25, 1))); }
     k.cyl(l.r, l.r + 0.4, 0.8, 0xeadfd0, 0, 0, 0, 24); k.ball(1.05, 0xb8c4cf, 0, 2.2, 0, 1, 1, 1);
+  }
+}
+
+/** A home in the style of its island: built from the same chunky kit, front towards +z, with the seed choosing the details. */
+function house(k: Kit, h: House) {
+  const { w, d, style } = h; let s = Math.floor(h.seed * 233279);
+  const r = () => (s = (s * 9301 + 49297) % 233280) / 233280, pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
+  const hw = w / 2, hd = d / 2, front = hd - 0.3;
+  const box = (x: number, y: number, z: number, c = pick([0xe2536b, 0xf2a93b, 0xfff0a8, 0xc486d9])) => { k.box(2, 0.32, 0.46, 0x8a5a36, x, y - 0.3, z + 0.3); for (let i = -2; i <= 2; i++) k.add(new THREE.IcosahedronGeometry(0.23, 0), i % 2 ? c : 0x6fae55, M().makeTranslation(x + i * 0.36, y + 0.08, z + 0.32)); };
+  const chimney = (x: number, y: number, z: number, c: number) => { k.box(1, 3.2, 1, c, x, y, z); k.box(1.3, 0.3, 1.3, STONE, x, y + 3.2, z); };
+  const round = (y: number, frame = 0xfff4dd) => { for (const q of [-1, 1]) k.win(q * (hw - 0.12), y, 0, 1.3, 1.5, (q * Math.PI) / 2, frame); for (const x of [-hw + 2, hw - 2]) k.win(x, y, -hd + 0.12, 1.3, 1.5, Math.PI, frame); };
+  k.box(w, 2.6, d, style === "peak" ? 0x8d8a88 : STONE2, 0, -2.4, 0);
+  if (style === "peak") {
+    const up = 3.1 + r() * 0.6;
+    k.box(w - 0.5, 3.4, d - 0.5, 0xb4aca4, 0, 0, 0); k.box(w - 0.2, up, d - 0.2, 0x7a5636, 0, 3.4, 0);
+    for (let x = -hw + 1; x < hw; x += 2.2) k.box(0.18, up, 0.1, 0xefe2c7, x, 3.4, hd - 0.05);
+    k.gable(w + 1.5, 4.6, d + 1.6, pick([0x4a4f5e, 0x5d4a44, 0x3e5564]), 0, 3.4 + up, 0);
+    k.door(0, front, 2, 2.9, 0x5a3b22); k.win(-hw + 1.7, 1.1, front + 0.02, 1.2, 1.4); k.win(hw - 1.7, 1.1, front + 0.02, 1.2, 1.4); k.win(0, 4.4, hd, 1.4, 1.4);
+    k.box(w - 2, 0.18, 1.2, 0x5a3b22, 0, 3.7, hd + 0.5); for (let x = -hw + 1.2; x < hw - 0.9; x += 0.9) k.box(0.1, 1, 0.1, 0xefe2c7, x, 3.85, hd + 1); box(0, 4.86, hd + 0.8);
+    round(1.1); chimney(hw - 1.5, 6.6 + up - 0.9, -1, 0x8d8a88);
+  } else if (style === "fen") {
+    const floor = 1.5, wall = pick([0x7f8f76, 0x8c7c60, 0x6e8580]);
+    for (const x of [-hw + 0.7, 0, hw - 0.7]) for (const z of [-hd + 0.7, hd - 0.7]) k.cyl(0.2, 0.26, floor + 0.4, 0x4f4131, x, -0.3, z, 7);
+    k.box(w + 1, 0.25, d + 1.6, 0x7d6645, 0, floor, 0.3); k.box(w - 1.2, 3.1, d - 1.2, wall, 0, floor + 0.25, 0);
+    k.gable(w + 1.2, 3.4, d + 1, pick([0xbfa263, 0xad9356, 0xc9ad70]), 0, floor + 3.35, 0);
+    const was = k.base; k.base = M().multiplyMatrices(was, M().makeTranslation(0, floor + 0.25, 0)); k.door(0, hd - 0.56, 1.8, 2.5, 0x4a3a2a); k.win(-hw + 1.6, 0.9, hd - 0.58, 1.1, 1.2); k.win(hw - 1.6, 0.9, hd - 0.58, 1.1, 1.2); k.base = was;
+    for (let i = 0; i < 4; i++) k.box(1.6, 0.14, 0.4, 0x7d6645, 0, 0.32 * i, hd + 1.4 + (3 - i) * 0.44);
+    k.ball(0.26, 0xffd27a, hw - 0.3, floor + 2.6, hd + 0.6, 1, 1.2, 1, "glow");
+  } else if (style === "coral") {
+    const t = 4.6 + r() * 2.4;
+    k.box(w - 0.4, t, d - 0.4, pick([0xfbf7ee, 0xf6f1e4, 0xeaf3f4]), 0, 0, 0); k.box(w, 0.5, d, pick([0x2f7fc0, 0x38a0b8, 0x4f7fd0]), 0, t, 0);
+    if (r() < 0.55) k.add(new THREE.SphereGeometry(Math.min(w, d) * 0.34, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x3b8fd0, M().makeTranslation(0, t + 0.5, 0)); else { k.box(w - 3.4, 2.2, 0.14, 0xffffff, 0, t + 0.5, -hd + 1.6); k.cyl(0.08, 0.08, 2.6, 0x8a6a4a, hw - 1.4, t + 0.5, hd - 1.4, 5); k.add(new THREE.ConeGeometry(1.7, 0.8, 7), 0xf6c544, M().makeTranslation(hw - 1.4, t + 3.3, hd - 1.4)); }
+    k.door(0, hd - 0.15, 1.9, 2.8, 0x2f7fc0); k.win(-hw + 1.7, 1.3, hd - 0.12, 1.2, 1.5, 0, 0x2f7fc0); k.win(hw - 1.7, 1.3, hd - 0.12, 1.2, 1.5, 0, 0x2f7fc0); box(hw - 1.7, 1.05, hd - 0.1, 0xe2536b); round(1.3, 0x2f7fc0);
+  } else if (style === "orchard") {
+    if (r() < 0.38) {
+      const t = 4.6, c = pick([0xa94438, 0xb4523c, 0x98402f]);
+      k.box(w - 0.3, t, d - 0.3, c, 0, 0, 0); k.gable(w + 0.8, 3.8, d + 0.7, 0x5d4a44, 0, t, 0);
+      k.box(3.3, 3.3, 0.14, 0xefe2c7, 0, 0, hd - 0.12); for (const a of [0.78, -0.78]) { const g = new THREE.BoxGeometry(0.18, 4.4, 0.08); k.add(g, c, M().compose(new THREE.Vector3(0, 1.65, hd - 0.02), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a), new THREE.Vector3(1, 1, 1))); }
+      k.win(0, 5, hd - 0.1, 1.1, 1.1); for (const x of [-hw + 1.2, hw - 1.2]) k.cyl(0.55, 0.65, 0.7, 0xe6c56a, x, 0, hd + 1.1, 8);
+    } else {
+      const t = 5.4; k.box(w - 0.3, t, d - 0.3, pick([0xfaecc9, 0xf3dfba, 0xf6e6d0]), 0, 0, 0);
+      for (const x of [-hw + 0.3, hw - 0.3]) k.box(0.22, t, 0.12, 0x6b4426, x, 0, hd - 0.1); k.box(w - 0.3, 0.2, 0.12, 0x6b4426, 0, 2.7, hd - 0.1);
+      k.gable(w + 1, 3.2, d + 1, pick([0x8c5a3c, 0xbb6a41, 0xa8733f]), 0, t, 0); k.door(0, front + 0.05, 2, 2.8, 0x4d6f46); k.win(-hw + 1.8, 1.1, front + 0.07, 1.3, 1.4); k.win(hw - 1.8, 1.1, front + 0.07, 1.3, 1.4); k.win(0, 3.5, front + 0.07, 1.3, 1.3); box(-hw + 1.8, 0.9, front + 0.09); box(hw - 1.8, 0.9, front + 0.09);
+      round(1.1); chimney(-hw + 1.4, t + 0.8, -0.8, 0xb5694a);
+    }
+  } else {
+    const floors = r() < 0.55 ? 2 : 1, t = floors === 2 ? 7.4 : 4.4, wall = pick([0xfdf0d8, 0xf6d9b0, 0xf3c7a8, 0xd6e4e0, 0xf7e3a8, 0xe9cfc0]), roof = pick([TERRA, 0xc9553a, TEAL, NAVY, 0xb5694a, 0xa8522f]);
+    k.box(w - 0.3, t, d - 0.3, wall, 0, 0, 0); k.box(w, 0.24, d, CREAM, 0, t - 0.1, 0); k.gable(w + 1.1, 3.1 + r(), d + 1.1, roof, 0, t + 0.1, 0);
+    k.door(0, front + 0.05, 2.1, 3, pick([TEAL, NAVY, 0x7a4a2a, TERRA])); k.win(-hw + 1.8, 1.4, front + 0.07, 1.4, 1.6); k.win(hw - 1.8, 1.4, front + 0.07, 1.4, 1.6);
+    if (floors === 2) { k.win(-hw + 1.8, 4.6, front + 0.07, 1.4, 1.7); k.win(hw - 1.8, 4.6, front + 0.07, 1.4, 1.7); k.win(0, 4.6, front + 0.07, 1.4, 1.7); box(-hw + 1.8, 4.5, front + 0.09); box(hw - 1.8, 4.5, front + 0.09); }
+    else if (r() < 0.6) k.awning(0, 3.5, front + 0.02, w - 1.6, 1.3, 0xffffff, pick([TERRA, TEAL, YELLOW, PINK]));
+    round(1.4); if (floors === 2) round(4.6); chimney(hw - 1.5, t + 1, -1.1, 0xb5694a);
   }
 }
 
@@ -333,6 +407,28 @@ export function makeTown(look: Look) {
   const n = new Kit(place(NOTICE.x, TOWN_Y, NOTICE.z, Math.atan2(FOUNTAIN.x - NOTICE.x, FOUNTAIN.z - NOTICE.z))); noticeBoard(n); finish(n);
   for (const s of BRIDGES) { const b = new Kit(place(0, 0, 0)); bridge(b, s.a, s.b, s.hw); finish(b); }
   for (const l of LANDMARKS) { const k = new Kit(place(l.x, heightAt(l.x, l.z), l.z)); landmark(k, l); finish(k); }
+  // homes are merged a neighbourhood at a time, so a far one costs nothing and a near one is two draws
+  const cells = new Map<string, Kit>(), CELL = 120;
+  for (const h of HOUSES) {
+    const key = `${Math.floor(h.x / CELL)},${Math.floor(h.z / CELL)}`; let k = cells.get(key); if (!k) cells.set(key, (k = new Kit()));
+    k.base = place(h.x, Math.max(1.05, Math.min(heightAt(h.x0, h.z0), heightAt(h.x1, h.z0), heightAt(h.x0, h.z1), heightAt(h.x1, h.z1), heightAt(h.x, h.z))), h.z, [0, Math.PI / 2, Math.PI, -Math.PI / 2][h.turn]);
+    house(k, h);
+  }
+  const stream: Array<{ obj: THREE.Object3D; x: number; z: number }> = [];
+  for (const [key, k] of cells) {
+    const [cx, cz] = key.split(",").map((v) => (Number(v) + 0.5) * CELL), hood = new THREE.Group();
+    for (const [b, mat] of [["base", base], ["shiny", shiny], ["glow", glow]] as const) { const g = k.merged(b); if (!g) continue; const m = new THREE.Mesh(g, mat); m.castShadow = b === "base"; m.receiveShadow = b === "base"; hood.add(m); }
+    group.add(hood); stream.push({ obj: hood, x: cx, z: cz });
+  }
+  // the windmill's sails are the one piece of the town that moves
+  const mill = LANDMARKS.find((l) => l.id === "mill"), spin: THREE.Object3D[] = [];
+  if (mill) {
+    const k = new Kit();
+    for (let a = 0; a < 4; a++) { k.base = M().makeRotationZ((a * Math.PI) / 2); k.box(0.3, 8.5, 0.16, 0x6b4426, 0, 0.3, 0); k.box(1.9, 6.6, 0.06, 0xfff4dd, 1.05, 2.1, 0); for (let y = 2.1; y < 8.7; y += 1.3) k.box(2, 0.1, 0.1, 0x8a5a36, 1.05, y, 0.04); }
+    const blades = new THREE.Mesh(k.merged("base")!, base); blades.castShadow = true; blades.position.set(mill.x, heightAt(mill.x, mill.z) + 13.3, mill.z + 4.15); group.add(blades); spin.push(blades);
+    stream.push({ obj: blades, x: mill.x, z: mill.z });
+  }
+  group.userData.stream = stream; group.userData.spin = spin;
   group.userData.glow = glow;
   return group;
 }

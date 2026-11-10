@@ -844,7 +844,6 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           <span aria-hidden="true">{sky.night > 0.7 ? "🌙" : sky.evening > 0.4 ? "🌇" : "☀️"}</span>{sky.word} · {sky.time}<span className="tw-clock__n">{hungry ? `${hungry} need food` : `${pets.length} out`}</span><span className="tw-clock__hint">{dayDemo !== null ? "stop" : "play a day"}</span>
         </button>
         <div className="tw-tools">
-          <a className="tw-pill" href="/world">🏝️ Walk it in 3D</a>
           {mine.length > 0 && <button type="button" className="tw-pill" onClick={locate}>📍 Find my pet</button>}
           <button type="button" className="tw-pill" onClick={() => { setBring(null); setFindOpen((o) => !o); }} aria-expanded={findOpen} aria-controls="tw-find">🔎 Call a pet</button>
           {!myVisitor && <button type="button" className="tw-pill" onClick={() => void openBring()} aria-expanded={!!bring} aria-controls="tw-bring">⛵ Bring an NFT</button>}

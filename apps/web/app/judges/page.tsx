@@ -50,7 +50,7 @@ const ALSO: { key: string; icon: string; title: string; parts: Part[] }[] = [
   ] },
   { key: "town", icon: "🏘️", title: "Around town", parts: [
     { name: "The town", what: "Walk, let two pets meet, drop a coin in the fountain, get a postcard", href: "/town", code: "apps/web/app/api/meet/route.ts" },
-    { name: "Kibble Isles", what: "The town and its islands in 3D, walked as your own pet: a five-chapter story told in the pet's voice, real chats, feeding and wishes, and a frame on the NFT for finishing it", href: "/world", code: "apps/web/lib/world/engine.ts" },
+    { name: "Kibble Town", what: "The town and its islands in 3D, walked as your own pet: a five-chapter story told in the pet's voice, real chats, feeding and wishes, and a frame on the NFT for finishing it", href: "/town", code: "apps/web/lib/world/engine.ts" },
     { name: "Your NFT visits town", what: "Any NFT from a listed NEAR collection (Paras, Mintbase, ASAC, NEAR Punks…) spends a day on the boardwalk; its owner can feed, sponsor and bet", href: "/town", code: "apps/web/lib/visitors.ts" },
     { name: "Daily race", what: "Beat your pet to today's riddle for 20 XP", href: "/race", code: "apps/web/app/race/page.tsx" },
     { name: "Voice", what: "Speak to a pet; Whisper on NEAR AI Cloud writes it down", href: "/pet/2", code: "apps/web/app/api/voice/route.ts" },

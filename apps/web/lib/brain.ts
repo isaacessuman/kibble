@@ -564,7 +564,7 @@ export async function writeLetter(pet: PetView, m: PetMemory, owner: string | un
   return text;
 }
 
-/** A line of the Kibble Isles story in the pet's own words, from what it really remembers. Free, like a letter, once per chapter per pet (lib/world/story-server.ts). */
+/** A line of the Kibble Town story in the pet's own words, from what it really remembers. Free, like a letter, once per chapter per pet (lib/world/story-server.ts). */
 export async function writeStoryBeat(pet: PetView, m: PetMemory, owner: string | undefined, happened: string): Promise<string | null> {
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
   const you = owner ?? "your owner";

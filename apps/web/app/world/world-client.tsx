@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { markSeen } from "../pet/[id]/first-day";
+import type { Nft } from "@/lib/visitors";
 import type { Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
 import { lookOf, LOOKS, type LookId } from "@/lib/world/looks";
 import type { Prompt, WorldApi, WorldState, WorldVisitor } from "@/lib/world/engine";
 import { reactionFor } from "@/lib/town-map";
-import { placeNear, type WorldPlaceId } from "@/lib/world/layout";
+import { DOORS, ISLANDS, LANDMARKS, WORLD_BOUNDS, placeNear, type WorldPlaceId } from "@/lib/world/layout";
 import { DASH, DASH_SECONDS, LAP, LAP_RADIUS, saveBest } from "@/lib/world/arcade";
 import { createMusic } from "@/lib/world/music";
 import { accountToken, cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
@@ -18,7 +20,7 @@ import { PETS } from "@/lib/guest-sign";
 import { nearToYocto } from "@/lib/wallet";
 import type { Board } from "../api/town/board/route";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
-import { Diner, Fountain, NoticeBoard, VisitorPanel } from "./town-panels";
+import { BringNft, Diner, Fountain, NoticeBoard, Postcard, VisitorPanel } from "./town-panels";
 import type { LivePlayer, LiveSession } from "@/lib/world/live-client";
 import { EMBERS, RIDDLES, chapterOf, clean, current, finished, fire, isLit, speak, type Line, type WorldEvent } from "@/lib/world/campaign";
 
@@ -28,9 +30,16 @@ const LANDMARK_LINE: Record<string, [string, string]> = {
   stones: ["Seven stones in a ring, each carved with half a riddle.", "The stones are humming, quite pleased with themselves."],
   beacon: ["Cold ash. It burned for as long as anyone here remembers.", "It burns low and steady, warm from here."],
   shrine: ["Put your ear to the shell and it nearly remembers a tune.", "The shell is singing to itself."],
+  summit: ["The highest spot in Kibble. On a clear day you can count every island.", "The highest spot in Kibble. On a clear day you can count every island."],
+  willow: ["Somebody keeps the lanterns lit in this tree. Nobody admits to it.", "Somebody keeps the lanterns lit in this tree. Nobody admits to it."],
+  wreck: ["She ran aground long ago, and the crabs have kept her tidy since.", "She ran aground long ago, and the crabs have kept her tidy since."],
+  mill: ["It grinds the grain for the Diner's kibble, or says it does.", "It grinds the grain for the Diner's kibble, or says it does."],
 };
 type Say = { text: string; title?: string; who?: string; tag?: string };
 type Arcade = { kind: "dash"; score: number; left: number } | { kind: "lap"; at: number; time: number };
+const POSTCARD_AT = new Set(["diner", "arena", "workshop", "market", "shelter", "lawn"]);
+const foundKey = (id: string) => `kibble.isles.found.${id}`;
+const loadFound = (id: string): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(foundKey(id)) ?? "[]"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
 const saveKey = (id: string) => `kibble.isles.v1.${id}`;
 const loadDone = (id: string) => { try { return clean(JSON.parse(localStorage.getItem(saveKey(id)) ?? "[]")); } catch { return []; } };
 const saveDone = (id: string, d: string[]) => { try { localStorage.setItem(saveKey(id), JSON.stringify(d)); } catch { /* private window: the story just won't be remembered */ } };
@@ -117,6 +126,26 @@ function People({ list, reported, onMute, onReport, onLeave, onClose }: { list: 
   );
 }
 
+/** The whole map: a place's pin takes you there. */
+function WorldMap({ api, onGo, onClose }: { api: WorldApi; onGo: (x: number, z: number) => void; onClose: () => void }) {
+  const ref = useRef<HTMLCanvasElement>(null), B = WORLD_BOUNDS, W = B.x1 - B.x0, D = B.z1 - B.z0, s = api.stats();
+  const at = (x: number, z: number) => ({ left: `${((x - B.x0) / W) * 100}%`, top: `${((z - B.z0) / D) * 100}%` });
+  useEffect(() => { const c = ref.current, img = api.mapImage(); if (!c) return; c.width = img.width; c.height = img.height; c.getContext("2d")!.drawImage(img, 0, 0); }, [api]);
+  return (
+    <div className="wd-bigmap" onClick={onClose}>
+      <div className="wd-bigmap__in" style={{ "--ar": W / D } as React.CSSProperties} onClick={(e) => e.stopPropagation()}>
+        <canvas ref={ref} aria-hidden />
+        <span className="wd-region" style={at(0, -9)}>Kibble Harbour</span>
+        {ISLANDS.map((i) => <span key={i.id} className="wd-region" style={at(i.cx, i.cz - i.rz * 0.72)}>{i.name}</span>)}
+        {DOORS.map((d) => <button key={d.place.id} className="wd-pin" title={d.place.name} aria-label={`Go to ${d.place.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.place.icon}</button>)}
+        {LANDMARKS.map((l) => <button key={l.id} className="wd-pin" title={l.name} aria-label={`Go to ${l.name}`} style={at(l.x, l.z)} onClick={() => onGo(l.x, l.z + l.r + 3)}>⭐</button>)}
+        <i className="wd-pin wd-pin--me" style={at(s.x, s.z)} aria-label="You are here" />
+      </div>
+      <div className="wd-bigmap__foot"><span>Tap a place to go there</span><button className="wd-chip wd-chip--btn" onClick={onClose}>Close</button></div>
+    </div>
+  );
+}
+
 function Consent({ busy, onYes, onNo }: { busy: boolean; onYes: () => void; onNo: () => void }) {
   return (
     <aside className="wd-panel">
@@ -129,6 +158,7 @@ function Consent({ busy, onYes, onNo }: { busy: boolean; onYes: () => void; onNo
 }
 
 export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boolean }) {
+  const router = useRouter();
   const q = useSearchParams(), look = lookOf(q.get("look")), debug = q.get("debug") === "1";
   const canvas = useRef<HTMLCanvasElement>(null), map = useRef<HTMLCanvasElement>(null), api = useRef<WorldApi | null>(null);
   const wallet = useWallet();
@@ -138,6 +168,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   const [feeding, setFeeding] = useState<Pet | null>(null), [board, setBoard] = useState<Board | null>(null), [wishing, setWishing] = useState<string | null>(null), [wishErr, setWishErr] = useState<string | null>(null), [chat, setChat] = useState<string | null>(null), [arcade, setArcade] = useState<Arcade | null>(null), [musicOn, setMusicOn] = useState(true), [reward, setReward] = useState<{ state: "idle" | "busy" | "done"; note?: string }>({ state: "idle" }), [askMemory, setAskMemory] = useState(false);
   const [live, setLive] = useState<"off" | "asking" | "joining" | "on">("off"), [livePlayers, setLivePlayers] = useState<LivePlayer[]>([]), [liveNote, setLiveNote] = useState<string | null>(null), [micOn, setMicOn] = useState(false), [people, setPeople] = useState(false), [reported, setReported] = useState<string[]>([]);
   const session = useRef<LiveSession | null>(null);
+  const [myPets, setMyPets] = useState<Pet[]>([]), [bring, setBring] = useState<null | { nfts: Nft[] | null; busy: string | null; err: string | null }>(null), [vnote, setVnote] = useState<string | null>(null), [showMap, setShowMap] = useState(false), [found, setFound] = useState<string[]>([]);
+  const readVisitors = useRef<() => void>(() => undefined), shownDuel = useRef<number | null | undefined>(undefined);
   const doneRef = useRef(done), sayRef = useRef(say), gameRef = useRef(game), embersRef = useRef(0), feedingRef = useRef(feeding), arcadeRef = useRef(arcade), walletRef = useRef(wallet), beats = useRef(new Map<number, string>()); doneRef.current = done; sayRef.current = say; gameRef.current = game; feedingRef.current = feeding; arcadeRef.current = arcade; walletRef.current = wallet;
 
   useEffect(() => {
@@ -146,7 +178,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     if (!accounts.length) { setMine(null); return; }
     let on = true;
     Promise.all(accounts.map((a) => fetch(`/api/pets/of?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets ?? []).catch(() => [] as Pet[])))
-      .then((l) => { if (!on) return; const all = l.flat(), want = q.get("as"); setMine(all.find((p) => p.id === want) ?? all[0] ?? null); });
+      .then((l) => { if (!on) return; const all = l.flat(), want = q.get("as"); setMyPets(all); setMine(all.find((p) => p.id === want) ?? all[0] ?? null); });
     return () => { on = false; };
   }, [wallet.account, q]);
   const me = useMemo(() => (mine === undefined ? null : mine ?? pets[0] ?? null), [mine, pets]);
@@ -233,6 +265,29 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.id, look.id]);
 
+  useEffect(() => { markSeen("town"); }, []);
+  useEffect(() => { if (failed) router.replace(`/town/painted${window.location.search}`); }, [failed, router]);
+  // a link to a place (the guide's map pins and others) starts you at its door
+  const startedAt = useRef(false);
+  useEffect(() => {
+    if (!ready || startedAt.current) return;
+    startedAt.current = true;
+    const d = DOORS.find((x) => x.place.id === q.get("place")), a = api.current;
+    if (d && a) { a.teleport(d.x, d.z); setPanel({ kind: "door", door: d }); }
+  }, [ready, q]);
+  // places found, kept in this browser
+  useEffect(() => { if (me) setFound(loadFound(me.id)); }, [me]);
+  const nearLandmark = state.prompt?.kind === "landmark" ? state.prompt.landmark : null;
+  useEffect(() => {
+    if (!nearLandmark || !me) return;
+    setFound((f) => {
+      if (f.includes(nearLandmark.id)) return f;
+      const next = [...f, nearLandmark.id];
+      try { localStorage.setItem(foundKey(me.id), JSON.stringify(next)); } catch { /* just for this visit */ }
+      setLiveNote(`Found ${nearLandmark.name} (${next.length} of ${LANDMARKS.length})`); tone(880, 0.35);
+      return next;
+    });
+  }, [nearLandmark, me]);
   useEffect(() => {
     if (!ready) return;
     let n = 0;
@@ -257,21 +312,58 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   }, [narrating, next]);
 
   // the board, the fountain and today's visitors, read when someone is standing there
-  const needBoard = panel?.kind === "board" || (panel?.kind === "door" && panel.door.place.id === "lawn");
   useEffect(() => {
-    if (!needBoard) return;
+    if (!ready) return;
     let on = true;
-    fetch("/api/town/board", { cache: "no-store" }).then((r) => r.json() as Promise<Board>).then((b) => { if (on) setBoard(b); }).catch(() => undefined);
-    return () => { on = false; };
-  }, [needBoard]);
+    const read = () => fetch("/api/town/board", { cache: "no-store" }).then((r) => r.json() as Promise<Board>).then((b) => {
+      if (!on) return;
+      setBoard(b);
+      const s = b.settled;
+      if (s?.winner && shownDuel.current !== undefined && shownDuel.current !== s.duelId && Date.now() - s.at < 3 * 60_000) setLiveNote(`${names.get(s.winner) ?? `Pet ${s.winner}`} just won a duel at the arena.`);
+      shownDuel.current = s?.duelId ?? null;
+    }).catch(() => undefined);
+    void read();
+    const t = setInterval(read, 30_000);
+    return () => { on = false; clearInterval(t); };
+  }, [ready, names]);
   useEffect(() => {
     if (!ready) return;
     let seen = "";
     const read = () => fetch("/api/town/visitors", { cache: "no-store" }).then((r) => r.json() as Promise<{ visitors?: WorldVisitor[] }>).then((d) => { const k = (d.visitors ?? []).map((v) => v.account).join(); if (d.visitors && k !== seen) { seen = k; api.current?.setVisitors(d.visitors); } }).catch(() => undefined);
+    readVisitors.current = () => { seen = "\0"; void read(); };
     void read();
     const t = setInterval(read, 60_000);
     return () => clearInterval(t);
   }, [ready]);
+
+  // NFTs from other collections, brought in by their owners (lib/visitors.ts)
+  const openBring = async () => {
+    setPanel(null);
+    if (!walletRef.current.account) { try { await walletRef.current.connect(); } catch { return; } }
+    setBring({ nfts: null, busy: null, err: null });
+    const account = walletRef.current.account; if (!account) { setBring(null); setLiveNote("Connect a wallet to bring an NFT."); return; }
+    try { const d = (await fetch(`/api/town/visitors?nfts=${encodeURIComponent(account)}`, { cache: "no-store" }).then((r) => r.json())) as { nfts?: Nft[]; error?: string }; setBring({ nfts: d.nfts ?? [], busy: null, err: d.error ?? null }); }
+    catch { setBring({ nfts: [], busy: null, err: "Could not read your NFTs" }); }
+  };
+  const visitorPost = async (body: Record<string, string>) => {
+    const w = walletRef.current, token = await walletOwnerToken(w.account, w.signMessage);
+    const r = await fetch("/api/town/visitors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, ...body }) });
+    const d = (await r.json()) as { error?: string };
+    if (!r.ok) throw new Error(d.error ?? "Could not do that");
+  };
+  const bringIn = async (n: Nft) => {
+    setBring((b) => b && { ...b, busy: `${n.contract}:${n.tokenId}`, err: null });
+    try { await visitorPost({ action: "arrive", contract: n.contract, tokenId: n.tokenId }); readVisitors.current(); setBring(null); setLiveNote("It's on the lawn now, for a day."); }
+    catch (e) { setBring((b) => b && { ...b, busy: null, err: e instanceof Error ? e.message : "Could not bring it" }); }
+  };
+  const visitorAct = async (body: Record<string, string>) => { setVnote(null); try { await visitorPost(body); setPanel(null); readVisitors.current(); } catch (e) { setVnote(e instanceof Error ? e.message : "Could not do that"); } };
+  const callPet = (p: Pet) => { const a = api.current, s = a?.stats(); if (!a || !s || p.id === me?.id) return; a.callPet(p, s.x, s.z); };
+  const hrefOf = (id: WorldPlaceId) => {
+    if (id === "arena" && mine) { const opp = pets.find((x) => x.owner === "players.kibble.near" && x.mood !== "asleep"); return `/arena?mine=${mine.id}${opp ? `&opponent=${opp.id}` : ""}`; }
+    if (id === "workshop" && mine) return `/pet/${mine.id}/errands`;
+    return HREF[id];
+  };
+  const postcardFor = (id: string) => (me && POSTCARD_AT.has(id) ? `/api/postcard/${me.id}?at=${id}` : undefined);
 
   const sayHi = async (other: { id: string; name: string }) => {
     if (!mine || chat) return;
@@ -454,17 +546,25 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
 
   return (
     <main className={`wd${live === "on" ? " wd--live" : ""}`}>
-      <canvas ref={canvas} className="wd-canvas" aria-label="Kibble Isles, a 3D world you walk around as your pet" />
+      <canvas ref={canvas} className="wd-canvas" aria-label="Kibble Town, a 3D world you walk around as your pet" />
       {!ready && !failed && (
-        <div className="wd-load"><strong>Kibble Isles</strong><div className="wd-bar"><i style={{ width: `${Math.round(progress * 100)}%` }} /></div><span>{borrowed ? "You don't have a pet yet, so you're borrowing a neighbour's." : "Rowing out…"}</span></div>
+        <div className="wd-load">
+          {/* eslint-disable-next-line @next/next/no-img-element -- the same responsive hero as the home page, and it must show before anything else has loaded */}
+          <img className="wd-load-art" src="/brand/family-hero.webp" srcSet="/brand/family-hero-sm.webp 720w, /brand/family-hero.webp 1200w, /brand/family-hero@2x.webp 2048w" sizes="100vw" alt="" />
+          <div className="wd-load-text">
+            <strong>Kibble Town</strong>
+            <div className="wd-bar" role="progressbar" aria-label="Loading the town" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}><i style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+            <span>{borrowed ? "You don't have a pet yet, so you're borrowing a neighbour's." : "Heading into town…"}</span>
+          </div>
+        </div>
       )}
       {failed && (
-        <div className="wd-load"><strong>This device can&apos;t draw the 3D world</strong><Link className="wd-btn" href="/town">Go to the painted town</Link></div>
+        <div className="wd-load"><strong>Opening the painted town…</strong><Link className="wd-btn" href="/town/painted">Go there now</Link></div>
       )}
       {ready && (
         <>
           <div className="wd-top">
-            <Link className="wd-chip" href="/town">‹ Town</Link>
+            <Link className="wd-chip" href="/">‹ Kibble</Link>
             <span className="wd-area">{state.area}</span>
             <button className={`wd-chip wd-chip--btn${musicOn ? " on" : ""}`} onClick={toggleMusic} aria-pressed={musicOn} aria-label="Music">♪</button>
           </div>
@@ -478,7 +578,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
               {reward.note && <span className="wd-goal-note">{reward.note}</span>}
               <button className="wd-link wd-link--on" onClick={again}>Play the story again</button></div>
           ))}
-          <canvas ref={map} className="wd-map" width={208} height={208} aria-hidden />
+          <canvas ref={map} className="wd-map" width={208} height={208} role="button" aria-label="Open the map" onClick={() => { if (!arcade && !narrating && !game) setShowMap(true); }} />
+          {showMap && api.current && <WorldMap api={api.current} onClose={() => setShowMap(false)} onGo={(x, z) => { api.current?.teleport(x, z); setShowMap(false); setPanel(null); }} />}
           {liveVoice && !narrating && !game && <button className={`wd-chip wd-chip--btn wd-online${live === "on" ? " on" : ""}`} disabled={live === "joining"} onClick={openLive}>👥 {live === "on" ? `${livePlayers.length + 1} online` : live === "joining" ? "Joining…" : "Go online"}</button>}
           {liveNote && !narrating && <button className="wd-toast" onClick={() => setLiveNote(null)}>{liveNote}</button>}
           {live === "on" && !narrating && !game && !feeding && !people && !panel && <button className={`wd-talk${micOn ? " on" : ""}`} aria-pressed={micOn} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}><span aria-hidden>🎙️</span>{micOn ? "Talking" : phone ? "Hold to talk" : "Hold T to talk"}</button>}
@@ -489,16 +590,17 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           )}
           {panel && !narrating && !game && (panel.kind === "pet" || panel.kind === "player" || panel.kind === "landmark" || (panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner")) && (
             <aside className="wd-panel">
-              {panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner" && (<><h2>{panel.door.place.icon} {panel.door.place.name}</h2><p>{panel.door.place.about}</p><div className="wd-row"><Link className="wd-btn" href={HREF[panel.door.place.id]}>{panel.door.place.cta}</Link><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Stay outside</button></div></>)}
+              {panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner" && (<><h2>{panel.door.place.icon} {panel.door.place.name}</h2><p>{panel.door.place.about}</p><div className="wd-row"><Link className="wd-btn" href={hrefOf(panel.door.place.id)}>{panel.door.place.cta}</Link><Postcard href={postcardFor(panel.door.place.id)} /><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Stay outside</button></div></>)}
               {panel.kind === "pet" && (<><h2>{panel.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine">{panel.pet.species}{panel.pet.mood ? ` · ${panel.pet.mood}` : ""}</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(panel.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(panel.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${panel.pet.id}`}>Open page</Link></div>{mine && <p className="wd-small">A chat is two thoughts from {mine.name}&apos;s bowl, and both pets keep it in their diaries.</p>}<button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>)}
               {panel.kind === "player" && (() => { const pl = panel.player, row = livePlayers.find((x) => x.id === pl.id); return (<><h2>{pl.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine">{pl.pet.species} · online now</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(pl.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(pl.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${pl.pet.id}`}>Open page</Link></div><div className="wd-row" style={{ marginTop: 10 }}><button className="wd-mini" onClick={() => muteLive(pl.id, !row?.muted)}>{row?.muted ? "Unmute" : "Mute"}</button><button className="wd-mini" disabled={reported.includes(pl.id)} onClick={() => void reportLive(pl.id)}>{reported.includes(pl.id) ? "Reported" : "Report"}</button></div><button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>); })()}
               {panel.kind === "landmark" && (<><h2>{panel.landmark.name}</h2><p>{LANDMARK_LINE[panel.landmark.id][isLit(done).includes(panel.landmark.id) ? 1 : 0]}</p><div className="wd-row"><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Walk on</button></div></>)}
             </aside>
           )}
-          {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "diner" && <Diner me={me as Pet | null} mine={!!mine} cast={pets} onFeed={setFeeding} onClose={() => setPanel(null)} />}
-          {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "lawn" && <Fountain board={board} mine={!!mine} wallet={!!wallet.account} wishing={wishing} err={wishErr} me={me as Pet | null} onCoin={() => void dropCoin()} onClose={() => setPanel(null)} />}
-          {panel?.kind === "board" && !narrating && !game && <NoticeBoard board={board} names={names} me={me as Pet | null} onGame={startGame} onClose={() => setPanel(null)} />}
-          {panel?.kind === "visitor" && !narrating && !game && <VisitorPanel v={panel.visitor} onClose={() => setPanel(null)} />}
+          {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "diner" && <Diner me={me as Pet | null} mine={!!mine} cast={pets} postcard={postcardFor("diner")} onFeed={setFeeding} onClose={() => setPanel(null)} />}
+          {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "lawn" && <Fountain board={board} mine={!!mine} wallet={!!wallet.account} wishing={wishing} err={wishErr} me={me as Pet | null} postcard={postcardFor("lawn")} onCoin={() => void dropCoin()} onClose={() => setPanel(null)} />}
+          {panel?.kind === "board" && !narrating && !game && <NoticeBoard board={board} names={names} me={me as Pet | null} myPets={myPets} found={found.length} total={LANDMARKS.length} onGame={startGame} onCall={callPet} onBring={() => void openBring()} onClose={() => setPanel(null)} />}
+          {bring && wallet.account && <BringNft account={wallet.account} nfts={bring.nfts} busy={bring.busy} err={bring.err} onBring={(n) => void bringIn(n)} onClose={() => setBring(null)} />}
+          {panel?.kind === "visitor" && !narrating && !game && <VisitorPanel v={panel.visitor} mine={panel.visitor.account === wallet.account} canReport={!!wallet.account} note={vnote} onLeave={() => void visitorAct({ action: "leave" })} onReport={() => void visitorAct({ action: "report", account: panel.visitor.account })} onClose={() => setPanel(null)} />}
           {feeding && <FeedSheet petId={feeding.id} petName={feeding.name} onClose={() => setFeeding(null)} onFed={() => { tone(784, 0.3); setHello("Thank you!"); }} />}
           {game === "riddles" && <Riddles onClose={() => setGame(null)} onDone={() => { setGame(null); emit({ kind: "riddles" }); }} />}
           {game === "song" && <Song onClose={() => setGame(null)} onDone={() => { setGame(null); emit({ kind: "song" }); }} />}

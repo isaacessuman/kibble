@@ -49,7 +49,7 @@ const WALLET_CONNECT = [
    when the app's client id is set. */
 const NEAR_AUTH_DOMAIN = process.env.NEXT_PUBLIC_NEAR_AUTH_DOMAIN || "login.auth.near.org";
 const NEAR_AUTH = process.env.NEXT_PUBLIC_NEAR_AUTH_CLIENT_ID && /^[a-z0-9.-]+$/.test(NEAR_AUTH_DOMAIN) ? [`https://${NEAR_AUTH_DOMAIN}`] : [];
-/* Kibble Isles voice: the project's own LiveKit host and LiveKit's regional hosts, and only once voice is switched on */
+/* Kibble Town voice: the project's own LiveKit host and LiveKit's regional hosts, and only once voice is switched on */
 const LIVEKIT_URL = process.env.NEXT_PUBLIC_LIVEKIT_URL ?? "";
 const LIVEKIT = /^wss:\/\/[a-z0-9-]+\.livekit\.cloud$/.test(LIVEKIT_URL) ? [LIVEKIT_URL, LIVEKIT_URL.replace("wss:", "https:"), "wss://*.production.livekit.cloud", "https://*.production.livekit.cloud"] : [];
 /* wallet icons shown by the picker (near-connect renders them in the page) */

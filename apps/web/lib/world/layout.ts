@@ -1,16 +1,17 @@
 import { PLACES, NODES, EDGES, W, H, type Place, type PlaceId, type XY } from "../town-map";
 
-/* The 3D world's geometry (Kibble Isles), with no three.js in it so a test can prove it: every door and
+/* The 3D world's geometry (Kibble Town), with no three.js in it so a test can prove it: every door and
    landmark stands on land and can be walked to from the lawn. The harbour keeps the painted town's layout
-   (lib/town-map.ts), scaled up; four islands hang off it by bridges. */
+   (lib/town-map.ts), scaled up; the islands hang off it by bridges. */
 
+export const WORLD_BOUNDS = { x0: -270, z0: -245, x1: 380, z1: 285 };
 export const S = 0.14;
 export const SEA = 0;
 export const TOWN_Y = 1.5;
 export const PLAYER_R = 0.6;
 export const toWorld = (p: XY) => ({ x: (p.x - W / 2) * S, z: (p.y - H / 2) * S });
 
-export type IslandId = "harbour" | "wood" | "lantern" | "cove" | "shell" | "quay";
+export type IslandId = "harbour" | "wood" | "lantern" | "cove" | "shell" | "quay" | "peak" | "fen" | "coral" | "orchard";
 export type Island = { id: IslandId; name: string; cx: number; cz: number; rx: number; rz: number; hills: number };
 /** The harbour is a rounded box, the rest are ellipses. */
 const MAIN = { cx: 0, cz: -9, hx: 103, hz: 51, r: 14 };
@@ -20,14 +21,22 @@ export const ISLANDS: Island[] = [
   { id: "cove", name: "Ember Cove", cx: -152, cz: 56, rx: 38, rz: 29, hills: 2 },
   { id: "shell", name: "Moonshell Isle", cx: 132, cz: 98, rx: 38, rz: 28, hills: 4 },
   { id: "quay", name: "Kibble Quay", cx: 0, cz: 102, rx: 82, rz: 46, hills: 0 },
+  { id: "peak", name: "Sunpeak Highlands", cx: 150, cz: -165, rx: 78, rz: 58, hills: 13 },
+  { id: "fen", name: "Mistfen Marsh", cx: -185, cz: -85, rx: 62, rz: 58, hills: 1 },
+  { id: "coral", name: "Coral Reach", cx: -90, cz: 215, rx: 80, rz: 48, hills: 2 },
+  { id: "orchard", name: "Orchard Downs", cx: 290, cz: 40, rx: 70, rz: 60, hills: 6 },
 ];
 
-export type Landmark = { id: "lighthouse" | "stones" | "beacon" | "shrine"; name: string; island: IslandId; x: number; z: number; r: number };
+export type Landmark = { id: "lighthouse" | "stones" | "beacon" | "shrine" | "summit" | "willow" | "wreck" | "mill"; name: string; island: IslandId; x: number; z: number; r: number };
 export const LANDMARKS: Landmark[] = [
   { id: "stones", name: "The Riddle Stones", island: "wood", x: -8, z: -130, r: 1.6 },
   { id: "lighthouse", name: "The Old Lighthouse", island: "lantern", x: 168, z: -28, r: 5 },
   { id: "beacon", name: "The Ember Beacon", island: "cove", x: -156, z: 58, r: 2.6 },
   { id: "shrine", name: "The Moonshell Shrine", island: "shell", x: 136, z: 102, r: 3.4 },
+  { id: "summit", name: "The Sunpeak Lookout", island: "peak", x: 150, z: -175, r: 4.6 },
+  { id: "willow", name: "The Lantern Willow", island: "fen", x: -190, z: -85, r: 3.2 },
+  { id: "wreck", name: "The Old Galleon", island: "coral", x: -100, z: 228, r: 7 },
+  { id: "mill", name: "The Great Windmill", island: "orchard", x: 300, z: 42, r: 4.6 },
 ];
 
 export type Span = { a: { x: number; z: number }; b: { x: number; z: number }; hw: number };
@@ -38,10 +47,21 @@ export const BRIDGES: Span[] = [
   { a: { x: -78, z: 35 }, b: { x: -122, z: 52 }, hw: 2.6 },
   { a: { x: 72, z: 36 }, b: { x: 112, z: 76 }, hw: 2.6 },
   { a: { x: 6, z: 36 }, b: { x: 6, z: 64 }, hw: 2.6 },
+  { a: { x: 160, z: -46 }, b: { x: 160, z: -114 }, hw: 2.6 },
+  { a: { x: 44, z: -140 }, b: { x: 88, z: -155 }, hw: 2.6 },
+  { a: { x: -96, z: -30 }, b: { x: -140, z: -58 }, hw: 2.6 },
+  { a: { x: -64, z: 124 }, b: { x: -76, z: 176 }, hw: 2.6 },
+  { a: { x: 186, z: -16 }, b: { x: 232, z: 22 }, hw: 2.6 },
+  // piers: a deck that stops over the water, with boats tied up alongside
+  { a: { x: 60, z: -52 }, b: { x: 60, z: -84 }, hw: 2 },
+  { a: { x: 68, z: 120 }, b: { x: 68, z: 152 }, hw: 2 },
+  { a: { x: -180, z: 66 }, b: { x: -214, z: 74 }, hw: 2 },
 ];
+export const PIERS = BRIDGES.slice(10);
 const DECK = 1.5;
 
 // ------------------------------------------------------------------ noise
+function mulberry(a: number) { return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const hash2 = (x: number, z: number) => {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -73,18 +93,20 @@ const spanDist = (s: Span, x: number, z: number) => {
   const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * dx + (z - s.a.z) * dz) / (dx * dx + dz * dz));
   return Math.hypot(x - (s.a.x + dx * t), z - (s.a.z + dz * t));
 };
+/** The one real mountain: the lookout stands on top of it. */
+const mountain = (x: number, z: number) => 21 * Math.exp(-((x - 150) ** 2 + (z + 175) ** 2) / 1800);
 const hillsAt = (x: number, z: number) => {
   let best = 0;
   for (const i of ISLANDS) {
     const k = clamp01((1 - Math.hypot((x - i.cx) / i.rx, (z - i.cz) / i.rz)) * 2.4);
-    if (k > 0) best = Math.max(best, k * i.hills * fbm(x * 0.045 + 31, z * 0.045 + 17));
+    if (k > 0) best = Math.max(best, k * (i.hills * fbm(x * 0.045 + 31, z * 0.045 + 17) + (i.id === "peak" ? mountain(x, z) : 0)));
   }
   return best;
 };
 const flatAt = (x: number, z: number) => {
   // landmarks and the bridgeheads stand on flat ground
   let k = 1;
-  for (const l of LANDMARKS) k = Math.min(k, clamp01((Math.hypot(x - l.x, z - l.z) - l.r - 5) / 10));
+  for (const l of LANDMARKS) if (l.id !== "summit") k = Math.min(k, clamp01((Math.hypot(x - l.x, z - l.z) - l.r - 5) / 10));
   return k;
 };
 export function heightAt(x: number, z: number) {
@@ -111,7 +133,25 @@ const toBridges: Path[] = [
 /** Kibble Quay's street: down from its bridge to a promenade, with the doors on both sides of it. */
 const QUAY_Z = 102;
 const quayPaths: Path[] = [{ a: BRIDGES[4].b, b: { x: 6, z: QUAY_Z }, hw: 2.4 }, { a: { x: -68, z: QUAY_Z }, b: { x: 68, z: QUAY_Z }, hw: 3 }];
-export const PATHS: Path[] = [...townPaths, ...toBridges, ...BRIDGES.map((b) => ({ a: b.a, b: b.b, hw: 2.4 })), ...trailEnds.map(([a, l]) => ({ a, b: { x: l.x, z: l.z }, hw: 1.7 })), ...quayPaths];
+const nearestTown = (p: { x: number; z: number }) => Object.values(NODES).map(toWorld).reduce((best, n) => (Math.hypot(n.x - p.x, n.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? n : best));
+/** How the far islands join up: on from the nearer islands, or along from the town's roads, with a pier at the end of a few. */
+const outerLinks: Path[] = [
+  { a: { x: 152, z: -26 }, b: BRIDGES[5].a, hw: 1.8 }, { a: { x: 152, z: -26 }, b: BRIDGES[9].a, hw: 1.8 },
+  { a: { x: lm("stones").x, z: lm("stones").z }, b: BRIDGES[6].a, hw: 1.7 },
+  { a: nearestTown(BRIDGES[7].a), b: BRIDGES[7].a, hw: 2 },
+  { a: { x: -64, z: QUAY_Z }, b: BRIDGES[8].a, hw: 2 },
+  { a: nearestTown(BRIDGES[10].a), b: BRIDGES[10].a, hw: 1.8 },
+  { a: { x: 68, z: QUAY_Z }, b: BRIDGES[11].a, hw: 1.8 },
+  { a: { x: lm("beacon").x, z: lm("beacon").z }, b: BRIDGES[12].a, hw: 1.7 },
+];
+/** The trail to each far landmark and a cross street through its village: the houses stand along these. */
+const villagePaths: Array<Path & { style: IslandId }> = [
+  { a: BRIDGES[5].b, b: { x: lm("summit").x, z: lm("summit").z }, hw: 1.8, style: "peak" }, { a: BRIDGES[6].b, b: { x: lm("summit").x, z: lm("summit").z }, hw: 1.8, style: "peak" }, { a: { x: 110, z: -140 }, b: { x: 195, z: -130 }, hw: 2, style: "peak" },
+  { a: BRIDGES[7].b, b: { x: lm("willow").x, z: lm("willow").z }, hw: 1.8, style: "fen" }, { a: { x: -205, z: -50 }, b: { x: -160, z: -115 }, hw: 1.8, style: "fen" },
+  { a: BRIDGES[8].b, b: { x: lm("wreck").x, z: lm("wreck").z }, hw: 1.8, style: "coral" }, { a: { x: -150, z: 205 }, b: { x: -30, z: 205 }, hw: 2.2, style: "coral" },
+  { a: BRIDGES[9].b, b: { x: lm("mill").x, z: lm("mill").z }, hw: 1.8, style: "orchard" }, { a: { x: 262, z: 0 }, b: { x: 318, z: 80 }, hw: 2, style: "orchard" },
+];
+export const PATHS: Path[] = [...townPaths, ...toBridges, ...BRIDGES.map((b) => ({ a: b.a, b: b.b, hw: 2.4 })), ...trailEnds.map(([a, l]) => ({ a, b: { x: l.x, z: l.z }, hw: 1.7 })), ...quayPaths, ...outerLinks, ...villagePaths];
 /** 1 on a path's centre line, 0.5 at its edge, 0 beyond twice its width. */
 export function pathMask(x: number, z: number) {
   let best = 0;
@@ -155,20 +195,56 @@ export const VISITOR_SPOTS: Array<{ x: number; z: number }> = Array.from({ lengt
   return { x: FOUNTAIN.x + Math.sin(a) * r * 1.5, z: FOUNTAIN.z + Math.cos(a) * r * 0.62 };
 });
 
-export type TreeKind = "round" | "pine" | "palm" | "mushroom";
+/** Homes with nobody to visit: they make the town a town. Square to the map, so walking into one is as simple as a building. */
+export type House = { x: number; z: number; w: number; d: number; turn: 0 | 1 | 2 | 3; style: IslandId; seed: number; x0: number; z0: number; x1: number; z1: number };
+export const HOUSES: House[] = (() => {
+  const r = mulberry(1110), out: House[] = [];
+  const clear = (x0: number, z0: number, x1: number, z1: number) => {
+    const xs = [x0, (x0 + x1) / 2, x1], zs = [z0, (z0 + z1) / 2, z1]; let lo = Infinity, hi = -Infinity;
+    for (const x of xs) for (const z of zs) { const h = heightAt(x, z); lo = Math.min(lo, h); hi = Math.max(hi, h); if (pathMask(x, z) > 0) return false; }
+    if (lo < 1.05 || hi - lo > 2.4) return false;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, near = (o: { x0: number; z0: number; x1: number; z1: number }, m: number) => x1 > o.x0 - m && x0 < o.x1 + m && z1 > o.z0 - m && z0 < o.z1 + m;
+    if (BOXES.some((b) => near(b, 3)) || out.some((b) => near(b, 2.2))) return false;
+    if (Math.hypot(cx - FOUNTAIN.x, cz - FOUNTAIN.z) < 26 || Math.hypot(cx - NOTICE.x, cz - NOTICE.z) < 12) return false;
+    return !DOORS.some((d) => Math.hypot(cx - d.x, cz - d.z) < 11) && !LANDMARKS.some((l) => Math.hypot(cx - l.x, cz - l.z) < l.r + 12) && !VISITOR_SPOTS.some((v) => Math.hypot(cx - v.x, cz - v.z) < 9);
+  };
+  const add = (x: number, z: number, fx: number, fz: number, style: IslandId, w: number, d: number) => {
+    const turn = (Math.abs(fz) >= Math.abs(fx) ? (fz >= 0 ? 0 : 2) : fx >= 0 ? 1 : 3) as House["turn"], hx = (turn % 2 ? d : w) / 2, hz = (turn % 2 ? w : d) / 2;
+    if (clear(x - hx, z - hz, x + hx, z + hz)) out.push({ x, z, w, d, turn, style, seed: r(), x0: x - hx, z0: z - hz, x1: x + hx, z1: z + hz });
+  };
+  for (const p of villagePaths) {
+    const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+    for (let t = 11; t < len - 5; t += 12.5) for (const side of [-1, 1]) for (const row of [0, 1]) {
+      const w = 8 + r() * 3.5, d = 7 + r() * 2.5, off = p.hw * 2 + 7.2 + row * 13.5;
+      add(p.a.x + ux * t - uz * off * side, p.a.z + uz * t + ux * off * side, uz * side, -ux * side, p.style, w, d);
+    }
+  }
+  // the harbour's side streets: every gap the town's map leaves, facing the nearest road
+  for (let x = -96; x <= 96; x += 14.5) for (let z = -50; z <= 34; z += 12.5) {
+    const px = x + (r() - 0.5) * 3, pz = z + (r() - 0.5) * 3; let bx = 0, bz = 0, bd = Infinity;
+    for (const q of townPaths) { const ex = q.b.x - q.a.x, ez = q.b.z - q.a.z, t = clamp01(((px - q.a.x) * ex + (pz - q.a.z) * ez) / (ex * ex + ez * ez)), cx = q.a.x + ex * t, cz = q.a.z + ez * t, dd = Math.hypot(px - cx, pz - cz); if (dd < bd) { bd = dd; bx = cx; bz = cz; } }
+    add(px, pz, bx - px, bz - pz, "harbour", 8 + r() * 3, 7 + r() * 2);
+  }
+  return out;
+})();
+export type Solid = { x0: number; z0: number; x1: number; z1: number };
+/** Everything a body or the camera can't pass through that isn't round. */
+export const SOLIDS: Solid[] = [...BOXES, ...HOUSES];
+const inBox = (x: number, z: number, m: number) => SOLIDS.some((b) => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
+
+export type TreeKind = "round" | "pine" | "palm" | "mushroom" | "willow" | "apple";
 export type Tree = { x: number; z: number; s: number; kind: TreeKind; hue: number };
-function mulberry(a: number) { return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-const inBox = (x: number, z: number, m: number) => BOXES.some((b) => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
 const islandOf = (x: number, z: number): IslandId => { for (const i of ISLANDS) if (Math.hypot((x - i.cx) / i.rx, (z - i.cz) / i.rz) < 1.15) return i.id; return "harbour"; };
-const DENSITY: Record<IslandId, number> = { harbour: 0.1, wood: 0.62, lantern: 0.22, cove: 0.3, shell: 0.3, quay: 0.09 };
+const DENSITY: Record<IslandId, number> = { harbour: 0.16, wood: 0.62, lantern: 0.22, cove: 0.3, shell: 0.3, quay: 0.09, peak: 0.34, fen: 0.42, coral: 0.17, orchard: 0.3 };
 const KIND: Record<IslandId, (r: number) => TreeKind> = {
   harbour: (r) => (r < 0.75 ? "round" : "pine"), wood: (r) => (r < 0.5 ? "pine" : r < 0.88 ? "round" : "mushroom"),
   lantern: (r) => (r < 0.7 ? "pine" : "round"), cove: () => "palm", shell: (r) => (r < 0.6 ? "palm" : "mushroom"), quay: () => "palm",
+  peak: (r) => (r < 0.85 ? "pine" : "round"), fen: (r) => (r < 0.62 ? "willow" : r < 0.85 ? "mushroom" : "round"), coral: (r) => (r < 0.9 ? "palm" : "round"), orchard: (r) => (r < 0.7 ? "apple" : "round"),
 };
 /** Trees, planted the same way on every load, kept off the paths, the buildings and the doors. */
 export const TREES: Tree[] = (() => {
   const rnd = mulberry(20261110), out: Tree[] = [], step = 5.5;
-  for (let x = -220; x < 220; x += step) for (let z = -190; z < 140; z += step) {
+  for (let x = WORLD_BOUNDS.x0 + 20; x < WORLD_BOUNDS.x1 - 20; x += step) for (let z = WORLD_BOUNDS.z0 + 10; z < WORLD_BOUNDS.z1 - 20; z += step) {
     const px = x + rnd() * step, pz = z + rnd() * step, roll = rnd(), kindRoll = rnd(), s = 0.8 + rnd() * 0.75, hue = rnd();
     const island = islandOf(px, pz);
     if (roll > DENSITY[island] || heightAt(px, pz) < 0.9 || pathMask(px, pz) > 0.02 || inBox(px, pz, 2.5)) continue;
@@ -183,7 +259,7 @@ export const TREES: Tree[] = (() => {
 export const LAMPS: Array<{ x: number; z: number }> = (() => {
   const out: Array<{ x: number; z: number }> = [];
   let side = 1;
-  for (const p of [...townPaths, ...toBridges]) {
+  for (const p of [...townPaths, ...toBridges, ...outerLinks, ...villagePaths]) {
     const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = Math.hypot(dx, dz), nx = -dz / len, nz = dx / len;
     for (let d = 7; d < len - 3; d += 17) {
       const x = p.a.x + (dx / len) * d + nx * (p.hw + 0.9) * side, z = p.a.z + (dz / len) * d + nz * (p.hw + 0.9) * side;
@@ -194,6 +270,22 @@ export const LAMPS: Array<{ x: number; z: number }> = (() => {
   }
   // on the quay they stand between the shop fronts, clear of every door
   for (const z of [97.8, 106.2]) for (let x = -60; x <= 60; x += 20) if (!DOORS.some((q) => Math.hypot(x - q.x, z - q.z) < 5) && !(z < 100 && Math.abs(x - 6) < 8)) out.push({ x, z });
+  return out;
+})();
+
+/** Benches, barrels, crates, planters and carts along the streets. */
+export type PropKind = "bench" | "barrel" | "crate" | "planter" | "cart";
+export const PROPS: Array<{ x: number; z: number; ry: number; kind: PropKind }> = (() => {
+  const r = mulberry(4040), out: Array<{ x: number; z: number; ry: number; kind: PropKind }> = [], kinds: PropKind[] = ["bench", "planter", "barrel", "crate", "planter", "bench", "cart"];
+  for (const p of [...townPaths, ...quayPaths, ...villagePaths]) {
+    const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+    for (let t = 5; t < len - 3; t += 6 + r() * 7) {
+      const side = r() < 0.5 ? -1 : 1, off = p.hw + 1.3, x = p.a.x + ux * t - uz * off * side, z = p.a.z + uz * t + ux * off * side, kind = kinds[Math.floor(r() * kinds.length)];
+      if (heightAt(x, z) < 1.1 || inBox(x, z, 1) || Math.hypot(x - FOUNTAIN.x, z - FOUNTAIN.z) < 8 || Math.hypot(x - NOTICE.x, z - NOTICE.z) < 4) continue;
+      if (DOORS.some((d) => Math.hypot(x - d.x, z - d.z) < 5) || LAMPS.some((l) => Math.hypot(x - l.x, z - l.z) < 2) || out.some((o) => Math.hypot(x - o.x, z - o.z) < 4) || VISITOR_SPOTS.some((v) => Math.hypot(x - v.x, z - v.z) < 3) || LANDMARKS.some((l) => Math.hypot(x - l.x, z - l.z) < l.r + 2)) continue;
+      out.push({ x, z, kind, ry: Math.atan2(ux, uz) + (side > 0 ? Math.PI / 2 : -Math.PI / 2) });
+    }
+  }
   return out;
 })();
 
@@ -210,10 +302,11 @@ for (const l of LANDMARKS) addCircle({ x: l.x, z: l.z, r: l.r });
 addCircle({ x: FOUNTAIN.x, z: FOUNTAIN.z, r: 3.6 });
 addCircle({ x: NOTICE.x, z: NOTICE.z, r: 1.1 });
 for (const l of LAMPS) addCircle({ x: l.x, z: l.z, r: 0.25 });
+for (const p of PROPS) addCircle({ x: p.x, z: p.z, r: p.kind === "cart" ? 1 : p.kind === "bench" ? 0.8 : 0.5 });
 
 /** Pushes a body out of whatever it walked into. */
 export function pushOut(x: number, z: number, r = PLAYER_R) {
-  for (const b of BOXES) {
+  for (const b of SOLIDS) {
     if (x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) {
       const l = x - (b.x0 - r), R = b.x1 + r - x, t = z - (b.z0 - r), B = b.z1 + r - z, m = Math.min(l, R, t, B);
       if (m === l) x = b.x0 - r; else if (m === R) x = b.x1 + r; else if (m === t) z = b.z0 - r; else z = b.z1 + r;
@@ -233,6 +326,16 @@ export function placeNear(x: number, z: number) {
   return "the path";
 }
 export const walkable = (x: number, z: number) => heightAt(x, z) > 0.12;
-export const insideBox = (x: number, z: number) => BOXES.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
+export const insideBox = (x: number, z: number) => SOLIDS.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
 export const islandName = (x: number, z: number) => { const id = islandOf(x, z); return id === "harbour" ? "Kibble Harbour" : ISLANDS.find((i) => i.id === id)!.name; };
-export const WORLD_BOUNDS = { x0: -240, z0: -200, x1: 240, z1: 160 };
+
+// ------------------------------------------------------------------ boats
+const clearOfBridges = (x: number, z: number, m: number) => BRIDGES.every((s) => { const ex = s.b.x - s.a.x, ez = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * ex + (z - s.a.z) * ez) / (ex * ex + ez * ez)); return Math.hypot(x - s.a.x - ex * t, z - s.a.z - ez * t) > s.hw + m; });
+const openWater = (x: number, z: number) => landSd(x, z) > 7 && clearOfBridges(x, z, 5);
+/** The loops boats sail, each one checked to stay in open water and away from every bridge. */
+export const BOAT_LOOPS = [{ x: 150, z: 165, r: 24 }, { x: 225, z: 125, r: 16 }, { x: -225, z: 5, r: 16 }, { x: 300, z: -110, r: 22 }, { x: 30, z: 215, r: 18 }, { x: -60, z: -150, r: 18 }, { x: 260, z: 200, r: 26 }, { x: -240, z: 160, r: 20 }].filter((l) => { for (let a = 0; a < 6.28; a += 0.2) if (!openWater(l.x + Math.cos(a) * l.r, l.z + Math.sin(a) * l.r)) return false; return true; });
+/** Boats tied up alongside the piers. */
+export const MOORINGS = PIERS.flatMap((s) => {
+  const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+  return [[0.55, 1], [0.86, -1], [0.82, 1]].map(([t, side]) => ({ x: s.a.x + dx * t - uz * side * (s.hw + 2.1), z: s.a.z + dz * t + ux * side * (s.hw + 2.1), ry: Math.atan2(ux, uz) }));
+}).filter((m) => heightAt(m.x, m.z) <= 0.05 && landSd(m.x, m.z) > 1.5);

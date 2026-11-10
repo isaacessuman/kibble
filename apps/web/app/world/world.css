@@ -1,11 +1,17 @@
 .wd, .wd * { box-sizing: border-box; }
 .wd { position: fixed; inset: 0; overflow: hidden; background: #0e1638; color: #fff; font-family: var(--font-body, system-ui, sans-serif); user-select: none; -webkit-user-select: none; }
 .wd-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
-.wd-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: linear-gradient(#27407a, #0e1638); text-align: center; padding: 24px; }
-.wd-load strong { font-size: 34px; font-weight: 800; letter-spacing: -.01em; }
-.wd-load span { opacity: .8; font-size: 15px; }
-.wd-bar { width: min(280px, 70vw); height: 10px; border-radius: 99px; background: rgba(255,255,255,.18); overflow: hidden; }
-.wd-bar i { display: block; height: 100%; background: #ffd27a; border-radius: inherit; transition: width .2s; }
+/* The loading screen, in the site's own look: the family on warm cream whatever the system theme, because the art is light. */
+.wd-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #f2dfc9; color: #1f1a2e; text-align: center; padding: 24px; overflow: hidden; }
+.wd-load strong { font-family: var(--font-display, system-ui, sans-serif); font-size: clamp(34px, min(6vw, 11vh), 72px); line-height: 1; font-weight: 600; letter-spacing: -.015em; }
+.wd-load span { font-family: var(--font-hand, cursive); font-size: 21px; line-height: 1.2; color: #5b5470; max-width: 34ch; text-wrap: balance; }
+/* full width along the bottom so all six pets stay in, faded at the top into the cream above it */
+.wd-load-art { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; max-width: none; display: block; -webkit-mask-image: linear-gradient(transparent, #000 14%); mask-image: linear-gradient(transparent, #000 14%); }
+.wd-load-text { position: absolute; left: 0; right: 0; top: clamp(14px, 9vh, 110px); display: grid; justify-items: center; gap: 12px; padding: 0 24px; }
+.wd-bar { width: min(360px, 70vw); height: 14px; border-radius: 99px; background: rgba(31,26,46,.12); overflow: hidden; }
+.wd-bar i { display: block; height: 100%; background: #ff7a1a; border-radius: inherit; transition: width .2s; }
+@media (max-aspect-ratio: 1/1) { .wd-load-text { top: 30%; } }
+@media (max-height: 480px) { .wd-load-text { top: 10px; gap: 6px; } .wd-load strong { font-size: 30px; } .wd-load span { font-size: 16px; } .wd-bar { height: 10px; } }
 .wd-top { position: absolute; top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); display: flex; gap: 10px; align-items: center; }
 .wd-chip { background: rgba(20,24,44,.62); color: #fff; padding: 8px 14px; border-radius: 99px; font-size: 14px; font-weight: 700; text-decoration: none; backdrop-filter: blur(6px); }
 .wd-chip.on { background: #ffd27a; color: #33291f; }
@@ -66,3 +72,19 @@
 .wd-mini:disabled { opacity: .55; cursor: default; }
 @media (pointer: coarse) { .wd-talk { bottom: max(136px, calc(env(safe-area-inset-bottom) + 136px)); } .wd--live .wd-prompt { bottom: max(214px, calc(env(safe-area-inset-bottom) + 214px)); } .wd-toast { bottom: max(270px, calc(env(safe-area-inset-bottom) + 270px)); } }
 @media (max-width: 420px) { .wd-area { font-size: 15px; } }
+.wd-item--plain { cursor: default; }
+.wd-find { display: flex; gap: 8px; margin-top: 2px; }
+.wd-find input { flex: 1; min-width: 0; border: 0; border-radius: 10px; padding: 10px 12px; background: #f3e7cf; color: #33291f; font: inherit; font-size: 16px; user-select: text; -webkit-user-select: text; }
+.wd-nfts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 40vh; overflow-y: auto; margin-bottom: 8px; }
+.wd-nftpick { display: flex; flex-direction: column; gap: 4px; background: #f3e7cf; border: 0; border-radius: 12px; padding: 6px; font: inherit; font-size: 12px; font-weight: 700; color: #33291f; cursor: pointer; min-width: 0; }
+.wd-nftpick img, .wd-nftpick i { display: grid; place-items: center; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; font-style: normal; font-size: 26px; }
+.wd-nftpick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-map { cursor: pointer; }
+.wd-bigmap { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: max(14px, env(safe-area-inset-top)) 14px; background: rgba(10,14,34,.72); }
+.wd-bigmap__in { position: relative; width: min(100%, calc((100dvh - 96px) * var(--ar))); aspect-ratio: var(--ar); border-radius: 16px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.wd-bigmap__in canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wd-pin { position: absolute; transform: translate(-50%, -50%); border: 0; background: rgba(255,248,234,.92); border-radius: 50%; width: 26px; height: 26px; padding: 0; font-size: 14px; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.wd-pin:hover, .wd-pin:focus-visible { background: #ffd27a; z-index: 2; }
+.wd-pin--me { width: 16px; height: 16px; background: #fff; box-shadow: 0 0 0 3px #e2613f; cursor: default; pointer-events: none; }
+.wd-region { position: absolute; transform: translate(-50%, -50%); font-size: clamp(10px, 1.6vw, 15px); font-weight: 800; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,0,0,.8); pointer-events: none; }
+.wd-bigmap__foot { position: absolute; bottom: max(10px, env(safe-area-inset-bottom)); left: 0; right: 0; display: flex; justify-content: center; gap: 10px; align-items: center; font-size: 14px; font-weight: 700; }
