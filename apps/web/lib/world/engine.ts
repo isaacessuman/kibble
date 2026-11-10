@@ -36,7 +36,7 @@ export type WorldApi = {
   setJoy: (x: number, y: number) => void; jump: () => void; setSprint: (on: boolean) => void; act: () => void;
   drawMap: (g: CanvasRenderingContext2D, w: number, h: number) => void; dispose: () => void; pose: (x: number, z: number, yaw: number, pitch: number, dist: number, heading?: number) => void;
   /** for /town?debug only: the scene and camera, to look at one thing up close */
-  peek: () => { scene: THREE.Scene; camera: THREE.PerspectiveCamera };
+  peek: () => { scene: THREE.Scene; camera: THREE.PerspectiveCamera; passes: { bloom: { enabled: boolean }; ao: { enabled: boolean }; rays: { enabled: boolean } } };
   setObjective: (at: { x: number; z: number } | null) => void; setPickups: (spots: Array<{ x: number; z: number }>) => void; setLit: (ids: LandmarkId[]) => void; setEvening: (on: boolean, instant?: boolean) => void; setLamps: (on: boolean) => void; freeze: (on: boolean) => void; setVisitors: (list: WorldVisitor[]) => void;
   addPlayer: (p: WorldPlayer) => void; removePlayer: (id: string) => void; movePlayer: (id: string, x: number, z: number, heading: number, moving: boolean, air?: number | null) => void; setTalking: (ids: string[]) => void; playerSpot: (id: string) => { x: number; z: number } | null;
   teleport: (x: number, z: number) => void;
@@ -287,14 +287,17 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     sun.intensity = THREE.MathUtils.lerp(look.sunI, night.sunI, k); hemi.intensity = THREE.MathUtils.lerp(look.hemiI, night.hemiI, k); scene.environmentIntensity = THREE.MathUtils.lerp(look.env, night.env, k);
     // nightfall passes through a dusk: the horizon warms on the way down, then cools to the night's blue
     skyGlow.value = glow0 * (1 - eve) + Math.sin(Math.min(1, eve) * Math.PI) * 0.85;
-    renderer.toneMappingExposure = THREE.MathUtils.lerp(look.exposure, night.exposure, k); glowMat.color.setScalar(0.5 + THREE.MathUtils.lerp(look.glow, night.glow, k) * 0.85); bloom.strength = 0.08 + THREE.MathUtils.lerp(look.glow, night.glow, k) * 0.3;
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(look.exposure, night.exposure, k); glowMat.color.setScalar(0.5 + THREE.MathUtils.lerp(look.glow, night.glow, k) * 0.85); bloom.strength = bloomOf(THREE.MathUtils.lerp(look.glow, night.glow, k));
   };
 
   // ------------------------------------------------------------------ the picture
   const size = new THREE.Vector2();
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.08 + look.glow * 0.3, 0.7, 1.02);
+  // bloom only for what really shines (lamps, lit windows, the sun on the water), not every sunlit white wall, so the town
+  // looks the same with it as without it when a slower machine turns it off a few seconds in
+  const bloomOf = (glow: number) => 0.04 + glow * 0.22;
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), bloomOf(look.glow), 0.6, 1.55);
   composer.addPass(new RenderPass(scene, camera));
   // ambient occlusion: the soft dark where things meet, under eaves, between stones, round a pet's feet; computers only
   const ao = new GTAOPass(scene, camera, 4, 4);
@@ -705,7 +708,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); const mt = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mt) ? mt : mt ? [mt] : []).forEach((x) => x.dispose()); });
       composer.dispose(); target.dispose(); env.dispose(); renderer.dispose();
     },
-    peek: () => ({ scene, camera }),
+    peek: () => ({ scene, camera, passes: { bloom, ao, rays } }),
     pose: (x, z, yaw, pitch, dist, heading) => {
       calmFrom = clock + 4;
       if (insideBox(x, z)) return;
