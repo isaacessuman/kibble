@@ -534,7 +534,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     if (p.kind === "board") return "Read the notice board";
     if (p.kind === "visitor") return `Meet ${p.visitor.title}`;
     if (p.kind === "door") return p.door.place.id === "lawn" ? "The fountain" : `Enter ${p.door.place.name}`;
-    if (p.kind === "dock") return p.ready ? "Take the ferry" : "The ferry is on its way back";
+    if (p.kind === "dock") return p.plane ? (p.ready ? "Take the ferry or the seaplane" : "Take the seaplane") : p.ready ? "Take the ferry" : "The ferry is on its way back";
+    if (p.kind === "flight") return state.flying?.to ? "Change course or land" : "Fly to a pier or land";
     const t = step?.trigger;
     if (t && "landmark" in t && t.landmark === p.landmark.id) return t.kind === "relight" ? `Relight ${p.landmark.name}` : t.kind === "riddles" ? "Answer the stones" : "Sing with the shell";
     return `Look at ${p.landmark.name}`;
@@ -584,7 +585,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
             <button className={`wd-chip wd-chip--btn${musicOn ? " on" : ""}`} onClick={toggleMusic} aria-pressed={musicOn} aria-label="Music">♪</button>
             {nowPlaying && <button className="wd-chip wd-chip--btn" onClick={() => music.skip()} aria-label="Next song" title="Next song">{"⏭\uFE0E"}</button>}
           </div>
-          {state.sailing ? (
+          {state.flying ? (
+            <div className="wd-goal"><small>The seaplane · {state.flying.alt} m up</small>{state.flying.to ? <>Flying to {state.flying.to}{state.flying.left !== null ? ` · ${state.flying.left}s` : ""}</> : "You're flying it"}<span className="wd-goal-note">{state.flying.to ? (phone ? "Push the stick to take over." : "Press W, A, S or D to take over.") : phone ? "Steer with the stick: up to climb, down to dive. Push it right out to go faster." : "W and S climb and dive, A and D turn, Shift goes faster."}</span></div>
+          ) : state.sailing ? (
             <div className="wd-goal"><small>The ferry</small>Sailing to {state.sailing.to} · {state.sailing.left}s<span className="wd-goal-note">{phone ? "Hold Run to go faster." : "Hold Shift to go faster."}</span></div>
           ) : !narrating && arcade ? (
             <div className="wd-goal"><small>{arcade.kind === "dash" ? "Kibble Dash" : "Harbour Lap"}</small>{arcade.kind === "dash" ? `${arcade.score} kibble · ${Math.ceil(arcade.left)}s left` : `${arcade.time.toFixed(1)}s · next: ${LAP[arcade.at].name}`}<button className="wd-link wd-link--on" onClick={() => endGame(null)}>Stop</button></div>
@@ -624,7 +627,24 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
                 <p>Step aboard and the boat sails you round the coast to another island&apos;s pier. It&apos;s free.</p>
                 <div className="wd-dests">{(api.current?.destinations(panel.dock.id) ?? []).map((d) => <button key={d.id} className="wd-btn wd-btn--2" onClick={() => { if (api.current?.sail(panel.dock.id, d.id)) setPanel(null); }}>{d.name}</button>)}</div>
               </>) : <p>The boat is sailing home from its last trip. It will tie up here in a moment.</p>}
+              {panel.plane !== null && (<>
+                <h2 className="wd-h2-gap">✈️ The seaplane</h2>
+                {panel.plane ? (<>
+                  <p>Fly it yourself, anywhere over the islands, or pick a pier and it flies you there and lands on its own. Also free.</p>
+                  <div className="wd-row" style={{ marginBottom: 10 }}><button className="wd-btn" onClick={() => { if (api.current?.fly(panel.dock.id, null)) setPanel(null); }}>Fly it myself</button></div>
+                  <div className="wd-dests">{(api.current?.airports() ?? []).filter((d) => d.id !== panel.dock.id).map((d) => <button key={d.id} className="wd-btn wd-btn--2" onClick={() => { if (api.current?.fly(panel.dock.id, d.id)) setPanel(null); }}>{d.name}</button>)}</div>
+                </>) : <p>The seaplane is out flying. It comes home on its own in a moment.</p>}
+              </>)}
               <button className="wd-link" onClick={() => setPanel(null)}>Stay ashore</button>
+            </aside>
+          )}
+          {panel?.kind === "flight" && state.flying && !narrating && !game && (
+            <aside className="wd-panel" aria-label="The seaplane">
+              <h2>✈️ Where to?</h2>
+              <p>Pick a pier and the plane flies there and lands on its own.</p>
+              <div className="wd-dests">{(api.current?.airports() ?? []).map((d) => <button key={d.id} className={`wd-btn wd-btn--2${state.flying?.to === d.name ? " on" : ""}`} onClick={() => { api.current?.flyTo(d.id); setPanel(null); }}>{d.name}</button>)}</div>
+              <div className="wd-row"><button className="wd-btn" onClick={() => { api.current?.land(); setPanel(null); }}>Land at the nearest pier</button>{state.flying.to && <button className="wd-btn wd-btn--2" onClick={() => { api.current?.flyTo(null); setPanel(null); }}>Fly it myself</button>}</div>
+              <button className="wd-link" onClick={() => setPanel(null)}>Keep flying</button>
             </aside>
           )}
           {panel?.kind === "board" && !narrating && !game && <NoticeBoard board={board} names={names} me={me as Pet | null} myPets={myPets} found={found.length} total={LANDMARKS.length} onGame={startGame} onCall={callPet} onBring={() => void openBring()} onClose={() => setPanel(null)} />}
@@ -636,7 +656,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {phone && !narrating && !game ? (
             <>
               <div ref={stick} className="wd-stick" onPointerDown={(e) => { stickId.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); stickMove(e); }} onPointerMove={stickMove} onPointerUp={stickEnd} onPointerCancel={stickEnd}><div ref={knob} className="wd-knob" /></div>
-              <button className="wd-jump" onPointerDown={() => api.current?.jump()} aria-label="Jump">⤒</button>
+              {!state.flying && <button className="wd-jump" onPointerDown={() => api.current?.jump()} aria-label="Jump">⤒</button>}
             </>
           ) : !phone && !narrating && !game && (
             <p className="wd-keys">WASD to walk · Shift to run · Space to jump · drag to look · E to interact{live === "on" ? " · hold T to talk" : ""}</p>

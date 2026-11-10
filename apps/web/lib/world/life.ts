@@ -5,6 +5,7 @@ import type { Look } from "./looks";
 import { clay } from "./clay";
 import { FLY, GULL, butterflyGeometry, flapMaterial, flock, gullGeometry } from "./creatures";
 import type { Patch } from "./props";
+import { DOCKS } from "./ferry";
 
 /* What makes the place look lived in: things left out in the street, boats, gulls, butterflies and the fen's fireflies. */
 
@@ -55,8 +56,10 @@ export function makeLife(look: Look, phone: boolean) {
 
   // ------------------------------------------------------------------ gulls, butterflies, fireflies
   const light = LANDMARKS.find((l) => l.id === "lighthouse")!;
-  const flocks = [{ x: 60, z: -68 }, { x: 68, z: 136 }, { x: -200, z: 70 }, { x: light.x, z: light.z }, { x: -90, z: 215 }];
-  const gullN = phone ? 10 : 26, gulls = Array.from({ length: gullN }, (_, i) => ({ f: flocks[i % flocks.length], r: 10 + r() * 34, h: 15 + r() * 18, a: r() * 6.28, sp: (0.18 + r() * 0.2) * (r() < 0.5 ? 1 : -1), ph: r() * 6.28 }));
+  // over the town, the lighthouse, and every pier where the fishing boats and the seaplanes come in
+  const flocks = [{ x: 60, z: -68 }, { x: 68, z: 136 }, { x: -200, z: 70 }, { x: light.x, z: light.z }, { x: -90, z: 215 }, ...DOCKS.map((d) => ({ x: d.berth.x, z: d.berth.z }))];
+  const gullN = phone ? 16 : 44, gulls = Array.from({ length: gullN }, (_, i) => ({ f: flocks[i % flocks.length], r: 10 + r() * 34, h: 15 + r() * 18, a: r() * 6.28, sp: (0.18 + r() * 0.2) * (r() < 0.5 ? 1 : -1), ph: r() * 6.28, ox: 0, oy: 0, oz: 0, fright: 0 }));
+  let lastT = 0;
   const { mesh: gullMesh, beat: gullBeat } = flock(gullGeometry(), flapMaterial(GULL, { roughness: 0.75 }), gullN); group.add(gullMesh);
 
   const flyN = phone ? 24 : 80, flies: Array<{ x: number; z: number; y: number; ph: number; sp: number }> = [];
@@ -70,7 +73,9 @@ export function makeLife(look: Look, phone: boolean) {
   const sparkPos = new Float32Array(sparkN * 3), sparkGeo = new THREE.BufferGeometry(); sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
   const sparkMesh = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dotCv), color: look.id === "lantern" ? 0xeaff9a : 0xdfff7a, size: 0.42, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); sparkMesh.frustumCulled = false; group.add(sparkMesh);
 
-  const tick = (t: number, px: number, pz: number) => {
+  /** `planes`: where any plane in the air is, so a flock it flies through scatters and settles back after. */
+  const tick = (t: number, px: number, pz: number, planes: ReadonlyArray<{ x: number; y: number; z: number }> = []) => {
+    const dt = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
     boats.forEach((b, i) => {
       let x = b.x, z = b.z, ry = b.ry;
       if (b.loop) { const a = t * (5.5 / b.loop.r) * (i % 2 ? 1 : -1) + b.phase; x = b.loop.x + Math.cos(a) * b.loop.r; z = b.loop.z + Math.sin(a) * b.loop.r; ry = -a + (i % 2 ? Math.PI : 0); }
@@ -79,12 +84,21 @@ export function makeLife(look: Look, phone: boolean) {
     });
     hulls.instanceMatrix.needsUpdate = rigs.instanceMatrix.needsUpdate = sails.instanceMatrix.needsUpdate = true;
     gulls.forEach((g, i) => {
-      const a = g.a + t * g.sp; o.position.set(g.f.x + Math.cos(a) * g.r, g.h + Math.sin(t * 0.4 + g.ph) * 1.6, g.f.z + Math.sin(a) * g.r);
+      const a = g.a + t * g.sp; let x = g.f.x + Math.cos(a) * g.r + g.ox, y = g.h + Math.sin(t * 0.4 + g.ph) * 1.6 + g.oy, z = g.f.z + Math.sin(a) * g.r + g.oz;
+      for (const p of planes) {
+        const dx = x - p.x, dy = y - p.y, dz = z - p.z, d = Math.hypot(dx, dy, dz);
+        if (d < 34 && d > 0.01) { const push = ((34 - d) / 34) * 70 * dt / d; g.ox += dx * push; g.oy += (dy + 6) * push * 0.6; g.oz += dz * push; g.fright = 2.5; }
+      }
+      // drift back to the circle once the plane has gone
+      const back = Math.exp(-dt * (g.fright > 0 ? 0.05 : 0.35)); g.ox *= back; g.oy *= back; g.oz *= back; g.fright = Math.max(0, g.fright - dt);
+      const far = Math.hypot(g.ox, g.oy, g.oz); if (far > 60) { const k = 60 / far; g.ox *= k; g.oy *= k; g.oz *= k; }
+      x = g.f.x + Math.cos(a) * g.r + g.ox; y = Math.max(g.h + Math.sin(t * 0.4 + g.ph) * 1.6 + g.oy, heightAt(x, z) + 3); z = g.f.z + Math.sin(a) * g.r + g.oz;
+      o.position.set(x, y, z);
       // heading along the circle, banked into the turn, nose dipping a touch as it climbs and sinks
       o.rotation.set(-Math.cos(t * 0.4 + g.ph) * 0.08, -a + (g.sp > 0 ? 0 : Math.PI), (g.sp > 0 ? -1 : 1) * (0.12 + 3 / g.r));
       o.scale.setScalar(1.15); o.updateMatrix(); gullMesh.setMatrixAt(i, o.matrix);
-      // a few beats, then a long glide on slightly raised wings
-      const flap = Math.sin(t * 0.5 + g.ph) > 0.3; gullBeat.array[i] = flap ? Math.sin(t * 7 + g.ph) * 0.55 + 0.05 : 0.1 + Math.sin(t * 1.3 + g.ph) * 0.03;
+      // a few beats, then a long glide on slightly raised wings; frightened, it beats hard and fast
+      const flap = g.fright > 0 || Math.sin(t * 0.5 + g.ph) > 0.3; gullBeat.array[i] = g.fright > 0 ? Math.sin(t * 13 + g.ph) * 0.75 + 0.05 : flap ? Math.sin(t * 7 + g.ph) * 0.55 + 0.05 : 0.1 + Math.sin(t * 1.3 + g.ph) * 0.03;
     });
     gullMesh.instanceMatrix.needsUpdate = true; gullBeat.needsUpdate = true;
     flies.forEach((f, i) => {

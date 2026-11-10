@@ -185,13 +185,24 @@ export function makeSea(look: Look) {
 }
 
 export function makeSky(look: Look) {
-  const uniforms = { uZ: { value: c3(look.zenith) }, uH: { value: c3(look.horizon) }, uSun: { value: c3(look.sun) }, uDir: { value: new THREE.Vector3(...look.sunDir).normalize() } };
+  const dir = new THREE.Vector3(...look.sunDir).normalize();
+  // how much dawn or dusk is in the sky: a low sun sets the horizon on its side burning, never at night
+  const glow = look.stars > 0 ? 0 : 1 - THREE.MathUtils.smoothstep(dir.y, 0.15, 0.85);
+  const uniforms = { uZ: { value: c3(look.zenith) }, uH: { value: c3(look.horizon) }, uSun: { value: c3(look.sun) }, uDir: { value: dir }, uGlow: { value: glow }, uWarm: { value: c3(0xff9a5c) }, uHaze: { value: look.stars > 0 ? 0.18 : 0.38 } };
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms,
     vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
-    fragmentShader: `uniform vec3 uZ, uH, uSun, uDir; varying vec3 vD;
+    fragmentShader: `uniform vec3 uZ, uH, uSun, uDir, uWarm; uniform float uGlow, uHaze; varying vec3 vD;
       void main(){ vec3 d = normalize(vD); float k = pow(clamp(d.y, 0.0, 1.0), 0.55); vec3 c = mix(uH, uZ, k);
-        float s = max(dot(d, uDir), 0.0); c += uSun * (pow(s, 900.0) * 2.4 + pow(s, 24.0) * 0.28 + pow(s, 5.0) * 0.1);
+        float s = max(dot(d, uDir), 0.0), low = 1.0 - smoothstep(-0.02, 0.3, d.y);
+        float side = dot(normalize(d.xz + vec2(1e-4)), normalize(uDir.xz + vec2(1e-4))) * 0.5 + 0.5;
+        // the haze: a milky band along the horizon, a little brighter on the sun's side
+        c = mix(c, mix(uH, vec3(1.0), 0.4 + side * 0.2), pow(low, 2.4) * uHaze);
+        // dawn and dusk: orange low on the sun's side, a dusty pink belt opposite, a warm wash across the lower sky
+        c = mix(c, uWarm, uGlow * pow(side, 2.4) * pow(low, 1.5) * 0.7);
+        c = mix(c, vec3(0.9, 0.64, 0.76), uGlow * pow(1.0 - side, 2.2) * pow(low, 2.2) * 0.3);
+        c = mix(c, c * vec3(1.06, 0.97, 0.9), uGlow * (1.0 - k) * 0.6);
+        c += uSun * (pow(s, 900.0) * 2.4 + pow(s, 24.0) * 0.28 + pow(s, 5.0) * 0.1 + pow(s, 2.0) * 0.06 * (1.0 + uGlow * 2.0));
         vec2 q = d.xz / (0.18 + max(d.y, 0.0)); float cl = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { cl += a * (sin(q.x * 1.7 + sin(q.y * 1.3) * 1.2) * sin(q.y * 2.1 + q.x * 0.4) * 0.5 + 0.5); q = q * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
         c = mix(c, mix(uH, vec3(1.0), 0.55), smoothstep(0.55, 0.86, cl) * smoothstep(0.02, 0.2, d.y) * (1.0 - smoothstep(0.55, 0.95, d.y)) * 0.42);
         gl_FragColor = vec4(c, 1.0);

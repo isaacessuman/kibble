@@ -101,3 +101,5 @@
 @media (max-width: 480px) { .wd-kb-word { display: none; } .wd-area { max-width: 90px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
 .wd-dests { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .wd-dests .wd-btn { width: 100%; justify-content: center; }
+.wd-dests .wd-btn.on { outline: 3px solid #ffd27a; outline-offset: -3px; }
+.wd-panel .wd-h2-gap { margin-top: 18px; }

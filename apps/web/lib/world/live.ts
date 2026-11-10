@@ -1,7 +1,7 @@
 import { WORLD_BOUNDS as B } from "./layout";
 import type { WorldPet } from "./engine";
 
-/* Who else is online in Kibble Town, as plain data with nothing of LiveKit in it. A position is 7 bytes and carries no
+/* Who else is online in Kibble Town, as plain data with nothing of LiveKit in it. A position is 7 bytes (9 in a seaplane) and carries no
    text, so the only words anyone can send each other are spoken ones. */
 
 export const LIVE_ROOM = "kibble-isles";
@@ -10,18 +10,22 @@ export const MAX_ONLINE = 50;
 export const HEAR_FULL = 10, HEAR_FAR = 38, SUBSCRIBE_AT = 42, UNSUBSCRIBE_AT = 52;
 export const MAX_TALK_MS = 60_000;
 
-export type Pose = { x: number; z: number; heading: number; moving: boolean };
+export type Pose = { x: number; z: number; heading: number; moving: boolean; air?: number | null };
+/** 7 bytes on foot; 9 in a seaplane, with bit 1 of the flags byte set and the height after it. */
 export function encodePose(p: Pose): Uint8Array<ArrayBuffer> {
-  const b = new ArrayBuffer(7), v = new DataView(b);
-  v.setInt16(0, Math.round(p.x * 10)); v.setInt16(2, Math.round(p.z * 10)); v.setInt16(4, Math.round(p.heading * 1000)); v.setUint8(6, p.moving ? 1 : 0);
+  const up = p.air !== null && p.air !== undefined, b = new ArrayBuffer(up ? 9 : 7), v = new DataView(b);
+  v.setInt16(0, Math.round(p.x * 10)); v.setInt16(2, Math.round(p.z * 10)); v.setInt16(4, Math.round(p.heading * 1000)); v.setUint8(6, (p.moving ? 1 : 0) | (up ? 2 : 0));
+  if (up) v.setInt16(7, Math.round(Math.max(0, Math.min(200, p.air!)) * 10));
   return new Uint8Array(b);
 }
 /** Anything that isn't a well-formed position inside the world is dropped: a sender can be buggy or hostile. */
 export function decodePose(u: Uint8Array): Pose | null {
-  if (u.byteLength !== 7) return null;
-  const v = new DataView(u.buffer, u.byteOffset, 7), x = v.getInt16(0) / 10, z = v.getInt16(2) / 10, heading = v.getInt16(4) / 1000, m = v.getUint8(6);
-  if (x < B.x0 || x > B.x1 || z < B.z0 || z > B.z1 || Math.abs(heading) > 20 || m > 1) return null;
-  return { x, z, heading, moving: m === 1 };
+  if (u.byteLength !== 7 && u.byteLength !== 9) return null;
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength), x = v.getInt16(0) / 10, z = v.getInt16(2) / 10, heading = v.getInt16(4) / 1000, m = v.getUint8(6);
+  if (x < B.x0 || x > B.x1 || z < B.z0 || z > B.z1 || Math.abs(heading) > 20 || m > 3 || (m >= 2) !== (u.byteLength === 9)) return null;
+  const air = m >= 2 ? v.getInt16(7) / 10 : null;
+  if (air !== null && (air < 0 || air > 200)) return null;
+  return { x, z, heading, moving: (m & 1) === 1, air };
 }
 export const volumeAt = (d: number) => (d <= HEAR_FULL ? 1 : d >= HEAR_FAR ? 0 : Math.pow(1 - (d - HEAR_FULL) / (HEAR_FAR - HEAR_FULL), 1.6));
 /** Inside this range a voice is wanted; the gap between the two ranges stops it flickering at the edge. */

@@ -15,11 +15,12 @@ import { DOORS, FOUNTAIN, LANDMARKS, NOTICE, SOLIDS, SPAWN, VISITOR_SPOTS, WORLD
 import { makeGround, makeSea, makeSky, paintMap } from "./terrain";
 import { makeTown } from "./buildings";
 import { makeLife } from "./life";
-import { makeClouds, makeForest, makeGrowth, makeLamps, type Patch } from "./props";
+import { makeClouds, makeForest, makeGrowth, makeLamps, makeLowClouds, type Patch } from "./props";
 import { LOOKS, type Look } from "./looks";
 import { DOCKS, along, destinations, route, smooth, type Dock } from "./ferry";
 import { BOAT_LEN, BOAT_PAINT, DECK, boatGeometry, makeBoat } from "./boat";
 import { clay, setClayLevel } from "./clay";
+import { BOOST, HANGARS, PLANE_PAINT, SEAT, eta, nearestHangar, parked, planeGeometry, setAuto, step as flyStep, takeOff, visit, type Flight, type Hangar } from "./plane";
 import type { LandmarkId } from "./campaign";
 
 /* The 3D world: a third-person walk around Kibble Town. Raw three.js, everything but the pets made in code, all
@@ -29,19 +30,21 @@ import type { LandmarkId } from "./campaign";
 export type WorldPet = { id: string; name: string; species: string; palette?: string | null; mood?: string; personality?: string; owner?: string | null; looks?: Worn; outfit?: string[]; form?: string | null; trait?: string | null };
 export type WorldVisitor = { account: string; title: string; collection: string; media: string | null; line: string | null; contract?: string; tokenId?: string };
 export type WorldPlayer = { id: string; pet: WorldPet };
-export type Prompt = { kind: "dock"; dock: Dock; ready: boolean } | { kind: "player"; player: WorldPlayer } | { kind: "door"; door: Doorway } | { kind: "pet"; pet: WorldPet } | { kind: "landmark"; landmark: Landmark } | { kind: "board" } | { kind: "visitor"; visitor: WorldVisitor };
-export type WorldState = { area: string; prompt: Prompt | null; sailing?: { to: string; left: number } | null };
+export type Prompt = { kind: "dock"; dock: Dock; ready: boolean; plane: boolean | null } | { kind: "flight" } | { kind: "player"; player: WorldPlayer } | { kind: "door"; door: Doorway } | { kind: "pet"; pet: WorldPet } | { kind: "landmark"; landmark: Landmark } | { kind: "board" } | { kind: "visitor"; visitor: WorldVisitor };
+export type WorldState = { area: string; prompt: Prompt | null; sailing?: { to: string; left: number } | null; flying?: { to: string | null; left: number | null; alt: number } | null };
 export type WorldApi = {
   setJoy: (x: number, y: number) => void; jump: () => void; setSprint: (on: boolean) => void; act: () => void;
   drawMap: (g: CanvasRenderingContext2D, w: number, h: number) => void; dispose: () => void; pose: (x: number, z: number, yaw: number, pitch: number, dist: number, heading?: number) => void;
   /** for /town?debug only: the scene and camera, to look at one thing up close */
   peek: () => { scene: THREE.Scene; camera: THREE.PerspectiveCamera };
   setObjective: (at: { x: number; z: number } | null) => void; setPickups: (spots: Array<{ x: number; z: number }>) => void; setLit: (ids: LandmarkId[]) => void; setEvening: (on: boolean, instant?: boolean) => void; setLamps: (on: boolean) => void; freeze: (on: boolean) => void; setVisitors: (list: WorldVisitor[]) => void;
-  addPlayer: (p: WorldPlayer) => void; removePlayer: (id: string) => void; movePlayer: (id: string, x: number, z: number, heading: number, moving: boolean) => void; setTalking: (ids: string[]) => void; playerSpot: (id: string) => { x: number; z: number } | null;
+  addPlayer: (p: WorldPlayer) => void; removePlayer: (id: string) => void; movePlayer: (id: string, x: number, z: number, heading: number, moving: boolean, air?: number | null) => void; setTalking: (ids: string[]) => void; playerSpot: (id: string) => { x: number; z: number } | null;
   teleport: (x: number, z: number) => void;
   /** The ferry: where a boat from this dock can sail, and setting off with the player aboard. */
-  destinations: (dockId: string) => Array<{ id: string; name: string }>; sail: (fromId: string, toId: string) => boolean; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
-  stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; heading: number; moving: boolean };
+  destinations: (dockId: string) => Array<{ id: string; name: string }>; sail: (fromId: string, toId: string) => boolean;
+  /** The seaplane: take off from this pier (flying it yourself, or to a pier on its own), steer to a pier mid-air or take back the stick, land at the nearest. */
+  fly: (dockId: string, toId: string | null) => boolean; flyTo: (dockId: string | null) => void; land: () => void; airports: () => Array<{ id: string; name: string }>; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
+  stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; y: number; flying: boolean; heading: number; moving: boolean };
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
 };
@@ -70,6 +73,22 @@ function tinted(mat: THREE.MeshStandardMaterial, species: string, palette?: stri
 }
 /** What a pet has on, the same list its home page shows: shop outfits, its grown-up form, its rare trait. */
 const wearOf = (p: WorldPet) => { const w = outfitsOf(p.looks ?? {}, p.outfit); return cleanWear([w.head, w.neck, w.face, p.form ? `form-${p.form}` : null, p.trait ? `trait-${p.trait}` : null].filter((x): x is string => !!x)); };
+
+/* Sun rays: light from the bright sky round the sun smeared out towards the viewer, so trees, roofs, clouds and the
+   plane's own wings cut dark shafts through it. Only the sky near the sun feeds it, so a bright white wall doesn't. */
+const RAYS = {
+  uniforms: { tDiffuse: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uOn: { value: 0 }, uAspect: { value: 1 }, uTint: { value: new THREE.Color(1, 0.92, 0.78) } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uSun; uniform float uOn, uAspect; uniform vec3 uTint; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      if (uOn > 0.001) {
+        vec2 st = (uSun - vUv) / 30.0, p = vUv; float acc = 0.0, w = 1.0;
+        for (int i = 0; i < 30; i++) { p += st; vec3 s = texture2D(tDiffuse, clamp(p, 0.0, 1.0)).rgb; float l = max(dot(s, vec3(0.2126, 0.7152, 0.0722)) - 0.92, 0.0);
+          vec2 q = (p - uSun) * vec2(uAspect, 1.0); acc += l * w * (1.0 - smoothstep(0.04, 0.42, length(q))); w *= 0.955; }
+        c.rgb += uTint * acc * uOn * 0.05;
+      }
+      gl_FragColor = c; }`,
+};
 
 const VIGNETTE = {
   uniforms: { tDiffuse: { value: null }, uAmt: { value: 0.28 } },
@@ -111,6 +130,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const forest = makeForest(look, tier > 0); const lamps = makeLamps(look); const growth = makeGrowth(look, phone ? 0.35 : 1); scene.add(forest.group, lamps.group, growth.group); await tick0(); opts.onProgress(0.75);
   const life = makeLife(look, phone); scene.add(life.group);
   const clouds = makeClouds(look); scene.add(clouds.mesh);
+  const lowClouds = makeLowClouds(look, B, phone ? 9 : 16); scene.add(lowClouds.mesh);
+  // inside a cloud: a white-out laid over the picture, thickest in the middle of one
+  const mistMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(look.id === "lantern" ? 0x8a96bc : 0xf4f6fa), transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false });
+  const mist = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), mistMat); mist.position.z = -0.9; mist.renderOrder = 999; mist.frustumCulled = false; mist.visible = false;
+  camera.add(mist); scene.add(camera);
+  let misty = 0; const fogD0 = look.fogD;
   // ------------------------------------------------------------------ the ferry: a boat at every pier
   const boatParts = boatGeometry(), boatMats = { base: clay(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), { bump: 0.9, freq: 3 }), glow: town.userData.glow as THREE.Material, shiny: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.8 }) };
   type Ferry = { dock: Dock; boat: THREE.Group; x: number; z: number; ry: number; phase: number; away: null | { path: ReturnType<typeof smooth>; d: number } };
@@ -121,10 +146,29 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const wakeGeo = new THREE.PlaneGeometry(3.4, 6.5); wakeGeo.rotateX(-Math.PI / 2); wakeGeo.translate(0, 0, -BOAT_LEN / 2 - 2.6);
   const wakeMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(wakeCv), transparent: true, depthWrite: false, opacity: 0, fog: true });
   const wake = new THREE.Mesh(wakeGeo, wakeMat); wake.visible = false; scene.add(wake);
+  // ------------------------------------------------------------------ the seaplanes: one floating beside the ferry at most piers
+  const planeParts = planeGeometry(), discMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
+  const makePlane = (paint: number, shadows: boolean) => {
+    const group = new THREE.Group(); group.rotation.order = "YXZ";
+    const paintMat = clay(new THREE.MeshStandardMaterial({ color: paint, roughness: 0.45, vertexColors: true }), { bump: 0.6, freq: 2.6, mottle: 0.05 });
+    for (const [geo, mat] of [[planeParts.base, boatMats.base], [planeParts.glow, boatMats.glow], [planeParts.shiny, boatMats.shiny], [planeParts.paint, paintMat]] as const) { const m = new THREE.Mesh(geo, mat); m.castShadow = shadows && mat !== boatMats.glow; group.add(m); }
+    const prop = new THREE.Mesh(planeParts.prop, boatMats.base); prop.position.set(0, 1.25, 3.12); group.add(prop);
+    const disc = new THREE.Mesh(planeParts.disc, discMat); disc.position.set(0, 1.25, 3.16); disc.visible = false; group.add(disc);
+    return { group, prop, disc };
+  };
+  type Plane = { home: Hangar; at: Hangar; f: Flight; group: THREE.Group; prop: THREE.Mesh; disc: THREE.Mesh; busy: boolean; back: number; phase: number };
+  const planes: Plane[] = HANGARS.map((h, i) => { const p = makePlane(PLANE_PAINT[(i * 3) % PLANE_PAINT.length], tier > 0); scene.add(p.group); return { home: h, at: h, f: parked(h), ...p, busy: false, back: 0, phase: i * 1.9 }; });
+  const planeOf = (dockId: string) => planes.find((p) => p.home.dock.id === dockId);
+  /** Where a plane lands at a pier: its own place if it lives there or the pier's plane is out, else the guest place beside it. */
+  const landingAt = (h: Hangar, p: Plane) => { const own = planeOf(h.dock.id); return own && own !== p && own.at === own.home && own.f.stage === "park" ? visit(h) : h; };
+  // a puff of smoke behind a plane in a hurry
+  const PUFFS = phone ? 10 : 24, puffMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.7, 1), clay(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.8, depthWrite: false }), { mottle: 0.04 }), PUFFS);
+  puffMesh.frustumCulled = false; scene.add(puffMesh);
+  const puffs = Array.from({ length: PUFFS }, () => ({ x: 0, y: -99, z: 0, age: 9 })); let puffAt = 0, puffNext = 0;
   const mapImg = paintMap(look, ground.userData.base as HTMLCanvasElement);
   // far things are only drawn once you are near enough to see them
   const streams: Array<[Patch[], number]> = [[growth.patches, phone ? 90 : 140], [forest.patches, phone ? 300 : 440], [town.userData.stream as Patch[], phone ? 320 : 520], [life.patches, phone ? 100 : 150]];
-  const stream = () => { for (const [list, r] of streams) for (const p of list) p.obj.visible = (p.x - me.x) ** 2 + (p.z - me.z) ** 2 < r * r; };
+  const stream = () => { const k = flight ? 1.3 : 1; for (const [list, r] of streams) for (const p of list) p.obj.visible = (p.x - me.x) ** 2 + (p.z - me.z) ** 2 < r * r * k * k; };
   const spin = town.userData.spin as THREE.Object3D[];
 
   // ------------------------------------------------------------------ pets
@@ -163,7 +207,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const meModel = await loadModel(`/pets/3d/${species(opts.me.species)}.glb`); opts.onProgress(0.88);
   const meP = { ...opts.me, species: species(opts.me.species) };
   dress(meModel, meP, !phone);
-  const me = makeBody(wearing(meModel, meP, 1.9, true, !phone), SPAWN.x, SPAWN.z); me.heading = Math.PI;
+  const me = makeBody(wearing(meModel, meP, 1.9, true, !phone), SPAWN.x, SPAWN.z); me.heading = Math.PI; me.root.rotation.order = "YXZ";
 
   type Npc = Body & { pet: WorldPet; home: { x: number; z: number }; tx: number; tz: number; wait: number; moving: boolean; asleep: boolean };
   const npcs: Npc[] = [];
@@ -183,9 +227,9 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   opts.onProgress(0.97);
 
   // other people online: the same pets as the neighbours, with a name over their head and a glow while they talk
-  type Remote = Body & { player: WorldPlayer; tx: number; tz: number; th: number; moving: boolean; placed: boolean; tag: THREE.Sprite; talk: THREE.Sprite };
+  type Remote = Body & { player: WorldPlayer; tx: number; tz: number; th: number; moving: boolean; placed: boolean; tag: THREE.Sprite; talk: THREE.Sprite; air: number | null };
   const remotes = new Map<string, Remote>(), loadingRemote = new Set<string>(), MAX_REMOTE = phone ? 12 : 24;
-  const earlyPose = new Map<string, { x: number; z: number; h: number; m: boolean }>();
+  const earlyPose = new Map<string, { x: number; z: number; h: number; m: boolean; air?: number | null }>();
   const liveNpc = new Set<string>(); // a neighbour who is online in person is shown once, as the person
   const nameTag = (text: string) => {
     const cv = document.createElement("canvas"); cv.width = 320; cv.height = 72;
@@ -235,11 +279,14 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const fogC = (scene.fog as THREE.FogExp2).color;
   const blend: Array<[THREE.Color, THREE.Color, THREE.Color]> = ([[skyU.uZ.value, night.zenith], [skyU.uH.value, night.horizon], [sea.uniforms.uSky.value, night.horizon], [sea.uniforms.uFog.value, night.fog], [sea.uniforms.uDeep.value, night.deep], [sea.uniforms.uShallow.value, night.shallow], [fogC, night.fog], [sun.color, night.sun], [hemi.color, night.hemiSky], [hemi.groundColor, night.hemiGround]] as Array<[THREE.Color, number]>).map(([c, to]) => [c, c.clone(), new THREE.Color(to)]);
   let eve = 0, eveTo = 0, eveApplied = -1;
+  const skyGlow = (sky.userData.u as { uGlow: { value: number } }).uGlow, glow0 = skyGlow.value;
   const applyEve = () => {
     if (eve === eveApplied) return;
     eveApplied = eve; const k = eve * EVE;
     for (const [c, a, b] of blend) c.copy(a).lerp(b, k);
     sun.intensity = THREE.MathUtils.lerp(look.sunI, night.sunI, k); hemi.intensity = THREE.MathUtils.lerp(look.hemiI, night.hemiI, k); scene.environmentIntensity = THREE.MathUtils.lerp(look.env, night.env, k);
+    // nightfall passes through a dusk: the horizon warms on the way down, then cools to the night's blue
+    skyGlow.value = glow0 * (1 - eve) + Math.sin(Math.min(1, eve) * Math.PI) * 0.85;
     renderer.toneMappingExposure = THREE.MathUtils.lerp(look.exposure, night.exposure, k); glowMat.color.setScalar(0.5 + THREE.MathUtils.lerp(look.glow, night.glow, k) * 0.85); bloom.strength = 0.08 + THREE.MathUtils.lerp(look.glow, night.glow, k) * 0.3;
   };
 
@@ -254,12 +301,16 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.6, thickness: 2.2, scale: 1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   ao.blendIntensity = 0.85; ao.enabled = tier === 2;
-  composer.addPass(ao); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(VIGNETTE));
+  const rays = new ShaderPass(RAYS); rays.enabled = tier === 2;
+  composer.addPass(ao); composer.addPass(bloom); composer.addPass(rays); composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(VIGNETTE));
+  const raysU = rays.uniforms as typeof RAYS.uniforms, sunScreen = new THREE.Vector3(), camFwd = new THREE.Vector3();
+  const raysMax = look.stars > 0 ? 0.35 : look.id === "golden" ? 1.25 : 0.9;
+  let baseFov = 52;
   const resize = () => {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
     renderer.setPixelRatio(pixelRatio()); renderer.setSize(w, h, false); composer.setPixelRatio(pixelRatio()); composer.setSize(w, h);
     ao.setSize(Math.round(w * pixelRatio() * 0.5), Math.round(h * pixelRatio() * 0.5)); // the shading is soft anyway: half the pixels
-    camera.aspect = w / h; camera.fov = w < h ? 66 : 52; camera.updateProjectionMatrix(); renderer.getDrawingBufferSize(size);
+    camera.aspect = w / h; baseFov = w < h ? 66 : 52; camera.fov = baseFov; camera.updateProjectionMatrix(); renderer.getDrawingBufferSize(size);
   };
   resize();
   const ro = new ResizeObserver(resize); ro.observe(canvas);
@@ -358,6 +409,72 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (wakeOn) { wake.position.set(wakeOn.x, 0.05, wakeOn.z); wake.rotation.y = wakeOn.ry; wakeMat.opacity = damp(wakeMat.opacity, 0.32, 3, dt); } else wakeMat.opacity = 0;
   };
 
+  // ------------------------------------------------------------------ flying the seaplane
+  type Fly = { plane: Plane; stage: "board" | "air" | "leave"; t: number; from: { x: number; z: number; y: number }; to: Hangar | null };
+  let flight: Fly | null = null, boosting = false;
+  const seatOf = (p: Plane) => { p.group.updateMatrixWorld(); return new THREE.Vector3(0, SEAT.y, SEAT.z).applyMatrix4(p.group.matrixWorld); };
+  const placePlane = (p: Plane) => {
+    const f = p.f, afloat = f.y < 0.3, bob = afloat ? Math.sin(clock * 1.1 + p.phase) * 0.07 : 0;
+    p.group.position.set(f.x, f.y + bob, f.z); p.group.rotation.set(f.pitch + (afloat ? Math.sin(clock * 0.8 + p.phase) * 0.02 : 0), f.yaw, f.roll + (afloat ? Math.sin(clock * 0.95 + p.phase) * 0.03 : 0));
+    p.prop.rotation.z += dt0 * (1.5 + f.prop * 55); p.disc.visible = f.prop > 0.55;
+  };
+  let dt0 = 0;
+  const fly = (dockId: string, toId: string | null) => {
+    const p = planeOf(dockId); if (!p || p.busy || p.at !== p.home || p.f.stage !== "park" || ride || flight) return false;
+    const to = toId ? HANGARS.find((h) => h.dock.id === toId) ?? null : null;
+    flight = { plane: p, stage: "board", t: 0, from: { x: me.x, z: me.z, y: me.y }, to }; p.busy = true;
+    vx = vz = vy = speedNow = 0; grounded = true;
+    return true;
+  };
+  const stepFlight = (dt: number) => {
+    if (!flight) return;
+    const r = flight, p = r.plane;
+    if (r.stage === "board" || r.stage === "leave") {
+      // a big hop from the pier into the cockpit, or out of it onto the pier
+      r.t = Math.min(1, r.t + dt / 1.05);
+      const seat = seatOf(p), stand = p.at.dock.stand, a = r.stage === "board" ? r.from : { x: seat.x, y: seat.y, z: seat.z }, b = r.stage === "board" ? { x: seat.x, y: seat.y, z: seat.z } : { x: stand.x, z: stand.z, y: heightAt(stand.x, stand.z) }, e = r.t * r.t * (3 - 2 * r.t);
+      me.x = a.x + (b.x - a.x) * e; me.z = a.z + (b.z - a.z) * e; me.y = a.y + (b.y - a.y) * e + Math.sin(r.t * Math.PI) * 2.6;
+      me.heading = dampAngle(me.heading, r.stage === "board" ? p.f.yaw : Math.atan2(b.x - a.x, b.z - a.z), 10, dt);
+      if (r.t >= 1) {
+        if (r.stage === "board") { r.stage = "air"; takeOff(p.f, p.at, r.to ? landingAt(r.to, p) : null); }
+        else {
+          flight = null; p.busy = false; me.y = heightAt(me.x, me.z); grounded = true; me.root.rotation.x = me.root.rotation.z = 0; updatePrompt(); stream();
+          if (p.at !== p.home) p.back = 2.5; // a moment, then it flies itself home
+        }
+      }
+      return;
+    }
+    const left = (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - joy.x;
+    const up = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) + joy.y;
+    boosting = sprint || keys.has("ShiftLeft") || keys.has("ShiftRight");
+    // touching the stick takes the plane back from the autopilot, once it's up and away
+    if (p.f.auto && (Math.abs(left) > 0.3 || Math.abs(up) > 0.3) && p.f.stage === "fly") setAuto(p.f, null);
+    const target = p.f.auto;
+    const down = flyStep(p.f, { turn: left, climb: up, boost: boosting }, dt);
+    placePlane(p);
+    const seat = seatOf(p); me.x = seat.x; me.y = seat.y; me.z = seat.z; me.heading = p.f.yaw;
+    if (down && target) { p.at = target; r.stage = "leave"; r.t = 0; updatePrompt(); }
+  };
+  const aloft: Array<{ x: number; y: number; z: number }> = [];
+  const airborne = () => { aloft.length = 0; for (const p of planes) if (p.f.y > 3) aloft.push(p.f); for (const rp of ridePlanes.values()) if (rp.group.visible) aloft.push(rp.group.position); return aloft; };
+  const stepPlanes = (dt: number) => {
+    dt0 = dt;
+    for (const p of planes) {
+      if (flight?.plane === p) continue;
+      const f = p.f;
+      if (f.stage !== "park") { const target = f.auto; if (flyStep(f, null, dt) && target) { p.at = target; if (p.at !== p.home) p.back = 2.5; } }
+      else if (p.back > 0 && (p.back -= dt) <= 0) takeOff(f, p.at, landingAt(p.home, p));
+      const near = Math.hypot(f.x - me.x, f.z - me.z) < (f.y > 5 ? 700 : 300); p.group.visible = near;
+      if (near) placePlane(p);
+    }
+    // the smoke: a puff every few metres while boosting, swelling and fading away
+    const f = flight?.stage === "air" ? flight.plane.f : null;
+    if (f && boosting && f.y > 2 && clock > puffNext) { const q = puffs[puffAt++ % PUFFS]; q.x = f.x - Math.sin(f.yaw) * 3.8; q.z = f.z - Math.cos(f.yaw) * 3.8; q.y = f.y + 1.25; q.age = 0; puffNext = clock + 0.07; }
+    const o = new THREE.Object3D();
+    puffs.forEach((q, i) => { q.age += dt; const k = q.age / 1.6; o.position.set(q.x, q.y + q.age * 0.8, q.z); o.scale.setScalar(k < 1 ? (0.5 + k * 1.6) * (1 - k * k) : 0); o.updateMatrix(); puffMesh.setMatrixAt(i, o.matrix); });
+    puffMesh.instanceMatrix.needsUpdate = true;
+  };
+
   /** Other pets and the visitors' stands are solid too: a pet walks round them, not through. */
   const others = (p: { x: number; z: number }) => {
     const push = (x: number, z: number, min: number) => { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (d < min && d > 1e-4) { p.x = x + (dx / d) * min; p.z = z + (dz / d) * min; } };
@@ -417,12 +534,21 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     }
   };
 
-  const rideBoats = new Map<string, THREE.Group>();
+  const rideBoats = new Map<string, THREE.Group>(), ridePlanes = new Map<string, ReturnType<typeof makePlane>>();
   const stepRemotes = (dt: number) => {
     for (const r of remotes.values()) {
       const near = r.placed && Math.hypot(r.tx - me.x, r.tz - me.z) < 130;
       r.root.visible = r.blob.visible = near; if (!near) continue;
-      r.x = damp(r.x, r.tx, 9, dt); r.z = damp(r.z, r.tz, 9, dt); r.y = heightAt(r.x, r.z); r.heading = dampAngle(r.heading, r.th, 10, dt);
+      r.x = damp(r.x, r.tx, 9, dt); r.z = damp(r.z, r.tz, 9, dt); r.heading = dampAngle(r.heading, r.th, 10, dt);
+      // in the air they're in a seaplane of their own
+      let pl = ridePlanes.get(r.player.id);
+      if (r.air !== null && !pl) { pl = makePlane(PLANE_PAINT[hashOf(r.player.id) % PLANE_PAINT.length], false); scene.add(pl.group); ridePlanes.set(r.player.id, pl); }
+      if (pl) pl.group.visible = r.air !== null;
+      if (r.air !== null && pl) {
+        r.y = damp(r.y, r.air, 4, dt); pl.group.position.set(r.x, r.y - SEAT.y, r.z); pl.group.rotation.set(0, r.heading, 0); pl.prop.rotation.z += dt * 40; pl.disc.visible = true;
+        animate(r, false, 0, dt); r.blob.visible = false; continue;
+      }
+      r.y = heightAt(r.x, r.z);
       // out at sea they're on the ferry: a boat of their own under them
       const atSea = r.y < 0.15; let b = rideBoats.get(r.player.id);
       if (atSea && !b) { b = makeBoat(boatParts, boatMats, BOAT_PAINT[hashOf(r.player.id) % BOAT_PAINT.length], false); scene.add(b); rideBoats.set(r.player.id, b); }
@@ -433,6 +559,21 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
 
   const stepCamera = (dt: number) => {
+    if (flight?.stage === "air") {
+      // in the air: behind and a little above the plane, swinging round with it, pulling back and widening on a boost
+      const f = flight.plane.f;
+      if (clock - cam.lastDrag > 1) { cam.yaw = dampAngle(cam.yaw, f.yaw + Math.PI, 2.4, dt); cam.pitch = damp(cam.pitch, 0.15 - f.pitch * 0.5, 2, dt); }
+      cam.tx = damp(cam.tx, f.x, 16, dt); cam.tz = damp(cam.tz, f.z, 16, dt); cam.ty = damp(cam.ty, f.y + 2.6, 10, dt);
+      cam.actual = damp(cam.actual, boosting ? 19 : 15, 2, dt);
+      const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+      const x = cam.tx + Math.sin(cam.yaw) * cp * cam.actual, z = cam.tz + Math.cos(cam.yaw) * cp * cam.actual; let y = cam.ty + sp * cam.actual;
+      y = Math.max(y, Math.max(heightAt(x, z), 0) + 1.2);
+      camera.position.set(x, y, z); camera.lookAt(cam.tx, cam.ty, cam.tz);
+      const fov = baseFov + (boosting ? 12 : 5); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
+      sun.target.position.set(f.x, f.y, f.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 170);
+      return;
+    }
+    if (Math.abs(camera.fov - baseFov) > 0.05) { camera.fov = damp(camera.fov, baseFov, 3, dt); camera.updateProjectionMatrix(); }
     cam.tx = damp(cam.tx, me.x, 11, dt); cam.tz = damp(cam.tz, me.z, 11, dt); cam.ty = damp(cam.ty, me.y + 1.5, grounded ? 7 : 3.5, dt);
     const geared = cam.dist * (0.82 + Math.max(0, cam.pitch) * 0.5), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     const ux = Math.sin(cam.yaw) * cp, uy = sp, uz = Math.cos(cam.yaw) * cp;
@@ -459,26 +600,28 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     for (const r of remotes.values()) { const d = Math.hypot(r.x - me.x, r.z - me.z); if (r.placed && d < 3.6 && d < best) { best = d; p = r.player.id.startsWith("called:") ? { kind: "pet", pet: r.player.pet } : { kind: "player", player: r.player }; } }
     for (const v of guests) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 3.6 && d < best) { best = d; p = { kind: "visitor", visitor: v.visitor }; } }
     if (!p && Math.hypot(NOTICE.x - me.x, NOTICE.z - me.z) < 4.4) p = { kind: "board" };
-    if (!p) for (const f of ferries) if (Math.hypot(f.dock.stand.x - me.x, f.dock.stand.z - me.z) < 4.2) { p = { kind: "dock", dock: f.dock, ready: !f.away }; break; }
-    if (ride) p = null;
+    if (!p) for (const f of ferries) if (Math.hypot(f.dock.stand.x - me.x, f.dock.stand.z - me.z) < 4.2) { const pl = planeOf(f.dock.id); p = { kind: "dock", dock: f.dock, ready: !f.away, plane: pl ? !pl.busy && pl.at === pl.home && pl.f.stage === "park" : null }; break; }
+    if (ride || flight) p = flight?.stage === "air" ? { kind: "flight" } : null;
     if (!p) for (const d of DOORS) { const q = Math.hypot(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
     if (!p) { const q = Math.hypot(FOUNTAIN.x - me.x, FOUNTAIN.z - me.z); if (q < 7) p = { kind: "door", door: DOORS.find((d) => d.place.id === "lawn")! }; }
     if (!p) for (const l of LANDMARKS) { const q = Math.hypot(l.x - me.x, l.z - me.z); if (q < l.r + 5) { p = { kind: "landmark", landmark: l }; break; } }
     promptNow = p;
     const sailing = ride ? { to: ride.to.name, left: Math.max(0, Math.ceil((ride.path.total - ride.d) / ride.speed)) } : null;
-    const area = ride ? "At sea" : islandName(me.x, me.z), key = `${area}|${sailing ? `${sailing.to}:${sailing.left}` : ""}|${p ? (p.kind === "dock" ? `${p.dock.id}:${p.ready}` : "") : ""}|${p ? (p.kind === "pet" ? p.pet.id : p.kind === "door" ? p.door.place.id : p.kind === "landmark" ? p.landmark.id : p.kind === "visitor" ? p.visitor.account : p.kind === "player" ? p.player.id : "board") : ""}`;
-    if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p, sailing }); }
+    const fl = flight?.stage === "air" ? flight.plane.f : null, flying = fl ? { to: fl.auto?.dock.name ?? null, left: eta(fl), alt: Math.round(fl.y) } : null;
+    const area = ride ? "At sea" : fl ? `Flying over ${islandName(me.x, me.z) === "Open sea" ? "the sea" : islandName(me.x, me.z)}` : islandName(me.x, me.z), key = `${area}|${sailing ? `${sailing.to}:${sailing.left}` : ""}|${flying ? `${flying.to}:${flying.left}:${Math.round(flying.alt / 5)}` : ""}|${p ? (p.kind === "dock" ? `${p.dock.id}:${p.ready}:${p.plane}` : "") : ""}|${p ? (p.kind === "pet" ? p.pet.id : p.kind === "door" ? p.door.place.id : p.kind === "landmark" ? p.landmark.id : p.kind === "visitor" ? p.visitor.account : p.kind === "player" ? p.player.id : p.kind === "flight" ? "flight" : "board") : ""}`;
+    if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p, sailing, flying }); }
   };
 
   const frame = (now: number) => {
     if (!alive) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
-    if (ride) stepRide(dt); else if (!frozen) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
-    stepFerries(dt); me.blob.visible = !ride;
+    if (ride) stepRide(dt); else if (flight) stepFlight(dt); else if (!frozen) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
+    stepFerries(dt); stepPlanes(dt); me.blob.visible = !ride && !flight;
     stepNpcs(dt);
     stepRemotes(dt);
-    animate(me, !ride && speedNow > 0.5 && grounded, speedNow, dt);
+    animate(me, !ride && !flight && speedNow > 0.5 && grounded, speedNow, dt);
+    if (flight?.stage === "air") { me.root.rotation.x = flight.plane.f.pitch; me.root.rotation.z = flight.plane.f.roll; }
     me.inner.rotation.z = -leanNow; me.inner.rotation.x = reduced ? 0 : THREE.MathUtils.clamp(speedNow * 0.012, 0, 0.16);
     if (landed > 0) { landed = Math.max(0, landed - dt * 6); const q = Math.sin(landed * Math.PI) * 0.16; me.inner.scale.set(1 + q, 1 - q, 1 + q); }
     stepCamera(dt);
@@ -488,7 +631,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (objective) { const d = Math.hypot(objective.x - me.x, objective.z - me.z); beamMat.opacity = (0.45 + Math.sin(clock * 2.4) * 0.12) * Math.min(1, Math.max(0, (d - 6) / 12)); }
     for (let i = pickups.length - 1; i >= 0; i--) {
       const p = pickups[i]; p.mesh.position.y = p.y + 1.1 + Math.sin(clock * 2.6 + i) * 0.22; p.mesh.rotation.y = clock * 2;
-      if (Math.hypot(p.x - me.x, p.z - me.z) < 2.4) { scene.remove(p.mesh); pickups.splice(i, 1); opts.onPickup?.(pickups.length); }
+      if (!flight && Math.hypot(p.x - me.x, p.z - me.z) < 2.4) { scene.remove(p.mesh); pickups.splice(i, 1); opts.onPickup?.(pickups.length); }
     }
     if (!reduced) {
       for (const o of moving) {
@@ -498,8 +641,19 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         if (a.kind === "twinkle") { o.scale.copy(b.s).multiplyScalar(0.7 + 0.4 * Math.abs(Math.sin(clock * 1.8 + a.phase))); o.rotation.z = clock * 0.6 + a.phase; }
       }
     }
-    sea.tick(clock); forest.tick(clock); clouds.tick(clock);
-    if (!reduced) { life.tick(clock, me.x, me.z); for (const s of spin) s.rotation.z = clock * 0.5; }
+    sea.tick(clock); forest.tick(clock); clouds.tick(clock); lowClouds.tick(clock);
+    // the mist of a cloud you're flying through, and the fog thickening with it
+    const m = camera.position.y > 40 ? lowClouds.mistAt(camera.position.x, camera.position.y, camera.position.z) : 0;
+    misty = damp(misty, m, 5, dt); mist.visible = misty > 0.01; mistMat.opacity = misty * 0.6; (scene.fog as THREE.FogExp2).density = fogD0 * (1 + misty * 9);
+    if (rays.enabled) {
+      // where the sun sits on the screen; the rays fade as it leaves the picture or goes behind you
+      camera.getWorldDirection(camFwd); const facing = camFwd.dot(sunDir);
+      sunScreen.copy(camera.position).addScaledVector(sunDir, 1000).project(camera);
+      const off = Math.max(Math.abs(sunScreen.x), Math.abs(sunScreen.y));
+      raysU.uSun.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5); raysU.uAspect.value = camera.aspect;
+      raysU.uOn.value = raysMax * THREE.MathUtils.smoothstep(facing, 0.05, 0.45) * (1 - THREE.MathUtils.smoothstep(off, 1.1, 1.8)) * (1 - misty);
+    }
+    if (!reduced) { life.tick(clock, me.x, me.z, airborne()); for (const s of spin) s.rotation.z = clock * 0.5; }
     if (Math.floor(clock * 4) !== Math.floor((clock - dt) * 4)) stream();
     if (Math.floor(clock * 8) !== Math.floor((clock - dt) * 8)) updatePrompt();
     renderer.info.reset();
@@ -509,7 +663,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (fpsT > 1) {
       fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
       slow = fps < 30 && clock > calmFrom ? slow + 1 : 0;
-      if (slow >= 3 && tier > 0) { tier--; slow = 0; if (tier === 1) { bloom.enabled = false; ao.enabled = false; } if (tier === 0) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); } resize(); }
+      if (slow >= 3 && tier > 0) { tier--; slow = 0; if (tier === 1) { bloom.enabled = false; ao.enabled = false; rays.enabled = false; } if (tier === 0) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); } resize(); }
     }
   };
 
@@ -571,6 +725,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     teleport: (x, z) => {
       calmFrom = clock + 4;
       if (ride) { const f = ride.ferry; f.x = f.dock.berth.x; f.z = f.dock.berth.z; f.ry = f.dock.berth.ry; ride = null; }
+      if (flight) { const p = flight.plane; p.f = parked(p.home); p.at = p.home; p.busy = false; p.back = 0; flight = null; me.root.rotation.x = me.root.rotation.z = 0; }
       const p = pushOut(x, z), ok = walkable(p.x, p.z) && !insideBox(p.x, p.z), at = ok ? p : pushOut(SPAWN.x, SPAWN.z);
       me.x = at.x; me.z = at.z; me.y = heightAt(at.x, at.z); vx = vz = vy = speedNow = 0; grounded = true; cam.tx = at.x; cam.tz = at.z; cam.ty = me.y + 1.5; cam.actual = cam.dist;
       updatePrompt(); stream();
@@ -584,6 +739,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     mapImage: () => mapImg,
     destinations: (dockId) => { const d = DOCKS.find((x) => x.id === dockId); return d ? destinations(d).map((x) => ({ id: x.id, name: x.name })) : []; },
     sail: (fromId, toId) => { const ok = sail(fromId, toId); if (ok) updatePrompt(); return ok; },
+    fly: (dockId, toId) => { const ok = fly(dockId, toId); if (ok) updatePrompt(); return ok; },
+    flyTo: (dockId) => { if (flight?.stage !== "air") return; const h = dockId ? HANGARS.find((x) => x.dock.id === dockId) : null; setAuto(flight.plane.f, h ? landingAt(h, flight.plane) : null); updatePrompt(); },
+    land: () => { if (flight?.stage !== "air") return; const f = flight.plane.f; setAuto(f, landingAt(nearestHangar(f.x, f.z), flight.plane)); updatePrompt(); },
+    airports: () => HANGARS.map((h) => ({ id: h.dock.id, name: h.dock.name })),
     addPlayer: (p) => {
       if (remotes.has(p.id) || loadingRemote.has(p.id) || remotes.size + loadingRemote.size >= MAX_REMOTE || p.pet.id === opts.me.id) return;
       loadingRemote.add(p.id);
@@ -593,23 +752,24 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         dress(model, pet, false);
         const b = makeBody(wearing(model, pet, 1.85, !phone, false), SPAWN.x, SPAWN.z);
         const tag = nameTag(p.pet.name), talk = halo(0x7cffb0, 1.2); talk.position.y = 3.65; talk.visible = false; b.root.add(tag, talk); b.root.visible = b.blob.visible = false;
-        remotes.set(p.id, { ...b, player: p, tx: b.x, tz: b.z, th: 0, moving: false, placed: false, tag, talk });
+        remotes.set(p.id, { ...b, player: p, tx: b.x, tz: b.z, th: 0, moving: false, placed: false, tag, talk, air: null });
         liveNpc.add(p.pet.id);
-        const early = earlyPose.get(p.id); if (early) { api.movePlayer(p.id, early.x, early.z, early.h, early.m); earlyPose.delete(p.id); }
+        const early = earlyPose.get(p.id); if (early) { api.movePlayer(p.id, early.x, early.z, early.h, early.m, early.air); earlyPose.delete(p.id); }
       }).catch(() => loadingRemote.delete(p.id));
     },
     removePlayer: (id) => {
       loadingRemote.delete(id); earlyPose.delete(id);
       const r = remotes.get(id); if (!r) return;
       const rb = rideBoats.get(id); if (rb) { scene.remove(rb); rideBoats.delete(id); }
+      const rp = ridePlanes.get(id); if (rp) { scene.remove(rp.group); ridePlanes.delete(id); }
       scene.remove(r.root, r.blob); r.tag.material.map?.dispose(); r.tag.material.dispose(); r.talk.material.dispose();
       r.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !(o as THREE.Sprite).isSprite) m.dispose(); });
       remotes.delete(id); liveNpc.delete(r.player.pet.id);
     },
-    movePlayer: (id, x, z, h, m) => {
+    movePlayer: (id, x, z, h, m, air) => {
       const r = remotes.get(id);
-      if (!r) { if (loadingRemote.has(id)) earlyPose.set(id, { x, z, h, m }); return; }
-      r.tx = x; r.tz = z; r.th = h; r.moving = m;
+      if (!r) { if (loadingRemote.has(id)) earlyPose.set(id, { x, z, h, m, air }); return; }
+      r.tx = x; r.tz = z; r.th = h; r.moving = m; r.air = air ?? null;
       if (!r.placed) { r.placed = true; r.x = x; r.z = z; r.heading = h; r.y = heightAt(x, z); }
     },
     setTalking: (ids) => { for (const [id, r] of remotes) r.talk.visible = ids.includes(id); },
@@ -630,7 +790,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       me.x = s.x; me.z = s.z; me.y = heightAt(s.x, s.z); me.heading = s.heading; vx = vz = 0; speedNow = 0;
       cam.yaw = s.yaw; cam.pitch = s.pitch; cam.dist = s.dist; cam.actual = s.dist; cam.tx = s.x; cam.tz = s.z; cam.ty = me.y + 1.5;
     },
-    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: me.x, z: me.z, heading: me.heading, moving: speedNow > 0.5 && grounded }),
+    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: me.x, z: me.z, y: me.y, flying: flight?.stage === "air", heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };
   updatePrompt(); stream(); life.tick(0, me.x, me.z);
   // every material built now, behind the loading screen, rather than in the first seconds of walking

@@ -27,7 +27,7 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
   room.on(RoomEvent.DataReceived, (data: Uint8Array, p?: RemoteParticipant, _k?: unknown, topic?: string) => {
     if (!p || topic !== "pose") return;
     const pose = decodePose(data);
-    if (pose) api.movePlayer(p.identity, pose.x, pose.z, pose.heading, pose.moving);
+    if (pose) api.movePlayer(p.identity, pose.x, pose.z, pose.heading, pose.moving, pose.air);
   });
   room.on(RoomEvent.ActiveSpeakersChanged, (list: Participant[]) => {
     speaking = new Set(list.map((p) => p.identity));
@@ -93,11 +93,11 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
   let sent = "", sentAt = 0, lastX = NaN, lastZ = NaN;
   timers.push(window.setInterval(() => {
     if (room.state !== ConnectionState.Connected) return;
-    const s = api.stats(), key = `${s.x.toFixed(1)},${s.z.toFixed(1)},${s.heading.toFixed(2)},${s.moving}`, now = Date.now();
+    const s = api.stats(), key = `${s.x.toFixed(1)},${s.z.toFixed(1)},${s.heading.toFixed(2)},${s.moving},${s.flying ? s.y.toFixed(1) : ""}`, now = Date.now();
     if (key === sent && now - sentAt < 1000) return;
     sent = key; sentAt = now;
     if (Math.hypot(s.x - lastX, s.z - lastZ) > 0.2 || Number.isNaN(lastX)) { lastX = s.x; lastZ = s.z; lastActive = now; }
-    void room.localParticipant.publishData(encodePose({ x: s.x, z: s.z, heading: s.heading, moving: s.moving }), { reliable: false, topic: "pose" }).catch(() => undefined);
+    void room.localParticipant.publishData(encodePose({ x: s.x, z: s.z, heading: s.heading, moving: s.moving, air: s.flying ? s.y : null }), { reliable: false, topic: "pose" }).catch(() => undefined);
   }, 160));
 
   // who can be heard from here, and how loud; an unheard player costs no audio at all

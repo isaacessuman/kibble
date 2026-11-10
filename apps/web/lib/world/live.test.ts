@@ -9,11 +9,14 @@ import { REPORTS_TO_BAN, addReport, isBanned } from "./live-server";
 describe("positions between players", () => {
   it("round-trips a position", () => {
     const p = decodePose(encodePose({ x: -123.4, z: 88.2, heading: 2.5, moving: true }))!;
-    expect(p).toEqual({ x: -123.4, z: 88.2, heading: 2.5, moving: true });
+    expect(p).toEqual({ x: -123.4, z: 88.2, heading: 2.5, moving: true, air: null });
   });
   it("drops anything malformed or off the map", () => {
     expect(decodePose(new Uint8Array(6))).toBe(null);
     expect(decodePose(new Uint8Array(8))).toBe(null);
+    const up = decodePose(encodePose({ x: 10, z: -20, heading: 1, moving: true, air: 46.3 }))!;
+    expect(up.air).toBeCloseTo(46.3, 1); expect(up.moving).toBe(true); expect(encodePose({ x: 0, z: 0, heading: 0, moving: false, air: 5 }).byteLength).toBe(9);
+    const odd = encodePose({ x: 0, z: 0, heading: 0, moving: false }); odd[6] = 2; expect(decodePose(odd)).toBe(null); // says flying but has no height
     expect(decodePose(encodePose({ x: 3000, z: 0, heading: 0, moving: false }))).toBe(null);
     const bad = encodePose({ x: 0, z: 0, heading: 0, moving: false }); bad[6] = 9;
     expect(decodePose(bad)).toBe(null);

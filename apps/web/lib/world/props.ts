@@ -167,7 +167,7 @@ export function makeGrowth(look: Look, density: number) {
   return { group, patches };
 }
 
-export function makeClouds(look: Look) {
+function cloudGeometry() {
   const k = new Kit();
   const at = (x: number, y: number, z: number, s: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(s, s * 0.62, s));
   // puffs of clay: a big one in the middle, smaller ones heaped round it, the bottom pressed flat
@@ -176,11 +176,45 @@ export function makeClouds(look: Look) {
     for (let i = 0; i < p.count; i++) if (p.getY(i) < -0.15) p.setY(i, -0.15 + (p.getY(i) + 0.15) * 0.3);
     g.computeVertexNormals(); k.add(g, 0xffffff, at(x, y, z, s));
   }
+  return k.merged("base")!;
+}
+const cloudTint = (look: Look) => (look.id === "lantern" ? 0x56628f : look.id === "golden" ? 0xffe4cc : 0xffffff);
+
+export function makeClouds(look: Look) {
   // lit by the sun like everything else, so they have a bright top and a soft grey belly, but never darker than the sky allows
-  const tint = look.id === "lantern" ? 0x56628f : look.id === "golden" ? 0xffe4cc : 0xffffff;
+  const tint = cloudTint(look);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: Math.min(1, look.clouds + 0.08), fog: false, depthWrite: false, roughness: 1, color: tint, emissive: new THREE.Color(tint).multiplyScalar(look.id === "lantern" ? 0.25 : 0.42) });
-  const r = rnd(31), n = 26, clouds = new THREE.InstancedMesh(k.merged("base")!, mat, n), o = new THREE.Object3D();
+  const r = rnd(31), n = 26, clouds = new THREE.InstancedMesh(cloudGeometry(), mat, n), o = new THREE.Object3D();
   for (let i = 0; i < n; i++) { const a = r() * 6.28, d = 170 + r() * 560; o.position.set(Math.cos(a) * d, 120 + r() * 60, Math.sin(a) * d); o.rotation.y = r() * 6.28; o.scale.setScalar(1.4 + r() * 2.2); o.updateMatrix(); clouds.setMatrixAt(i, o.matrix); }
   clouds.frustumCulled = false;
   return { mesh: clouds, tick: (t: number) => { clouds.position.x = Math.sin(t * 0.012) * 90; clouds.position.z = Math.cos(t * 0.009) * 40; } };
+}
+
+/** A lower layer of clouds, down where the seaplanes fly. Each one thins away as you come close, so flying into one is
+   a white-out of mist (the engine draws that) rather than a view of the inside of a shell. */
+export function makeLowClouds(look: Look, bounds: { x0: number; x1: number; z0: number; z1: number }, n: number) {
+  const tint = cloudTint(look), u = { uNear: { value: 6 }, uFar: { value: 19 } };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: Math.min(0.95, look.clouds + 0.12), depthWrite: false, roughness: 1, color: tint, emissive: new THREE.Color(tint).multiplyScalar(look.id === "lantern" ? 0.22 : 0.4) });
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uNear, uFar; varying float vFade;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec3 cc = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vec3 dd = cameraPosition - cc; dd.y *= 1.6;
+        vFade = smoothstep(uNear, uFar, length(dd) / length(instanceMatrix[0].xyz));`);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFade;").replace("#include <alphamap_fragment>", "#include <alphamap_fragment>\n diffuseColor.a *= vFade;");
+  };
+  mat.customProgramCacheKey = () => "lowcloud";
+  const r = rnd(77), mesh = new THREE.InstancedMesh(cloudGeometry(), mat, n), o = new THREE.Object3D(), spots: Array<{ x: number; y: number; z: number; s: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const s = 1.1 + r() * 0.9; o.position.set(bounds.x0 + 40 + r() * (bounds.x1 - bounds.x0 - 80), 62 + r() * 34, bounds.z0 + 40 + r() * (bounds.z1 - bounds.z0 - 80)); o.rotation.y = r() * 6.28; o.scale.setScalar(s); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix);
+    spots.push({ x: o.position.x, y: o.position.y, z: o.position.z, s });
+  }
+  mesh.frustumCulled = false; mesh.renderOrder = 2;
+  /** How deep in a cloud a point is: 0 clear of them all, 1 in the thick of one. */
+  const mistAt = (x: number, y: number, z: number) => {
+    let m = 0;
+    for (const c of spots) { const dx = x - c.x - mesh.position.x, dy = (y - c.y) * 1.6, dz = z - c.z - mesh.position.z, d = Math.hypot(dx, dy, dz) / c.s; if (d < 24) m = Math.max(m, 1 - THREE.MathUtils.smoothstep(d, 7, 20)); }
+    return m;
+  };
+  return { mesh, mistAt, tick: (t: number) => { mesh.position.x = Math.sin(t * 0.01 + 2) * 60; mesh.position.z = Math.cos(t * 0.008 + 1) * 40; } };
 }
