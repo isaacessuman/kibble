@@ -830,7 +830,7 @@ impl Contract {
         drop(seed);
         {
             let stud = self.pets.get_mut(&stud_id).expect("No such pet");
-            settle_lock(&stud_id, stud.balance);
+            settle_lock(&stud_id, stud.balance + stud.locked);
             stud.balance += fee - treasury_cut;
             owed_shift(&stud_id, fee - treasury_cut, 0);
             stud.earned += fee - treasury_cut;
@@ -1332,7 +1332,7 @@ impl Contract {
             looks::add_title(&pet_id);
         }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
-        settle_lock(&pet_id, pet.balance);
+        settle_lock(&pet_id, pet.balance + pet.locked);
         pet.balance += amount.0;
         owed_shift(&pet_id, amount.0, 0);
         pet.earned += amount.0;
@@ -1469,6 +1469,18 @@ impl Contract {
         view
     }
 
+    /// How much a pet could put up as a duel stake right now, as `lock_stake_for` counts it: its bowl,
+    /// locked food included (10 Nov), within its level's stake cap less what it already has staked;
+    /// nothing while it is asleep or listed. The app reads this, and its presence, to know locked food
+    /// can be staked.
+    pub fn stakeable(&self, pet_id: TokenId) -> U128 {
+        let Some(pet) = self.pets.get(&pet_id) else { return U128(0) };
+        if pet.mood == Mood::Asleep || self.is_listed(&pet_id) {
+            return U128(0);
+        }
+        U128(pet.balance.min(stake_cap(pet.level).saturating_sub(pet.locked)))
+    }
+
     // ------------------------------------------------------- arena-only calls
 
     /// Lock part of a pet's balance as a duel stake or job budget. The arena passes the account
@@ -1482,10 +1494,11 @@ impl Contract {
             return false;
         }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
-        // food a sponsor or Telegram Stars gave is for eating, not for staking
-        let free = pet.balance - locked_food(&pet_id, pet.balance);
+        // food a sponsor or Telegram Stars gave can be staked too (10 Nov): its lock goes with it. The
+        // stake takes the owner's own food first; whatever of the lock it carries is lost to the winner
+        // only as locked food (pay_from_locked), and comes home still locked on a draw (unlock)
         // the level's cap holds for everything locked at once, not per stake
-        if pet.mood == Mood::Asleep || amount.0 > free || pet.locked + amount.0 > stake_cap(pet.level) {
+        if pet.mood == Mood::Asleep || amount.0 > pet.balance || pet.locked + amount.0 > stake_cap(pet.level) {
             return false;
         }
         // bowl to lock: what the pet is owed (balance + locked) does not change
@@ -1499,9 +1512,10 @@ impl Contract {
         self.assert_arena();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.locked >= amount.0, "Not that much locked");
+        // the stake comes home as it left: any locked food in it is still locked
         pet.locked -= amount.0;
-        settle_lock(&pet_id, pet.balance);
         pet.balance += amount.0;
+        settle_lock(&pet_id, pet.balance + pet.locked);
         if pet.mood == Mood::Asleep && pet.balance > 0 {
             pet.mood = Mood::Hungry;
         }
@@ -1517,6 +1531,11 @@ impl Contract {
             from.locked -= amount.0;
         }
         owed_shift(&from_pet, 0, amount.0);
+        // the part of this payment that was locked food: the locks the loser no longer holds food for
+        let carried = {
+            let from = self.pets.get(&from_pet).expect("No such pet");
+            take_excess_locks(&from_pet, from.balance + from.locked)
+        };
         match to {
             PayTo::Pet { pet_id, .. } if !self.pets.contains_key(&pet_id) => {
                 log!("pay_from_locked: pet {} is gone, {} goes to the treasury", pet_id, amount.0);
@@ -1526,8 +1545,13 @@ impl Contract {
                 let now = env::block_timestamp();
                 let duel_xp = reason == "duel_win" && Self::xp_slot(&pet_id, true, now);
                 let pet = self.pets.get_mut(&pet_id).expect("No such pet");
-                settle_lock(&pet_id, pet.balance);
+                settle_lock(&pet_id, pet.balance + pet.locked);
                 pet.balance += amount.0;
+                // locked food won stays locked, until its own day: a sponsor's or Stars' NEAR never
+                // turns cashable by being lost in a duel
+                for (a, until) in carried {
+                    add_lock(&pet_id, a, until);
+                }
                 owed_shift(&pet_id, amount.0, 0);
                 pet.earned += amount.0;
                 if pet.mood == Mood::Asleep && pet.balance > 0 {
@@ -1557,7 +1581,7 @@ impl Contract {
         let duel_xp = reason.starts_with("duel_win") && Self::xp_slot(&pet_id, true, now);
         let job_xp = reason.starts_with("job") && Self::job_slot(&pet_id, now);
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
-        settle_lock(&pet_id, pet.balance);
+        settle_lock(&pet_id, pet.balance + pet.locked);
         pet.balance += amount;
         owed_shift(&pet_id, amount, 0);
         pet.earned += amount;
@@ -1735,8 +1759,8 @@ impl Contract {
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.locked >= amount.0, "Not that much locked");
         pet.locked -= amount.0;
-        settle_lock(&pet_id, pet.balance);
         pet.balance += amount.0;
+        settle_lock(&pet_id, pet.balance + pet.locked);
         if pet.mood == Mood::Asleep && pet.balance > 0 {
             pet.mood = Mood::Hungry;
         }
@@ -1866,7 +1890,7 @@ impl Contract {
         let aside = self.pantry.remove(pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
         let pet = self.pets.get_mut(pet_id).expect("No such pet");
-        settle_lock(pet_id, pet.balance);
+        settle_lock(pet_id, pet.balance + pet.locked);
         pet.balance += food + aside;
         owed_shift(pet_id, food + aside, 0);
         pet.last_fed_at = now;
@@ -2036,7 +2060,7 @@ impl Contract {
             self.savings.insert(pet_id.clone(), jar);
             self.savings_book.principal_total += amount;
         } else if let Some(pet) = self.pets.get_mut(pet_id) {
-            settle_lock(pet_id, pet.balance);
+            settle_lock(pet_id, pet.balance + pet.locked);
             pet.balance += amount;
             owed_shift(pet_id, amount, 0);
         } else {
@@ -2275,7 +2299,7 @@ impl Contract {
         let w = w.saturating_sub(to_wallet);
         match self.pets.get_mut(id) {
             Some(pet) => {
-                settle_lock(id, pet.balance);
+                settle_lock(id, pet.balance + pet.locked);
                 self.treasury += fee;
                 pet.balance += y - fee + w;
                 owed_shift(id, y - fee + w, 0);
@@ -3212,23 +3236,57 @@ fn spend_lock(pet_id: &TokenId, mut amount: u128) {
 }
 
 /// Call before anything that is not locked food lands in a bowl (the owner's food, winnings, a
-/// refund): the locks shrink to what the bowl still holds, so the owner's own NEAR is never held
-/// back, and expired or eaten locks go.
-fn settle_lock(pet_id: &TokenId, balance: u128) {
+/// refund): the locks shrink to what the pet still holds, so the owner's own NEAR is never held
+/// back, and expired or eaten locks go. `held` is the bowl plus the pet's stakes (`balance +
+/// locked`), since locked food may be staked and is still the pet's while the duel runs.
+fn settle_lock(pet_id: &TokenId, held: u128) {
     let locks = live_locks(pet_id);
     let total: u128 = locks.iter().map(|(a, _, _)| *a).sum();
-    if total > balance {
-        spend_lock(pet_id, total - balance);
+    if total > held {
+        spend_lock(pet_id, total - held);
     } else {
         store_locks(pet_id, &locks);
     }
 }
 
-/// A new gift's lock: 30 days from now for this food alone. Past GIFT_LOCKS gifts the two soonest
-/// merge into one that unlocks with the later of them.
-fn add_gift_lock(pet_id: &TokenId, food: u128) {
+/// A stake was paid away: the locks the pet no longer holds food for (`held`, after the payment)
+/// come off it, the soonest to unlock first, and are handed back as (amount, until) so the food
+/// keeps its lock wherever it goes. A stake spends the owner's own food first, so this is only
+/// what the payment took past the pet's free food.
+fn take_excess_locks(pet_id: &TokenId, held: u128) -> Vec<(u128, u64)> {
     let mut locks = live_locks(pet_id);
-    locks.push((food, env::block_timestamp() + SPONSORED_LOCK_NS, false));
+    let total: u128 = locks.iter().map(|(a, _, _)| *a).sum();
+    if total <= held {
+        return Vec::new();
+    }
+    let mut over = total - held;
+    let mut taken = Vec::new();
+    for l in locks.iter_mut() {
+        let t = l.0.min(over);
+        if t > 0 {
+            taken.push((t, l.1));
+            l.0 -= t;
+            over -= t;
+        }
+    }
+    store_locks(pet_id, &locks);
+    taken
+}
+
+/// A new gift's lock: 30 days from now for this food alone.
+fn add_gift_lock(pet_id: &TokenId, food: u128) {
+    add_lock(pet_id, food, env::block_timestamp() + SPONSORED_LOCK_NS);
+}
+
+/// Lock `food` in a pet's bowl until `until` (a gift, or locked food won in a duel). Past GIFT_LOCKS
+/// such locks the two soonest merge into one that unlocks with the later of them.
+fn add_lock(pet_id: &TokenId, food: u128, until: u64) {
+    if food == 0 || until <= env::block_timestamp() {
+        return;
+    }
+    let mut locks = live_locks(pet_id);
+    locks.push((food, until, false));
+    locks.sort_by_key(|(_, u, _)| *u);
     let gifts = locks.iter().filter(|(_, _, sp)| !*sp).count();
     if gifts > GIFT_LOCKS {
         let i = locks.iter().position(|(_, _, sp)| !*sp).unwrap();

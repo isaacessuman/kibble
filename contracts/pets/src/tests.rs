@@ -2428,18 +2428,96 @@ fn an_adopter_keeps_their_own_food() {
     assert_eq!(c.treasury_balance().0, treasury, "the previous owner's lock didn't take the adopter's food");
 }
 
+/// What of a pet's bowl is still locked, and its bowl.
+fn bowl_lock(c: &Contract, id: &TokenId) -> (u128, u128) {
+    let b = c.get_pet(id.clone()).unwrap().balance.0;
+    (locked_food(id, b), b)
+}
+
 #[test]
-fn locked_food_cannot_be_staked_away() {
+fn a_sponsored_pet_can_stake_its_locked_food() {
+    let mut c = setup();
+    let a = sponsored_pet(&mut c); // all of its bowl is the sponsor's, locked
+    let (locked, bowl) = bowl_lock(&c, &a);
+    assert!(locked == bowl && bowl > 0);
+    testing_env!(ctx(arena(), 0, DAY + 2).build());
+    let s = stake_cap(1).min(bowl);
+    assert!(!c.lock_stake_for(a.clone(), U128(bowl + 1), guest()), "no more than the bowl holds");
+    assert_eq!(c.stakeable(a.clone()).0, s, "the view says the same");
+    assert!(c.lock_stake_for(a.clone(), U128(s), guest()), "a sponsored pet can duel");
+    assert_eq!(c.stakeable(a.clone()).0, stake_cap(1).saturating_sub(s).min(bowl - s));
+    // what stayed in the bowl is still all locked
+    let (locked, bowl) = bowl_lock(&c, &a);
+    assert_eq!(locked, bowl);
+}
+
+#[test]
+fn a_drawn_stake_comes_home_still_locked() {
+    let mut c = setup();
+    let a = sponsored_pet(&mut c);
+    let (_, bowl) = bowl_lock(&c, &a);
+    let s = stake_cap(1).min(bowl);
+    testing_env!(ctx(arena(), 0, DAY + 2).build());
+    assert!(c.lock_stake_for(a.clone(), U128(s), guest()));
+    testing_env!(ctx(arena(), 0, DAY + 3).build());
+    c.unlock(a.clone(), U128(s));
+    let (locked, after) = bowl_lock(&c, &a);
+    assert_eq!(after, bowl);
+    assert_eq!(locked, bowl, "a draw or a cancel doesn't free the sponsor's food");
+    // and retiring inside the 30 days still leaves it all behind
+    testing_env!(ctx(guest(), 0, DAY + 4).build());
+    c.link_owner(a.clone(), alice());
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(alice(), 1, DAY + 5).build());
+    let _ = c.retire(a, None);
+    assert_eq!(c.treasury_balance().0, treasury + bowl);
+}
+
+#[test]
+fn locked_food_lost_in_a_duel_arrives_locked_until_its_own_day() {
+    let mut c = setup();
+    let a = sponsored_pet(&mut c); // locked until day 31
+    let b = mint_for(&mut c, alice(), NEAR);
+    let (_, b_own) = bowl_lock(&c, &b);
+    let (_, bowl) = bowl_lock(&c, &a);
+    let s = stake_cap(1).min(bowl);
+    let fee = s / 20;
+    testing_env!(ctx(arena(), 0, DAY + 2).build());
+    assert!(c.lock_stake_for(a.clone(), U128(s), guest()));
+    testing_env!(ctx(arena(), 0, DAY + 3).build());
+    c.pay_from_locked(a.clone(), U128(s - fee), PayTo::Pet { pet_id: b.clone(), reason: "duel_win".into() });
+    c.pay_from_locked(a.clone(), U128(fee), PayTo::Treasury);
+    // the winner has the loser's food, and it is locked; the winner's own food stays free
+    let (locked, wb) = bowl_lock(&c, &b);
+    assert_eq!(wb, b_own + s - fee);
+    assert_eq!(locked, s - fee, "the won sponsor food is locked");
+    // the loser's lock shrank with its bowl: what is left is still all locked
+    let (la, ba) = bowl_lock(&c, &a);
+    assert_eq!((la, ba), (bowl - s, bowl - s));
+    // on day 31 the lock lifts for the winner too, as it would have for the loser
+    testing_env!(ctx(alice(), 0, 31 * DAY + 1).build());
+    assert_eq!(bowl_lock(&c, &b).0, 0);
+}
+
+#[test]
+fn a_stake_spends_the_owners_own_food_before_the_locked() {
     let mut c = setup();
     let a = mint_for(&mut c, alice(), NEAR / 5);
+    let (_, own) = bowl_lock(&c, &a);
     testing_env!(ctx(sponsor(), NEAR / 2, DAY + 1).build());
     c.gift_food(a.clone());
-    // alice's own 0.2 NEAR (after the fee) can be staked, the Stars food cannot
-    let own = c.get_pet(a.clone()).unwrap().balance.0 - locked_food(&a, c.get_pet(a.clone()).unwrap().balance.0);
-    assert!(own > 0 && own <= NEAR / 5, "only the owner's own food is free");
+    let b = mint_for(&mut c, bob(), NEAR);
+    let (b_locked, _) = bowl_lock(&c, &b);
+    assert_eq!(b_locked, 0);
+    // a stake within alice's own food, lost: bob gets free NEAR, and all the Stars food stays with alice
+    let s = stake_cap(1).min(own);
     testing_env!(ctx(arena(), 0, DAY + 2).build());
-    assert!(!c.lock_stake_for(a.clone(), U128(own + 1), alice()), "a stake reaching into the locked food is refused");
-    assert!(c.lock_stake_for(a, U128(stake_cap(1).min(own)), alice()));
+    let (before, _) = bowl_lock(&c, &a);
+    assert!(c.lock_stake_for(a.clone(), U128(s), alice()));
+    testing_env!(ctx(arena(), 0, DAY + 3).build());
+    c.pay_from_locked(a.clone(), U128(s), PayTo::Pet { pet_id: b.clone(), reason: "duel_win".into() });
+    assert_eq!(bowl_lock(&c, &b).0, 0, "alice's own food is won free");
+    assert_eq!(bowl_lock(&c, &a).0, before, "the Stars food never left alice's bowl");
 }
 
 #[test]

@@ -1,5 +1,6 @@
 "use client";
 
+import { ACCEPT_NOT_LOCKED, confirmAccept, liveStatus } from "@/lib/duel-accept";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Strip } from "@/components/kibble";
@@ -101,6 +102,8 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
     setMsg({ tone: "chain", text: "Locking your stake on NEAR…" });
     try {
       await signer.sign(d.pet_b, "accept_duel", { duel_id: d.id });
+      // the call goes through even when the stake doesn't lock (the duel stays open): say so here (10 Nov, duel #111)
+      if ((await confirmAccept(liveStatus(d.id))) === "open") { setMsg({ tone: "warn", text: ACCEPT_NOT_LOCKED }); setBusy(null); return; }
       router.push(`/duel/${d.id}`);
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "Could not accept") });

@@ -14,6 +14,7 @@ import "./spotlight.css";
 import { FairReceipt } from "./fair-receipt";
 import { sameAnswer } from "@/lib/duel-text";
 import { CombatReplay, type FilmView } from "@/components/fight-film";
+import { ACCEPT_NOT_LOCKED, confirmAccept, liveStatus, mergeStatus } from "@/lib/duel-accept";
 
 /* One duel, start to finish, in the Spotlight design (Isaac, 31 Oct). The same page is the challenge
    (accept with one tap: the duel key signs), the live show (each step as the runner reaches it, read from
@@ -23,8 +24,6 @@ import { CombatReplay, type FilmView } from "@/components/fight-film";
     until then a tie is settled by the sealed coin toss, and the page says so. Flip with the deploy. */
 export const SUDDEN_DEATH = true;
 
-/** How far along a duel's status is, so a stale read never moves the page backwards. */
-const STAGE: Record<string, number> = { open: 0, locking: 0, accepting: 1, accepted: 2, settled: 3, cancelled: 3 };
 const nearOf = (y: string | bigint) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
 
 /** A drawn duel's riddle, checked on the server against the chain (app/duel/[id]/page.tsx). */
@@ -50,6 +49,8 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   const [msg, setMsg] = useState<{ tone: "warn" | "money" | "chain"; text: string } | null>(null);
   const [offer, setOffer] = useState<{ pet: string; run: () => Promise<void> } | null>(null);
   const kicked = useRef(false);
+  // when this page's accept call came back: a chain that still says "open" after it means the stake didn't lock
+  const acceptSent = useRef<number | null>(null);
   // both pets' skill ratings and form (lib/elo.ts), for the challenge and the live show
   const [ratings, setRatings] = useState<Ratings | null>(null);
   useEffect(() => {
@@ -102,8 +103,11 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
           fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
         }
       }
-      // a cached reply can be a step behind: the status only ever moves forward here (no Accept button again)
-      setDuel((d) => (d.status === r.status || STAGE[r.status] === undefined || STAGE[r.status] < (STAGE[d.status] ?? 0) ? d : { ...d, status: r.status as Duel["status"] }));
+      // a cached reply can be a step behind: the status only moves forward here (no Accept button again), except
+      // back to open after this page's own accept didn't lock (lib/duel-accept.ts: duel #111 sat on "Locking" for ever)
+      const sent = acceptSent.current, at = Date.now();
+      if (duel.status === "accepting" && mergeStatus("accepting", r.status, sent, at) === "open") { acceptSent.current = null; setMsg({ tone: "warn", text: ACCEPT_NOT_LOCKED }); }
+      setDuel((d) => { const s = mergeStatus(d.status, r.status, sent, at); return s === d.status ? d : { ...d, status: s as Duel["status"] }; });
       if (r.settled) {
         const full = await fetch(`/api/duel/${duel.id}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
         if (alive && full?.transcript) { setT(full.transcript); if (full.duel) setDuel(full.duel); }
@@ -168,7 +172,25 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       setBusy(null);
     }
   });
-  const accept = () => act("accept", `Locking ${B.name}'s stake on NEAR…`, "accept_duel", duel.pet_b, () => { setDuel((d) => ({ ...d, status: "accepting" })); setWatchedLive(true); }, "Could not accept");
+  // an accept that went through but didn't lock the stake puts the duel back to open on chain: the page says so
+  // and shows the challenge again, rather than "Locking both stakes" for ever (10 Nov, duel #111)
+  const accept = () => withKey(duel.pet_b, async () => {
+    setBusy("accept");
+    setMsg({ tone: "chain", text: `Locking ${B.name}'s stake on NEAR…` });
+    try {
+      await signer.sign(duel.pet_b, "accept_duel", { duel_id: duel.id });
+      acceptSent.current = Date.now();
+      setDuel((d) => ({ ...d, status: "accepting" }));
+      setWatchedLive(true);
+      setMsg(null);
+      const got = await confirmAccept(liveStatus(duel.id));
+      if (got === "open") { acceptSent.current = null; setDuel((d) => (d.status === "accepting" ? { ...d, status: "open" } : d)); setMsg({ tone: "warn", text: ACCEPT_NOT_LOCKED }); }
+    } catch (e) {
+      setMsg({ tone: "warn", text: describeTxError(e, "Could not accept") });
+    } finally {
+      setBusy(null);
+    }
+  });
   const decline = () => act("decline", "Turning it down on NEAR…", "decline_duel", duel.pet_b, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not turn it down");
   const cancel = () => act("cancel", "Taking the challenge back…", "cancel_duel", duel.pet_a, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not cancel");
   // the contract's way out of a duel that never got a verdict: after a day either owner may call it a draw

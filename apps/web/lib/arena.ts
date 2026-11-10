@@ -9,7 +9,8 @@ import riddles from "@content/riddles.json";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import { snapKey, snapLevels } from "./odds-snap";
 import personalities from "@content/personalities.json";
-import { ARENA, NETWORK, PETS, brainForArena, brainForArenaPrev, cached, getPetView, near, type PetView } from "./near";
+import { ARENA, NETWORK, PETS, brainForArena, brainForArenaPrev, cached, getPetView, near, viewState, type PetView } from "./near";
+import { GIFTS_KEY, SPONSORED_KEY, decodeLock, decodeLocks, freeFood, mapKey } from "./stakeable";
 import { modelFor } from "./brain";
 import { deleteDoc, getDoc, insertDoc, listDocs, putDoc, releaseLease, renewLease, takeLease } from "./db";
 import { duelIdFromOutcome, retryGate } from "./guard-rules";
@@ -922,6 +923,20 @@ export async function autoAccept(duelId: number): Promise<boolean> {
   return true;
 }
 
+/** What a pet could stake right now (lib/stakeable.ts: its bowl less sponsored and gifted food, as the pets
+    contract counts it), or null when its storage couldn't be read. */
+export async function stakeableFood(petId: string, balance: string): Promise<bigint | null> {
+  // the pets contract that lets locked food be staked (its lock goes with it) has a `stakeable` view: with it,
+  // the whole bowl counts, within the level's cap; without it (the contract before that), only the free food
+  const v = await near().view(PETS, "stakeable", { pet_id: petId }).then((s) => (typeof s === "string" ? BigInt(s) : null), (e) => (missingMethod(e) ? undefined : null));
+  if (v !== undefined) return v;
+  const [sp, gifts] = await Promise.all([viewState(PETS, mapKey(SPONSORED_KEY, petId)), viewState(PETS, mapKey(GIFTS_KEY, petId))]);
+  if (!sp || !gifts) return null;
+  // the key's length bytes make the prefix exact: pet "14" never picks up "140"'s entry
+  const locks = [...sp.map(([, v]) => decodeLock(v)), ...gifts.flatMap(([, v]) => decodeLocks(v))];
+  return freeFood(BigInt(balance), locks, BigInt(Date.now()) * 1_000_000n);
+}
+
 /** Judge (#3, a house pet) challenges a newcomer to a small riddle duel the moment it is adopted,
     so the arena has something waiting for every new owner. One challenge per pet, ever; a handful a day. */
 export const JUDGE = process.env.JUDGE_PET ?? "3";
@@ -936,6 +951,13 @@ export async function challengeNewcomer(petId: string): Promise<number | null> {
   const judge = await getPetView(JUDGE);
   if (!judge || judge.mood === "asleep" || BigInt(judge.balance) < BigInt(WELCOME_STAKE) * 2n) return null;
   if (!(await isOwner(JUDGE, players))) return null;
+  // and a newcomer that could accept it: a free adoption's food is sponsored, for eating only, so its accept
+  // could never lock a stake and the challenge would sit open for two days (10 Nov: Paa Kofi, duel #111).
+  // Not claimed, so a pet whose owner feeds it their own NEAR can still be welcomed on a later ask
+  const pet = await getPetView(petId);
+  if (!pet || pet.mood === "asleep") return null;
+  const free = await stakeableFood(petId, pet.balance).catch(() => null);
+  if (free === null || free < BigInt(WELCOME_STAKE)) return null;
   // then the claim, before the challenge, so parallel requests cannot each start one
   const claim = `${mark}-claim`;
   if (!(await insertDoc(claim, "misc", { at: Date.now() }).catch(() => false))) return null;

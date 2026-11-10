@@ -150,6 +150,22 @@ async function rpcQuery(params: Record<string, unknown>): Promise<"yes" | "no" |
   }
   return "unknown";
 }
+/** A contract's raw storage under a key prefix (view_state), as [key, value] byte pairs; null when no endpoint
+    answered, so a caller can tell "nothing stored" ([]) from "couldn't read". */
+export async function viewState(accountId: string, prefix: Uint8Array): Promise<Array<[Uint8Array, Uint8Array]> | null> {
+  for (const url of READ_RPCS.length ? READ_RPCS : ["https://rpc.mainnet.fastnear.com"]) {
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { finality: "final", request_type: "view_state", account_id: accountId, prefix_base64: Buffer.from(prefix).toString("base64") } }) });
+      if (!r.ok) continue;
+      const j = (await r.json()) as { result?: { values?: Array<{ key: string; value: string }> } };
+      if (!Array.isArray(j.result?.values)) continue;
+      return j.result.values.map((v) => [new Uint8Array(Buffer.from(v.key, "base64")), new Uint8Array(Buffer.from(v.value, "base64"))]);
+    } catch {
+      /* the next endpoint */
+    }
+  }
+  return null;
+}
 export const accountState = (accountId: string) => rpcQuery({ request_type: "view_account", account_id: accountId });
 export const accessKeyState = (accountId: string, publicKey: string) => rpcQuery({ request_type: "view_access_key", account_id: accountId, public_key: publicKey });
 

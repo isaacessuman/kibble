@@ -359,7 +359,7 @@ impl Contract {
         let fee = sp.amount.0 * SPONSOR_FEE_BPS / 10_000;
         {
             let pet = self.pets.get_mut(&pet_id).expect("No such pet");
-            settle_lock(&pet_id, pet.balance);
+            settle_lock(&pet_id, pet.balance + pet.locked);
             pet.balance += sp.amount.0 - fee;
             owed_shift(&pet_id, sp.amount.0 - fee, 0);
             pet.earned += sp.amount.0 - fee;
