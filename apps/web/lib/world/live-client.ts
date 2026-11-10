@@ -1,6 +1,6 @@
 import type { Participant, RemoteParticipant, RemoteTrack, RemoteTrackPublication, Room } from "livekit-client";
 import type { WorldApi } from "./engine";
-import { MAX_TALK_MS, decodePose, encodePose, petFromMeta, volumeAt, wantVoice } from "./live";
+import { MAX_TALK_MS, UNSUBSCRIBE_AT, decodePose, encodePose, petFromMeta, volumeAt, wantVoice } from "./live";
 
 /* The live connection, loaded only when someone presses Go online. Who a player is comes from what the server signed into their
    token, never from what their browser says. The microphone is captured only while Talk is held and is released in between. */
@@ -66,6 +66,11 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
 
   try { await room.connect(url, token, { autoSubscribe: false }); } catch (e) { stop(); await room.disconnect().catch(() => undefined); throw e; }
   unlock();
+  // the voice server itself sends this player's voice only to players near their pet, not just each listener's own page
+  // choosing to listen: a modified page can't hear anyone from across the map
+  let allowed = "";
+  const allow = (ids: string[]) => { const k = ids.sort().join("|"); if (k === allowed) return; allowed = k; try { room.localParticipant.setTrackSubscriptionPermissions(false, ids.map((participantIdentity) => ({ participantIdentity, allowAll: true }))); } catch { /* tried again on the next tick */ allowed = ""; } };
+  allow([]);
   for (const p of room.remoteParticipants.values()) add(p);
 
   // Holding and letting go can overlap the mic switching on (the first press also shows the browser's permission box), so only the
@@ -86,6 +91,8 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
       ev.onNote("Your browser didn't give Kibble the microphone. Allow it for this site, then hold Talk again.");
     }
     switching = false;
+    // left while the mic was still switching on (say, on the browser's permission box): make sure it's off
+    if (ended) { await room.localParticipant.setMicrophoneEnabled(false).catch(() => undefined); for (const t of room.localParticipant.audioTrackPublications.values()) t.track?.stop(); }
   };
   const talk = (on: boolean) => { if (ended || wanted === on) return; wanted = on; if (on) { heldSince = Date.now(); lastActive = heldSince; } void applyMic(); };
 
@@ -102,13 +109,15 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
 
   // who can be heard from here, and how loud; an unheard player costs no audio at all
   const hear = () => {
-    const s = api.stats();
+    const s = api.stats(), near: string[] = [];
     for (const p of room.remoteParticipants.values()) {
       const spot = api.playerSpot(p.identity), d = spot ? Math.hypot(spot.x - s.x, spot.z - s.z) : Infinity;
+      if (d < UNSUBSCRIBE_AT + 6) near.push(p.identity);
       const pub = p.getTrackPublication(Track.Source.Microphone) as RemoteTrackPublication | undefined;
       if (pub) { const want = !muted.has(p.identity) && wantVoice(d, pub.isDesired); if (want !== pub.isDesired) pub.setSubscribed(want); }
       p.setVolume(muted.has(p.identity) ? 0 : volumeAt(d), Track.Source.Microphone);
     }
+    allow(near);
   };
   timers.push(window.setInterval(hear, 250));
 

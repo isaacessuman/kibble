@@ -13,8 +13,9 @@ export const MAX_TALK_MS = 60_000;
 export type Pose = { x: number; z: number; heading: number; moving: boolean; air?: number | null };
 /** 7 bytes on foot; 9 in a seaplane, with bit 1 of the flags byte set and the height after it. */
 export function encodePose(p: Pose): Uint8Array<ArrayBuffer> {
+  // the heading is wrapped first, so a pet that has turned round any number of times still fits the 16 bits
   const up = p.air !== null && p.air !== undefined, b = new ArrayBuffer(up ? 9 : 7), v = new DataView(b);
-  v.setInt16(0, Math.round(p.x * 10)); v.setInt16(2, Math.round(p.z * 10)); v.setInt16(4, Math.round(p.heading * 1000)); v.setUint8(6, (p.moving ? 1 : 0) | (up ? 2 : 0));
+  v.setInt16(0, Math.round(p.x * 10)); v.setInt16(2, Math.round(p.z * 10)); v.setInt16(4, Math.round(Math.atan2(Math.sin(p.heading), Math.cos(p.heading)) * 1000)); v.setUint8(6, (p.moving ? 1 : 0) | (up ? 2 : 0));
   if (up) v.setInt16(7, Math.round(Math.max(0, Math.min(200, p.air!)) * 10));
   return new Uint8Array(b);
 }

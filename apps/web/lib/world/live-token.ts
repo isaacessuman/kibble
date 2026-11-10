@@ -10,7 +10,8 @@ export function signJwt(claims: Record<string, unknown>, secret: string) {
   const body = `${b64(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${b64(JSON.stringify(claims))}`;
   return `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`;
 }
-export const TOKEN_SECONDS = 2 * 60 * 60;
+/** Short, so a player taken off voice can't come straight back on a saved token; LiveKit renews it for anyone still connected. */
+export const TOKEN_SECONDS = 20 * 60;
 export function playerClaims(apiKey: string, identity: string, name: string, metadata: string, now = Math.floor(Date.now() / 1000)) {
   return {
     iss: apiKey, sub: identity, nbf: now - 10, exp: now + TOKEN_SECONDS, name, metadata,

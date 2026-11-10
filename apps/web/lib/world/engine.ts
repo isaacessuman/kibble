@@ -44,7 +44,7 @@ export type WorldApi = {
   destinations: (dockId: string) => Array<{ id: string; name: string }>; sail: (fromId: string, toId: string) => boolean;
   /** The seaplane: take off from this pier (flying it yourself, or to a pier on its own), steer to a pier mid-air or take back the stick, land at the nearest. */
   fly: (dockId: string, toId: string | null) => boolean; flyTo: (dockId: string | null) => void; land: () => void; airports: () => Array<{ id: string; name: string }>; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
-  stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; y: number; flying: boolean; heading: number; moving: boolean };
+  stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; heading: number; moving: boolean };
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
 };
@@ -107,7 +107,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   renderer.setPixelRatio(pixelRatio());
   renderer.info.autoReset = false;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = look.exposure;
-  renderer.shadowMap.enabled = tier > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = tier > 0; renderer.shadowMap.type = THREE.PCFShadowMap; // the soft mode is gone from three.js; shadow.radius still softens these
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(look.fog, look.fogD);
   const camera = new THREE.PerspectiveCamera(52, 1, 0.3, 2600);
@@ -154,7 +154,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     for (const [geo, mat] of [[planeParts.base, boatMats.base], [planeParts.glow, boatMats.glow], [planeParts.shiny, boatMats.shiny], [planeParts.paint, paintMat]] as const) { const m = new THREE.Mesh(geo, mat); m.castShadow = shadows && mat !== boatMats.glow; group.add(m); }
     const prop = new THREE.Mesh(planeParts.prop, boatMats.base); prop.position.set(0, 1.25, 3.12); group.add(prop);
     const disc = new THREE.Mesh(planeParts.disc, discMat); disc.position.set(0, 1.25, 3.16); disc.visible = false; group.add(disc);
-    return { group, prop, disc };
+    return { group, prop, disc, paint: paintMat };
   };
   type Plane = { home: Hangar; at: Hangar; f: Flight; group: THREE.Group; prop: THREE.Mesh; disc: THREE.Mesh; busy: boolean; back: number; phase: number };
   const planes: Plane[] = HANGARS.map((h, i) => { const p = makePlane(PLANE_PAINT[(i * 3) % PLANE_PAINT.length], tier > 0); scene.add(p.group); return { home: h, at: h, f: parked(h), ...p, busy: false, back: 0, phase: i * 1.9 }; });
@@ -164,7 +164,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // a puff of smoke behind a plane in a hurry
   const PUFFS = phone ? 10 : 24, puffMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.7, 1), clay(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.8, depthWrite: false }), { mottle: 0.04 }), PUFFS);
   puffMesh.frustumCulled = false; scene.add(puffMesh);
-  const puffs = Array.from({ length: PUFFS }, () => ({ x: 0, y: -99, z: 0, age: 9 })); let puffAt = 0, puffNext = 0;
+  const puffs = Array.from({ length: PUFFS }, () => ({ x: 0, y: -99, z: 0, age: 9 })), puffO = new THREE.Object3D(); let puffAt = 0, puffNext = 0;
   const mapImg = paintMap(look, ground.userData.base as HTMLCanvasElement);
   // far things are only drawn once you are near enough to see them
   const streams: Array<[Patch[], number]> = [[growth.patches, phone ? 90 : 140], [forest.patches, phone ? 300 : 440], [town.userData.stream as Patch[], phone ? 320 : 520], [life.patches, phone ? 100 : 150]];
@@ -304,16 +304,20 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.6, thickness: 2.2, scale: 1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   ao.blendIntensity = 0.85; ao.enabled = tier === 2;
+  // the shading pass draws its own picture of the scene's shapes: see-through things (clouds, mist, smoke) would cast dark
+  // smudges in it as if they were solid, so they're left out of it
+  { const see = [clouds.mesh, lowClouds.mesh, mist, puffMesh], draw = ao.render.bind(ao);
+    ao.render = (...a: Parameters<typeof ao.render>) => { const was = see.map((m) => m.visible); for (const m of see) m.visible = false; draw(...a); see.forEach((m, i) => (m.visible = was[i])); }; }
   const rays = new ShaderPass(RAYS); rays.enabled = tier === 2;
   composer.addPass(ao); composer.addPass(bloom); composer.addPass(rays); composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(VIGNETTE));
   const raysU = rays.uniforms as typeof RAYS.uniforms, sunScreen = new THREE.Vector3(), camFwd = new THREE.Vector3();
   const raysMax = look.stars > 0 ? 0.35 : look.id === "golden" ? 1.25 : 0.9;
-  let baseFov = 52;
+  let baseFov = 52, chaseCam = false; // chaseCam: the flight camera is easing its own field of view
   const resize = () => {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
     renderer.setPixelRatio(pixelRatio()); renderer.setSize(w, h, false); composer.setPixelRatio(pixelRatio()); composer.setSize(w, h);
     ao.setSize(Math.round(w * pixelRatio() * 0.5), Math.round(h * pixelRatio() * 0.5)); // the shading is soft anyway: half the pixels
-    camera.aspect = w / h; baseFov = w < h ? 66 : 52; camera.fov = baseFov; camera.updateProjectionMatrix(); renderer.getDrawingBufferSize(size);
+    camera.aspect = w / h; baseFov = w < h ? 66 : 52; if (!chaseCam) camera.fov = baseFov; camera.updateProjectionMatrix(); renderer.getDrawingBufferSize(size);
   };
   resize();
   const ro = new ResizeObserver(resize); ro.observe(canvas);
@@ -329,7 +333,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (typing() || frozen) return; // a story line, a mini-game or the feeding sheet has the keys
     if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight"].includes(e.code)) e.preventDefault();
     if (e.code === "Space") wantJump = true;
-    if (e.code === "KeyE" || e.code === "Enter") api.act();
+    if (e.code === "KeyE" || (e.code === "Enter" && !(document.activeElement instanceof HTMLButtonElement || document.activeElement instanceof HTMLAnchorElement))) api.act();
     keys.add(e.code);
   };
   const onKeyUp = (e: KeyboardEvent) => { keys.delete(e.code); };
@@ -357,7 +361,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   let ride: Ride | null = null;
   const sail = (fromId: string, toId: string) => {
     const f = ferries.find((q) => q.dock.id === fromId), to = DOCKS.find((d) => d.id === toId);
-    if (!f || !to || f.away || ride) return false;
+    if (!f || !to || f.away || ride || flight) return false;
     const r = route(f.dock, to); if (!r) return false;
     r[r.length - 1] = dropOf(to);
     const path = smooth(r, 1.2);
@@ -376,7 +380,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       r.t = Math.min(1, r.t + dt / 0.75);
       const seat = deck(f.x - Math.sin(f.ry) * 0.2, f.z - Math.cos(f.ry) * 0.2), a = r.stage === "board" ? r.from : seat, b = r.stage === "board" ? seat : { x: r.to.stand.x, z: r.to.stand.z, y: heightAt(r.to.stand.x, r.to.stand.z) }, e = r.t * r.t * (3 - 2 * r.t);
       me.x = a.x + (b.x - a.x) * e; me.z = a.z + (b.z - a.z) * e; me.y = a.y + (b.y - a.y) * e + Math.sin(r.t * Math.PI) * 1.4;
-      me.heading = dampAngle(me.heading, Math.atan2(b.x - a.x, b.z - a.z), 10, dt);
+      me.heading = angle(dampAngle(me.heading, Math.atan2(b.x - a.x, b.z - a.z), 10, dt));
       if (r.t >= 1) {
         if (r.stage === "board") { r.stage = "sail"; r.t = 0; }
         else {
@@ -415,7 +419,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // ------------------------------------------------------------------ flying the seaplane
   type Fly = { plane: Plane; stage: "board" | "air" | "leave"; t: number; from: { x: number; z: number; y: number }; to: Hangar | null };
   let flight: Fly | null = null, boosting = false;
-  const seatOf = (p: Plane) => { p.group.updateMatrixWorld(); return new THREE.Vector3(0, SEAT.y, SEAT.z).applyMatrix4(p.group.matrixWorld); };
+  const seatV = new THREE.Vector3();
+  const seatOf = (p: Plane) => { p.group.updateMatrixWorld(); return seatV.set(0, SEAT.y, SEAT.z).applyMatrix4(p.group.matrixWorld); };
   const placePlane = (p: Plane) => {
     const f = p.f, afloat = f.y < 0.3, bob = afloat ? Math.sin(clock * 1.1 + p.phase) * 0.07 : 0;
     p.group.position.set(f.x, f.y + bob, f.z); p.group.rotation.set(f.pitch + (afloat ? Math.sin(clock * 0.8 + p.phase) * 0.02 : 0), f.yaw, f.roll + (afloat ? Math.sin(clock * 0.95 + p.phase) * 0.03 : 0));
@@ -437,7 +442,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       r.t = Math.min(1, r.t + dt / 1.05);
       const seat = seatOf(p), stand = p.at.dock.stand, a = r.stage === "board" ? r.from : { x: seat.x, y: seat.y, z: seat.z }, b = r.stage === "board" ? { x: seat.x, y: seat.y, z: seat.z } : { x: stand.x, z: stand.z, y: heightAt(stand.x, stand.z) }, e = r.t * r.t * (3 - 2 * r.t);
       me.x = a.x + (b.x - a.x) * e; me.z = a.z + (b.z - a.z) * e; me.y = a.y + (b.y - a.y) * e + Math.sin(r.t * Math.PI) * 2.6;
-      me.heading = dampAngle(me.heading, r.stage === "board" ? p.f.yaw : Math.atan2(b.x - a.x, b.z - a.z), 10, dt);
+      me.heading = angle(dampAngle(me.heading, r.stage === "board" ? p.f.yaw : Math.atan2(b.x - a.x, b.z - a.z), 10, dt));
       if (r.t >= 1) {
         if (r.stage === "board") { r.stage = "air"; takeOff(p.f, p.at, r.to ? landingAt(r.to, p) : null); }
         else {
@@ -473,8 +478,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     // the smoke: a puff every few metres while boosting, swelling and fading away
     const f = flight?.stage === "air" ? flight.plane.f : null;
     if (f && boosting && f.y > 2 && clock > puffNext) { const q = puffs[puffAt++ % PUFFS]; q.x = f.x - Math.sin(f.yaw) * 3.8; q.z = f.z - Math.cos(f.yaw) * 3.8; q.y = f.y + 1.25; q.age = 0; puffNext = clock + 0.07; }
-    const o = new THREE.Object3D();
-    puffs.forEach((q, i) => { q.age += dt; const k = q.age / 1.6; o.position.set(q.x, q.y + q.age * 0.8, q.z); o.scale.setScalar(k < 1 ? (0.5 + k * 1.6) * (1 - k * k) : 0); o.updateMatrix(); puffMesh.setMatrixAt(i, o.matrix); });
+    if (puffs.some((q) => q.age < 1.7)) puffs.forEach((q, i) => { q.age += dt; const k = q.age / 1.6; puffO.position.set(q.x, q.y + q.age * 0.8, q.z); puffO.scale.setScalar(k < 1 ? (0.5 + k * 1.6) * (1 - k * k) : 0); puffO.updateMatrix(); puffMesh.setMatrixAt(i, puffO.matrix); });
     puffMesh.instanceMatrix.needsUpdate = true;
   };
 
@@ -499,7 +503,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (p) { me.x = THREE.MathUtils.clamp(p.x, B.x0, B.x1); me.z = THREE.MathUtils.clamp(p.z, B.z0, B.z1); } else { vx *= 0.5; vz *= 0.5; }
     speedNow = Math.hypot(vx, vz);
     if (speedNow > 0.4) {
-      const before = me.heading; me.heading = dampAngle(me.heading, Math.atan2(vx, vz), 13, dt);
+      const before = me.heading; me.heading = angle(dampAngle(me.heading, Math.atan2(vx, vz), 13, dt));
       leanNow = damp(leanNow, THREE.MathUtils.clamp(angle(me.heading - before) / Math.max(dt, 0.001) * 0.05, -0.32, 0.32), 10, dt);
       // the camera drifts round behind a pet walking sideways, unless the player just turned it
       if (clock - cam.lastDrag > 1.4) cam.yaw = dampAngle(cam.yaw, Math.atan2(-vx, -vz), 0.55 * (speedNow / 9.5) * Math.min(1, Math.abs(Math.sin(angle(Math.atan2(-vx, -vz) - cam.yaw))) * 1.6), dt);
@@ -541,7 +545,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const stepRemotes = (dt: number) => {
     for (const r of remotes.values()) {
       const near = r.placed && Math.hypot(r.tx - me.x, r.tz - me.z) < 130;
-      r.root.visible = r.blob.visible = near; if (!near) continue;
+      r.root.visible = r.blob.visible = near;
+      if (!near) { const pl = ridePlanes.get(r.player.id), b = rideBoats.get(r.player.id); if (pl) pl.group.visible = false; if (b) b.visible = false; continue; }
       r.x = damp(r.x, r.tx, 9, dt); r.z = damp(r.z, r.tz, 9, dt); r.heading = dampAngle(r.heading, r.th, 10, dt);
       // in the air they're in a seaplane of their own
       let pl = ridePlanes.get(r.player.id);
@@ -562,7 +567,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
 
   const stepCamera = (dt: number) => {
-    if (flight?.stage === "air") {
+    chaseCam = flight?.stage === "air";
+    if (chaseCam && flight) {
       // in the air: behind and a little above the plane, swinging round with it, pulling back and widening on a boost
       const f = flight.plane.f;
       if (clock - cam.lastDrag > 1) { cam.yaw = dampAngle(cam.yaw, f.yaw + Math.PI, 2.4, dt); cam.pitch = damp(cam.pitch, 0.15 - f.pitch * 0.5, 2, dt); }
@@ -584,7 +590,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     let free = geared;
     for (const b of SOLIDS) {
       let t0 = 0.5, t1 = geared, hit = true;
-      for (const [o, u, lo, hi] of [[cam.tx, ux, b.x0, b.x1], [cam.tz, uz, b.z0, b.z1]] as const) {
+      for (let k = 0; k < 2; k++) {
+        const o = k ? cam.tz : cam.tx, u = k ? uz : ux, lo = k ? b.z0 : b.x0, hi = k ? b.z1 : b.x1;
         if (Math.abs(u) < 1e-5) { if (o < lo || o > hi) hit = false; continue; }
         const a = (lo - 0.5 - o) / u, c = (hi + 0.5 - o) / u; t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c));
       }
@@ -605,9 +612,11 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (!p && Math.hypot(NOTICE.x - me.x, NOTICE.z - me.z) < 4.4) p = { kind: "board" };
     if (!p) for (const f of ferries) if (Math.hypot(f.dock.stand.x - me.x, f.dock.stand.z - me.z) < 4.2) { const pl = planeOf(f.dock.id); p = { kind: "dock", dock: f.dock, ready: !f.away, plane: pl ? !pl.busy && pl.at === pl.home && pl.f.stage === "park" : null }; break; }
     if (ride || flight) p = flight?.stage === "air" ? { kind: "flight" } : null;
-    if (!p) for (const d of DOORS) { const q = Math.hypot(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
-    if (!p) { const q = Math.hypot(FOUNTAIN.x - me.x, FOUNTAIN.z - me.z); if (q < 7) p = { kind: "door", door: DOORS.find((d) => d.place.id === "lawn")! }; }
-    if (!p) for (const l of LANDMARKS) { const q = Math.hypot(l.x - me.x, l.z - me.z); if (q < l.r + 5) { p = { kind: "landmark", landmark: l }; break; } }
+    const between = !!(ride || flight);
+    // a door beats a pet that's further away than it is: a resident standing by the Odds door doesn't block the way in
+    if (!between && (!p || p.kind === "pet" || p.kind === "player" || p.kind === "visitor")) for (const d of DOORS) { const q = Math.hypot(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
+    if (!p && !between) { const q = Math.hypot(FOUNTAIN.x - me.x, FOUNTAIN.z - me.z); if (q < 7) p = { kind: "door", door: DOORS.find((d) => d.place.id === "lawn")! }; }
+    if (!p && !between) for (const l of LANDMARKS) { const q = Math.hypot(l.x - me.x, l.z - me.z); if (q < l.r + 5) { p = { kind: "landmark", landmark: l }; break; } }
     promptNow = p;
     const sailing = ride ? { to: ride.to.name, left: Math.max(0, Math.ceil((ride.path.total - ride.d) / ride.speed)) } : null;
     const fl = flight?.stage === "air" ? flight.plane.f : null, flying = fl ? { to: fl.auto?.dock.name ?? null, left: eta(fl), alt: Math.round(fl.y) } : null;
@@ -619,7 +628,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (!alive) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
-    if (ride) stepRide(dt); else if (flight) stepFlight(dt); else if (!frozen) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
+    if (ride || flight) { wantJump = false; if (ride) stepRide(dt); else stepFlight(dt); } else if (!frozen) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
     stepFerries(dt); stepPlanes(dt); me.blob.visible = !ride && !flight;
     stepNpcs(dt);
     stepRemotes(dt);
@@ -665,8 +674,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     fpsN++; fpsT += dt;
     if (fpsT > 1) {
       fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
-      slow = fps < 30 && clock > calmFrom ? slow + 1 : 0;
-      if (slow >= 3 && tier > 0) { tier--; slow = 0; if (tier === 1) { bloom.enabled = false; ao.enabled = false; rays.enabled = false; } if (tier === 0) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); } resize(); }
+      slow = fps < 26 && clock > calmFrom ? slow + 1 : 0; // under 26, so a screen capped at 30 Hz isn't taken for a slow machine
+      if (slow >= 3 && tier > 0) { tier--; slow = 0; if (tier === 1) { bloom.enabled = false; ao.enabled = false; rays.enabled = false; } if (tier === 0) { renderer.shadowMap.enabled = false; sun.castShadow = false; sun.shadow.map?.dispose(); sun.shadow.map = null; scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); } resize(); }
     }
   };
 
@@ -705,8 +714,14 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       alive = false; cancelAnimationFrame(raf); ro.disconnect();
       window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("pointerdown", down); canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("pointercancel", up); canvas.removeEventListener("wheel", wheel);
-      scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); const mt = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mt) ? mt : mt ? [mt] : []).forEach((x) => x.dispose()); });
-      composer.dispose(); target.dispose(); env.dispose(); renderer.dispose();
+      const gone = new Set<THREE.Texture>();
+      const free = (root: THREE.Object3D) => root.traverse((o) => {
+        const m = o as THREE.Mesh; m.geometry?.dispose?.(); const mt = m.material as THREE.Material | THREE.Material[] | undefined;
+        for (const x of Array.isArray(mt) ? mt : mt ? [mt] : []) { for (const v of Object.values(x)) if (v instanceof THREE.Texture && !gone.has(v)) { gone.add(v); v.dispose(); } x.dispose(); }
+      });
+      free(scene); free(envScene);
+      for (const pass of composer.passes) (pass as { dispose?: () => void }).dispose?.();
+      composer.dispose(); target.dispose(); env.dispose(); renderer.dispose(); renderer.forceContextLoss();
     },
     peek: () => ({ scene, camera, passes: { bloom, ao, rays } }),
     pose: (x, z, yaw, pitch, dist, heading) => {
@@ -743,8 +758,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     destinations: (dockId) => { const d = DOCKS.find((x) => x.id === dockId); return d ? destinations(d).map((x) => ({ id: x.id, name: x.name })) : []; },
     sail: (fromId, toId) => { const ok = sail(fromId, toId); if (ok) updatePrompt(); return ok; },
     fly: (dockId, toId) => { const ok = fly(dockId, toId); if (ok) updatePrompt(); return ok; },
-    flyTo: (dockId) => { if (flight?.stage !== "air") return; const h = dockId ? HANGARS.find((x) => x.dock.id === dockId) : null; setAuto(flight.plane.f, h ? landingAt(h, flight.plane) : null); updatePrompt(); },
-    land: () => { if (flight?.stage !== "air") return; const f = flight.plane.f; setAuto(f, landingAt(nearestHangar(f.x, f.z), flight.plane)); updatePrompt(); },
+    flyTo: (dockId) => { if (flight?.stage !== "air") return; const h = dockId ? HANGARS.find((x) => x.dock.id === dockId) : null; if (setAuto(flight.plane.f, h ? landingAt(h, flight.plane) : null)) updatePrompt(); },
+    land: () => { if (flight?.stage !== "air") return; const f = flight.plane.f; if (setAuto(f, landingAt(nearestHangar(f.x, f.z), flight.plane))) updatePrompt(); },
     airports: () => HANGARS.map((h) => ({ id: h.dock.id, name: h.dock.name })),
     addPlayer: (p) => {
       if (remotes.has(p.id) || loadingRemote.has(p.id) || remotes.size + loadingRemote.size >= MAX_REMOTE || p.pet.id === opts.me.id) return;
@@ -764,7 +779,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       loadingRemote.delete(id); earlyPose.delete(id);
       const r = remotes.get(id); if (!r) return;
       const rb = rideBoats.get(id); if (rb) { scene.remove(rb); rideBoats.delete(id); }
-      const rp = ridePlanes.get(id); if (rp) { scene.remove(rp.group); ridePlanes.delete(id); }
+      const rp = ridePlanes.get(id); if (rp) { scene.remove(rp.group); rp.paint.dispose(); ridePlanes.delete(id); }
       scene.remove(r.root, r.blob); r.tag.material.map?.dispose(); r.tag.material.dispose(); r.talk.material.dispose();
       r.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !(o as THREE.Sprite).isSprite) m.dispose(); });
       remotes.delete(id); liveNpc.delete(r.player.pet.id);
@@ -793,7 +808,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       me.x = s.x; me.z = s.z; me.y = heightAt(s.x, s.z); me.heading = s.heading; vx = vz = 0; speedNow = 0;
       cam.yaw = s.yaw; cam.pitch = s.pitch; cam.dist = s.dist; cam.actual = s.dist; cam.tx = s.x; cam.tz = s.z; cam.ty = me.y + 1.5;
     },
-    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: me.x, z: me.z, y: me.y, flying: flight?.stage === "air", heading: me.heading, moving: speedNow > 0.5 && grounded }),
+    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: me.x, z: me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };
   updatePrompt(); stream(); life.tick(0, me.x, me.z);
   // every material built now, behind the loading screen, rather than in the first seconds of walking

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CEILING, HANGARS, floorAt, parked, step, takeOff, visit, type Flight, type Hangar } from "./plane";
+import { CEILING, HANGARS, floorAt, parked, setAuto, step, takeOff, visit, type Flight, type Hangar } from "./plane";
 import { WORLD_BOUNDS as B, heightAt } from "./layout";
 
 const DT = 1 / 30;
@@ -53,5 +53,25 @@ describe("the seaplane", () => {
       expect(f.z).toBeGreaterThanOrEqual(B.z0); expect(f.z).toBeLessThanOrEqual(B.z1);
     }
     expect(f.stage).toBe("fly");
+  });
+
+  it("can't be sent elsewhere once it is down, and given back on the final approach it flies by the safe-height rules", () => {
+    const f = parked(HANGARS[0]); takeOff(f, HANGARS[0], HANGARS[2]);
+    let sawFinal = false;
+    for (let t = 0; t < 180; t += DT) {
+      if (f.stage === "final" && !sawFinal) {
+        sawFinal = true;
+        const g: Flight = { ...f, out: { ...f.out } };
+        expect(setAuto(g, null)).toBe(true); expect(g.stage).toBe("fly");
+        for (let u = 0; u < 20; u += DT) { step(g, { turn: 0, climb: -1, boost: false }, DT); if (g.stage === "fly") expect(g.y).toBeGreaterThanOrEqual(floorAt(g.x, g.z) - 0.01); }
+      }
+      if (f.stage === "touch") {
+        expect(setAuto(f, null)).toBe(false); expect(setAuto(f, HANGARS[4])).toBe(false);
+        expect(() => { for (let u = 0; u < 30 && !step(f, null, DT); u += DT); }).not.toThrow();
+        expect(f.stage).toBe("park"); return;
+      }
+      step(f, null, DT);
+    }
+    throw new Error("never touched down");
   });
 });

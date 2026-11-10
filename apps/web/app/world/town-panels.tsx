@@ -6,6 +6,7 @@ import type { Board } from "../api/town/board/route";
 import type { WorldVisitor } from "@/lib/world/engine";
 import type { Nft } from "@/lib/visitors";
 import { useState } from "react";
+import { pct, useFeeBps } from "../pet/[id]/feed-sheet";
 import { DASH_SECONDS, LAP, bestOf } from "@/lib/world/arcade";
 
 /* The Town's real features, as panels over the 3D world. Everything that costs anything says so before the button. */
@@ -14,11 +15,11 @@ export const Postcard = ({ href }: { href?: string }) => href ? <a className="wd
 
 export function Diner({ me, mine, cast, postcard, onFeed, onClose }: { me: Pet | null; mine: boolean; cast: Pet[]; postcard?: string; onFeed: (p: Pet) => void; onClose: () => void }) {
   const hungry = cast.filter((p) => p.id !== me?.id && (p.mood === "hungry" || p.mood === "asleep" || p.mood === "sad")).slice(0, 4);
-  const list = [...(mine && me ? [me] : []), ...hungry];
+  const list = [...(mine && me ? [me] : []), ...hungry], fee = pct(useFeeBps());
   return (
     <aside className="wd-panel">
       <h2>🥣 Diner</h2>
-      <p>Feed any pet, from NEAR or another chain. A feed goes into the pet&apos;s bowl, less 2% to Kibble&apos;s treasury.</p>
+      <p>Feed any pet, from NEAR or another chain. A feed goes into the pet&apos;s bowl, less {fee} to Kibble&apos;s treasury.</p>
       {list.length ? <div className="wd-list">{list.map((p) => <button key={p.id} className="wd-item" onClick={() => onFeed(p)}><b>{p.name}</b><span>{p.id === me?.id && mine ? "your pet" : p.mood}</span></button>)}</div> : <p className="wd-fine">Nobody is hungry just now.</p>}
       <div className="wd-row"><Postcard href={postcard} /><button className="wd-btn wd-btn--2" onClick={onClose}>Stay outside</button></div>
     </aside>
@@ -26,11 +27,11 @@ export function Diner({ me, mine, cast, postcard, onFeed, onClose }: { me: Pet |
 }
 
 export function Fountain({ board, mine, wallet, wishing, err, me, postcard, onCoin, onClose }: { board: Board | null; mine: boolean; wallet: boolean; wishing: string | null; err: string | null; me: Pet | null; postcard?: string; onCoin: () => void; onClose: () => void }) {
-  const f = board?.fountain, last = board?.wishes[board.wishes.length - 1];
+  const f = board?.fountain, last = board?.wishes[board.wishes.length - 1], fee = pct(useFeeBps());
   return (
     <aside className="wd-panel">
       <h2>⛲ The fountain</h2>
-      {!board ? <p>Reading the water…</p> : f ? <p>A coin for <b>{f.name}</b>, asleep {f.days === 1 ? "1 day" : `${f.days} days`}: 0.01 NEAR to its bowl (less 2%), and {mine && me ? me.name : "your pet"} makes a wish, which is one thought from its own bowl.</p> : <p>Nobody is asleep and waiting for a coin today.</p>}
+      {!board ? <p>Reading the water…</p> : f ? <p>A coin for <b>{f.name}</b>, asleep {f.days === 1 ? "1 day" : `${f.days} days`}: 0.01 NEAR to its bowl (less {fee}), and {mine && me ? me.name : "your pet"} makes a wish, which is one thought from its own bowl.</p> : <p>Nobody is asleep and waiting for a coin today.</p>}
       {last && <p className="wd-say">Latest wish, by {last.name}: “{last.text.slice(0, 120)}”</p>}
       {err && <p className="wd-note">{err}</p>}
       <div className="wd-row">

@@ -103,3 +103,5 @@
 .wd-dests .wd-btn { width: 100%; justify-content: center; }
 .wd-dests .wd-btn.on { outline: 3px solid #ffd27a; outline-offset: -3px; }
 .wd-panel .wd-h2-gap { margin-top: 18px; }
+/* on a phone the song card sits in the column under the map, clear of the goal card beside it */
+@media (max-width: 600px) { .wd-now { width: 108px; padding: 8px 10px; border-radius: 12px; } .wd-now small { font-size: 9px; } .wd-now b { font-size: 14px; } .wd-now span { font-size: 11px; } }

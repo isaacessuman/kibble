@@ -16,7 +16,7 @@ const VOLUME = 0.42, FADE_MS = 600;
 export const nextIndex = (i: number, count: number) => (i + 1) % count;
 
 export function createMusic(onTrack: (t: Track | null) => void) {
-  let el: HTMLAudioElement | null = null, index = Math.floor(Math.random() * TRACKS.length), on = false, failures = 0, fading: ReturnType<typeof setInterval> | null = null;
+  let el: HTMLAudioElement | null = null, index = Math.floor(Math.random() * TRACKS.length), on = false, blocked = false, failures = 0, fading: ReturnType<typeof setInterval> | null = null;
 
   const fadeTo = (target: number, then?: () => void) => {
     if (fading) clearInterval(fading);
@@ -31,7 +31,8 @@ export function createMusic(onTrack: (t: Track | null) => void) {
   const play = () => {
     const a = el; if (!a || !on) return;
     a.src = TRACKS[index].src; a.volume = 0;
-    a.play().then(() => { failures = 0; onTrack(TRACKS[index]); fadeTo(VOLUME); }).catch(() => { /* blocked until the next tap, or the error event moves on */ });
+    blocked = false;
+    a.play().then(() => { failures = 0; onTrack(TRACKS[index]); fadeTo(VOLUME); }).catch((e: unknown) => { if ((e as { name?: string })?.name === "NotAllowedError") blocked = true; /* the browser wants a tap first: the next start() tries again; any other failure, the error event moves on */ });
   };
   const advance = () => { index = nextIndex(index, TRACKS.length); play(); };
   const ended = () => advance();
@@ -43,7 +44,8 @@ export function createMusic(onTrack: (t: Track | null) => void) {
 
   return {
     start() {
-      if (on) return;
+      if (on && !blocked) return;
+      if (on) { play(); return; } // blocked before: this call comes from a real tap, so try again
       on = true; failures = 0;
       if (!el) { el = new Audio(); el.preload = "auto"; el.addEventListener("ended", ended); el.addEventListener("error", broken); document.addEventListener("visibilitychange", visibility); }
       play();

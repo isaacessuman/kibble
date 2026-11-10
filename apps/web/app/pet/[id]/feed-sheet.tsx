@@ -18,12 +18,12 @@ const WALLET_AMOUNTS = ["0.1", "0.25", "0.5", "1"];
 const USD_AMOUNTS = [1, 2, 5];
 
 /** The contract's feed fee in basis points (2% unless the admin changed it); 200 until the page has asked. */
-function useFeeBps() {
+export function useFeeBps() {
   const [bps, setBps] = useState(200);
   useEffect(() => { fetch("/api/feed/fee").then((r) => r.json()).then((j: { bps?: number }) => { if (typeof j.bps === "number") setBps(j.bps); }).catch(() => undefined); }, []);
   return bps;
 }
-const pct = (bps: number) => `${(bps / 100).toLocaleString("en", { maximumFractionDigits: 2 })}%`;
+export const pct = (bps: number) => `${(bps / 100).toLocaleString("en", { maximumFractionDigits: 2 })}%`;
 const afterFee = (n: number, bps: number) => (n * (10_000 - bps)) / 10_000;
 
 export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; petName: string; onClose: () => void; onFed: () => void }) {

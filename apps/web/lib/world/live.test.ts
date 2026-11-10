@@ -14,6 +14,8 @@ describe("positions between players", () => {
   it("drops anything malformed or off the map", () => {
     expect(decodePose(new Uint8Array(6))).toBe(null);
     expect(decodePose(new Uint8Array(8))).toBe(null);
+    const spun = decodePose(encodePose({ x: 1, z: 2, heading: 40 + Math.PI / 2, moving: true }))!; // a pet that has turned round many times
+    expect(spun).not.toBe(null); expect(Math.cos(spun.heading)).toBeCloseTo(Math.cos(40 + Math.PI / 2), 2); expect(Math.sin(spun.heading)).toBeCloseTo(Math.sin(40 + Math.PI / 2), 2);
     const up = decodePose(encodePose({ x: 10, z: -20, heading: 1, moving: true, air: 46.3 }))!;
     expect(up.air).toBeCloseTo(46.3, 1); expect(up.moving).toBe(true); expect(encodePose({ x: 0, z: 0, heading: 0, moving: false, air: 5 }).byteLength).toBe(9);
     const odd = encodePose({ x: 0, z: 0, heading: 0, moving: false }); odd[6] = 2; expect(decodePose(odd)).toBe(null); // says flying but has no height

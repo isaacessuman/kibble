@@ -151,12 +151,15 @@ function Consent({ busy, onYes, onNo }: { busy: boolean; onYes: () => void; onNo
   return (
     <aside className="wd-panel">
       <h2>Go online?</h2>
-      <p>Other players online will see your pet&apos;s name and where it is. Hold Talk and anyone close by hears you. Your microphone is only on while you hold it.</p>
+      <p>Other players online will see your pet&apos;s name, where it is, and your NEAR account name. Hold Talk and players near your pet hear you. Your microphone is only on while you hold it.</p>
       <p className="wd-small">Your voice travels through LiveKit, our voice provider, and isn&apos;t recorded. Be kind, and keep personal details to yourself. You can mute or report anyone.</p>
       <div className="wd-row" style={{ marginTop: 12 }}><button className="wd-btn" disabled={busy} onClick={onYes}>{busy ? "Joining…" : "Go online"}</button><button className="wd-btn wd-btn--2" onClick={onNo}>Not now</button></div>
     </aside>
   );
 }
+
+/** Which thing a prompt is about, so a panel can tell it still belongs to the prompt on screen. */
+const keyOf = (p: Prompt) => p.kind === "dock" ? `dock:${p.dock.id}` : p.kind === "door" ? `door:${p.door.place.id}` : p.kind === "pet" ? `pet:${p.pet.id}` : p.kind === "player" ? `player:${p.player.id}` : p.kind === "visitor" ? `visitor:${p.visitor.account}` : p.kind === "landmark" ? `landmark:${p.landmark.id}` : p.kind;
 
 export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boolean }) {
   const router = useRouter();
@@ -171,7 +174,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   const session = useRef<LiveSession | null>(null);
   const [myPets, setMyPets] = useState<Pet[]>([]), [bring, setBring] = useState<null | { nfts: Nft[] | null; busy: string | null; err: string | null }>(null), [vnote, setVnote] = useState<string | null>(null), [showMap, setShowMap] = useState(false), [found, setFound] = useState<string[]>([]);
   const readVisitors = useRef<() => void>(() => undefined), shownDuel = useRef<number | null | undefined>(undefined);
-  const doneRef = useRef(done), sayRef = useRef(say), gameRef = useRef(game), embersRef = useRef(0), feedingRef = useRef(feeding), arcadeRef = useRef(arcade), walletRef = useRef(wallet), beats = useRef(new Map<number, string>()); doneRef.current = done; sayRef.current = say; gameRef.current = game; feedingRef.current = feeding; arcadeRef.current = arcade; walletRef.current = wallet;
+  const doneRef = useRef(done), sayRef = useRef(say), gameRef = useRef(game), embersRef = useRef(0), feedingRef = useRef(feeding), arcadeRef = useRef(arcade), walletRef = useRef(wallet), beats = useRef(new Map<number, string>()), beatsLoading = useRef(new Set<number>()); doneRef.current = done; sayRef.current = say; gameRef.current = game; feedingRef.current = feeding; arcadeRef.current = arcade; walletRef.current = wallet;
 
   useEffect(() => {
     setPhone(window.matchMedia("(pointer: coarse)").matches);
@@ -179,7 +182,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     if (!accounts.length) { setMine(null); return; }
     let on = true;
     Promise.all(accounts.map((a) => fetch(`/api/pets/of?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets ?? []).catch(() => [] as Pet[])))
-      .then((l) => { if (!on) return; const all = l.flat(), want = q.get("as"); setMyPets(all); setMine(all.find((p) => p.id === want) ?? all[0] ?? null); });
+      .then((l) => { if (!on) return; const all = l.flat(), want = q.get("as"); setMyPets(all); const pick = all.find((p) => p.id === want) ?? all[0] ?? null; setMine((c) => (c === undefined ? pick : c)); });
     return () => { on = false; };
   }, [wallet.account, q]);
   const me = useMemo(() => (mine === undefined ? null : mine ?? pets[0] ?? null), [mine, pets]);
@@ -196,12 +199,15 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   }, []);
   /** Fetched while a chapter plays, so its end never waits on the model; if it isn't ready the story just goes on. */
   const loadBeat = useCallback(async (chapter: number, ask = false) => {
-    if (!mine || beats.current.has(chapter)) return;
+    if (!mine || beats.current.has(chapter) || beatsLoading.current.has(chapter)) return;
+    beatsLoading.current.add(chapter);
+    try {
     const token = await tokenFor(mine.id, ask).catch(() => null);
     if (!token) { if (walletRef.current.account) setAskMemory(true); return; }
     setAskMemory(false);
     const d = await fetch("/api/world/story", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "beat", token, petId: mine.id, chapter }) }).then((r) => r.json() as Promise<{ text?: string | null }>).catch(() => null);
     if (d?.text) beats.current.set(chapter, d.text);
+    } finally { beatsLoading.current.delete(chapter); }
   }, [mine, tokenFor]);
 
   // what the story has changed in the world, worked out afresh from the finished steps
@@ -298,11 +304,16 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     const t = setInterval(() => {
       const c = map.current, a = api.current; if (!a) return;
       if (c) a.drawMap(c.getContext("2d")!, c.width, c.height);
-      if (++n % 2 === 0 && !sayRef.current.length) { const s = a.stats(); emit({ kind: "pos", x: s.x, z: s.z }); }
+      if (++n % 2 === 0 && !sayRef.current.length) { const s = a.stats(); if (!s.flying && !s.sailing) emit({ kind: "pos", x: s.x, z: s.z }); }
     }, 90);
     return () => clearInterval(t);
   }, [ready, emit]);
-  useEffect(() => { if (panel && !state.prompt) setPanel(null); }, [state.prompt, panel]);
+  useEffect(() => { if (panel && (!state.prompt || keyOf(state.prompt) !== keyOf(panel))) setPanel(null); }, [state.prompt, panel]);
+  // Escape closes whatever is open
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key !== "Escape") return; setPanel(null); setShowMap(false); setPeople(false); setBring(null); };
+    window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc);
+  }, []);
 
   // the pet talking: everything stops, a key or tap moves it on
   const narrating = say.length > 0;
@@ -445,6 +456,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   const openLive = () => {
     if (live === "on") { setPeople((v) => !v); return; }
     if (live !== "off") return;
+    setPanel(null);
     if (!mine) { setLiveNote("Only pet owners can go online. Adopt a pet to join in."); return; }
     let ok = false; try { ok = !!localStorage.getItem("kibble.isles.live-ok"); } catch { /* asks */ }
     if (ok) void joinLive(); else setLive("asking");
@@ -468,9 +480,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     const inField = (e: KeyboardEvent) => /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? "");
     const down = (e: KeyboardEvent) => { if (e.code === "KeyT" && !e.repeat && !inField(e) && !sayRef.current.length && !gameRef.current && !feedingRef.current) talk(true); };
     const up = (e: KeyboardEvent) => { if (e.code === "KeyT") talk(false); };
-    const blur = () => talk(false);
-    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); talk(false); };
+    const blur = () => talk(false), hidden = () => { if (document.hidden) talk(false); };
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur); window.addEventListener("pointerup", blur); document.addEventListener("visibilitychange", hidden);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); window.removeEventListener("pointerup", blur); document.removeEventListener("visibilitychange", hidden); talk(false); };
   }, [live, talk]);
   useEffect(() => { if (!liveNote) return; const t = setTimeout(() => setLiveNote(null), 7000); return () => clearTimeout(t); }, [liveNote]);
 
@@ -518,10 +530,13 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   useEffect(() => {
     if (!ready) return;
     if (!musicOn) { music.stop(); return; }
-    const go = () => music.start();
-    window.addEventListener("keydown", go, { once: true }); window.addEventListener("pointerdown", go, { once: true });
-    return () => { window.removeEventListener("keydown", go); window.removeEventListener("pointerdown", go); };
-  }, [ready, musicOn, music]);
+    if (nowPlaying) return;
+    // browsers count a touch as a gesture only on its way up, so pointerdown alone left phones silent; keep listening
+    // until a song really starts
+    const go = () => music.start(), on = ["keydown", "pointerup", "click"] as const;
+    for (const e of on) window.addEventListener(e, go);
+    return () => { for (const e of on) window.removeEventListener(e, go); };
+  }, [ready, musicOn, music, nowPlaying]);
   useEffect(() => () => music.dispose(), [music]);
   const toggleMusic = () => { const on = !musicOn; setMusicOn(on); if (on) music.start(); else music.stop(); try { localStorage.setItem("kibble.isles.music", on ? "on" : "off"); } catch { /* just for this visit */ } };
 
@@ -550,6 +565,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     api.current?.setJoy(x, -y); api.current?.setSprint(l > 0.92);
   };
   const stickEnd = () => { stickId.current = null; if (knob.current) knob.current.style.transform = ""; api.current?.setJoy(0, 0); api.current?.setSprint(false); };
+  // the stick goes away under a story line or a mini-game: let go of it, or the pet runs on by itself afterwards
+  const stickGone = narrating || !!game;
+  useEffect(() => { if (stickGone) stickEnd(); }, [stickGone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Going through any link to another page remembers where you stood, so coming back starts there (lib/world/town-return.ts). */
   const leaving = (e: React.MouseEvent) => {
@@ -599,7 +617,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
               {reward.note && <span className="wd-goal-note">{reward.note}</span>}
               <button className="wd-link wd-link--on" onClick={again}>Play the story again</button></div>
           ))}
-          <canvas ref={map} className="wd-map" width={208} height={208} role="button" aria-label="Open the map" onClick={() => { if (!arcade && !narrating && !game) setShowMap(true); }} />
+          <canvas ref={map} className="wd-map" width={208} height={208} role="button" tabIndex={0} aria-label="Open the map" onClick={() => { if (!arcade && !narrating && !game) setShowMap(true); }} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !arcade && !narrating && !game) { e.preventDefault(); setShowMap(true); } }} />
           {showMap && api.current && <WorldMap api={api.current} onClose={() => setShowMap(false)} onGo={(x, z) => { api.current?.teleport(x, z); setShowMap(false); setPanel(null); }} />}
           {liveVoice && !narrating && !game && <button className={`wd-chip wd-chip--btn wd-online${live === "on" ? " on" : ""}`} disabled={live === "joining"} onClick={openLive}>👥 {live === "on" ? `${livePlayers.length + 1} online` : live === "joining" ? "Joining…" : "Go online"}</button>}
           {songCard && !narrating && !game && <div key={songCard.title} className="wd-now" role="status"><small>Now playing</small><b>{songCard.title}</b><span>Kibble Town Radio</span></div>}
@@ -607,7 +625,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {live === "on" && !narrating && !game && !feeding && !people && !panel && <button className={`wd-talk${micOn ? " on" : ""}`} aria-pressed={micOn} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}><span aria-hidden>🎙️</span>{micOn ? "Talking" : phone ? "Hold to talk" : "Hold T to talk"}</button>}
           {(live === "asking" || live === "joining") && !narrating && !game && <Consent busy={live === "joining"} onYes={() => void joinLive()} onNo={() => setLive("off")} />}
           {people && live === "on" && !narrating && !game && <People list={livePlayers} reported={reported} onMute={muteLive} onReport={(id) => void reportLive(id)} onLeave={leaveLive} onClose={() => setPeople(false)} />}
-          {state.prompt && !panel && !narrating && !game && (
+          {state.prompt && !panel && !narrating && !game && live !== "asking" && live !== "joining" && !bring && !people && (
             <button className="wd-prompt" onClick={() => api.current?.act()}><kbd>{phone ? "Tap" : "E"}</kbd>{promptLabel(state.prompt)}</button>
           )}
           {panel && !narrating && !game && (panel.kind === "pet" || panel.kind === "player" || panel.kind === "landmark" || (panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner")) && (
@@ -623,11 +641,11 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {panel?.kind === "dock" && !narrating && !game && (
             <aside className="wd-panel" aria-label="The ferry">
               <h2>⛵ The ferry at {panel.dock.name}</h2>
-              {panel.ready ? (<>
+              {arcade ? <p>Finish the {arcade.kind === "dash" ? "Kibble Dash" : "Harbour Lap"} first: the ferry and the seaplane wait for the game to end.</p> : panel.ready ? (<>
                 <p>Step aboard and the boat sails you round the coast to another island&apos;s pier. It&apos;s free.</p>
                 <div className="wd-dests">{(api.current?.destinations(panel.dock.id) ?? []).map((d) => <button key={d.id} className="wd-btn wd-btn--2" onClick={() => { if (api.current?.sail(panel.dock.id, d.id)) setPanel(null); }}>{d.name}</button>)}</div>
               </>) : <p>The boat is sailing home from its last trip. It will tie up here in a moment.</p>}
-              {panel.plane !== null && (<>
+              {panel.plane !== null && !arcade && (<>
                 <h2 className="wd-h2-gap">✈️ The seaplane</h2>
                 {panel.plane ? (<>
                   <p>Fly it yourself, anywhere over the islands, or pick a pier and it flies you there and lands on its own. Also free.</p>

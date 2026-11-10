@@ -13,6 +13,12 @@ export const liveOn = () => /^wss:\/\/[a-z0-9-]+\.livekit\.cloud$/.test(url()) &
 async function roomService(method: string, body: unknown) {
   const r = await fetch(`${url().replace(/^wss:/, "https:")}/twirp/livekit.RoomService/${method}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${signJwt(adminClaims(key()), secret())}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(6000) });
   if (!r.ok) throw new Error(`LiveKit ${method}: ${r.status}`);
+  return r.json().catch(() => ({})) as Promise<unknown>;
+}
+/** Who is in the room right now, by account. */
+async function inRoom() {
+  const r = (await roomService("ListParticipants", { room: LIVE_ROOM })) as { participants?: Array<{ identity?: string }> };
+  return new Set((r.participants ?? []).map((p) => p.identity ?? ""));
 }
 
 export const REPORTS_TO_BAN = 3, BAN_MS = 24 * 60 * 60 * 1000;
@@ -38,6 +44,9 @@ export async function joinLive(account: string, pet: Pet) {
 }
 
 export async function reportPlayer(by: string, target: string) {
+  // only someone you could actually hear, reported from inside the room: a report can't be aimed at any account at all
+  const here = await inRoom();
+  if (!here.has(by) || !here.has(target)) throw new Error("You can only report a player who's online with you");
   const r = addReport(await getDoc<Reports>(reportKey(target)).catch(() => null), by);
   await putDoc(reportKey(target), "misc", r);
   if (isBanned(r)) await roomService("RemoveParticipant", { room: LIVE_ROOM, identity: target }).catch(() => undefined);

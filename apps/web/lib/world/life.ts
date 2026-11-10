@@ -92,7 +92,7 @@ export function makeLife(look: Look, phone: boolean) {
       // drift back to the circle once the plane has gone
       const back = Math.exp(-dt * (g.fright > 0 ? 0.05 : 0.35)); g.ox *= back; g.oy *= back; g.oz *= back; g.fright = Math.max(0, g.fright - dt);
       const far = Math.hypot(g.ox, g.oy, g.oz); if (far > 60) { const k = 60 / far; g.ox *= k; g.oy *= k; g.oz *= k; }
-      x = g.f.x + Math.cos(a) * g.r + g.ox; y = Math.max(g.h + Math.sin(t * 0.4 + g.ph) * 1.6 + g.oy, heightAt(x, z) + 3); z = g.f.z + Math.sin(a) * g.r + g.oz;
+      x = g.f.x + Math.cos(a) * g.r + g.ox; z = g.f.z + Math.sin(a) * g.r + g.oz; y = Math.max(g.h + Math.sin(t * 0.4 + g.ph) * 1.6 + g.oy, heightAt(x, z) + 3);
       o.position.set(x, y, z);
       // heading along the circle, banked into the turn, nose dipping a touch as it climbs and sinks
       o.rotation.set(-Math.cos(t * 0.4 + g.ph) * 0.08, -a + (g.sp > 0 ? 0 : Math.PI), (g.sp > 0 ? -1 : 1) * (0.12 + 3 / g.r));

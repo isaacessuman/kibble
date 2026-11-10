@@ -109,8 +109,14 @@ export function takeOff(f: Flight, home: Hangar, auto: Hangar | null) {
   f.stage = "pivot"; f.t = 0; f.auto = auto; f.leg = auto ? "approach" : null; f.speed = 0;
   f.out = { x: home.out.x, z: home.out.z };
 }
-/** Hand the plane to the autopilot (a pier) or back to the pet (null). */
-export function setAuto(f: Flight, h: Hangar | null) { f.auto = h; f.leg = h ? "approach" : null; }
+/** Hand the plane to the autopilot (a pier) or back to the pet (null). Refused once it is down on the water or on the
+   ground; on the final approach the pet gets it back as an ordinary flight, with the safe-height rules on again. */
+export function setAuto(f: Flight, h: Hangar | null) {
+  if (f.stage === "touch" || f.stage === "park" || f.stage === "pivot" || f.stage === "run") return false;
+  f.auto = h; f.leg = h ? "approach" : null;
+  if (f.stage === "final") f.stage = "fly";
+  return true;
+}
 
 /** One step of flying. `input` is the pet's hands on the stick, ignored while the autopilot flies. Returns true on the frame it comes to rest at a pier. */
 export function step(f: Flight, input: Input | null, dt: number): boolean {
@@ -134,7 +140,9 @@ export function step(f: Flight, input: Input | null, dt: number): boolean {
   }
   if (f.stage === "touch") {
     // down on the water: slowing along it to the spot, as a boat would
-    const h = f.auto!, dx = h.spot.x - f.x, dz = h.spot.z - f.z, dist = Math.hypot(dx, dz);
+    const h = f.auto;
+    if (!h) { f.stage = "park"; f.t = 0; f.speed = 0; f.y = 0; f.leg = null; return true; } // nowhere to go: stop where it is
+    const dx = h.spot.x - f.x, dz = h.spot.z - f.z, dist = Math.hypot(dx, dz);
     f.speed = Math.min(f.speed, Math.max(2.5, dist * 0.55));
     if (dist > 0.6) { f.yaw = ang(f.yaw + ang(Math.atan2(dx, dz) - f.yaw) * Math.min(1, 2.5 * dt)); const s = Math.min(dist, f.speed * dt); f.x += (dx / dist) * s; f.z += (dz / dist) * s; }
     f.y = damp(f.y, 0, 5, dt); f.pitch = damp(f.pitch, 0, 4, dt); f.roll = damp(f.roll, 0, 4, dt);
@@ -177,7 +185,8 @@ export function step(f: Flight, input: Input | null, dt: number): boolean {
         if (lined && f.y < 2.4 && along < TOUCH + 8) { f.stage = "touch"; f.t = 0; }
         else if ((along < 4 && f.y > 4) || Math.abs(side) > 150) { f.leg = "approach"; f.stage = "fly"; } // too high at the pier, or blown far off the line: round again
       }
-    } else if (input) {
+    } else if (f.stage === "final") f.stage = "fly";
+    if (!f.auto && input) {
       turn = clampIn(input.turn, -1, 1); vyWant = clampIn(input.climb, -1, 1) * 15;
       speedWant = CRUISE * (input.boost ? BOOST : 1) * (1 + Math.max(0, -input.climb) * 0.15);
     }
