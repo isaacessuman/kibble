@@ -88,3 +88,14 @@
 .wd-pin--me { width: 16px; height: 16px; background: #fff; box-shadow: 0 0 0 3px #e2613f; cursor: default; pointer-events: none; }
 .wd-region { position: absolute; transform: translate(-50%, -50%); font-size: clamp(10px, 1.6vw, 15px); font-weight: 800; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,0,0,.8); pointer-events: none; }
 .wd-bigmap__foot { position: absolute; bottom: max(10px, env(safe-area-inset-bottom)); left: 0; right: 0; display: flex; justify-content: center; gap: 10px; align-items: center; font-size: 14px; font-weight: 700; }
+
+/* the card when a new song starts */
+.wd-now { position: absolute; right: max(14px, env(safe-area-inset-right)); top: calc(max(14px, env(safe-area-inset-top)) + 170px); display: grid; gap: 2px; width: min(230px, calc(100vw - 28px)); padding: 12px 16px; border-radius: 16px; background: #fbf7ef; color: #1f1a2e; border: 2px solid #e6dac3; box-shadow: 0 10px 30px rgba(31,26,46,.25); pointer-events: none; animation: wd-now 5.6s ease both; }
+.wd-now small { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #c4560a; }
+.wd-now b { font-family: var(--font-display, system-ui, sans-serif); font-size: 19px; font-weight: 600; line-height: 1.15; }
+.wd-now span { font-size: 13px; color: #5b5470; }
+@keyframes wd-now { 0% { opacity: 0; transform: translateX(24px); } 7%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(24px); } }
+@media (prefers-reduced-motion: reduce) { .wd-now { animation-name: wd-now-still; } @keyframes wd-now-still { 0%, 100% { opacity: 0; } 7%, 92% { opacity: 1; } } }
+
+/* phones: the top bar has to clear the map with the song buttons in it */
+@media (max-width: 480px) { .wd-kb-word { display: none; } .wd-area { max-width: 90px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }

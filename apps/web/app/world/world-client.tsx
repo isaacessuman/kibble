@@ -10,10 +10,11 @@ import { loadSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
 import { lookOf, LOOKS, type LookId } from "@/lib/world/looks";
 import type { Prompt, WorldApi, WorldState, WorldVisitor } from "@/lib/world/engine";
+import { rememberSpot, takeSpot } from "@/lib/world/town-return";
 import { reactionFor } from "@/lib/town-map";
 import { DOORS, ISLANDS, LANDMARKS, WORLD_BOUNDS, placeNear, type WorldPlaceId } from "@/lib/world/layout";
 import { DASH, DASH_SECONDS, LAP, LAP_RADIUS, saveBest } from "@/lib/world/arcade";
-import { createMusic } from "@/lib/world/music";
+import { createMusic, type Track } from "@/lib/world/music";
 import { accountToken, cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { newClaim } from "@/lib/claim-code";
 import { PETS } from "@/lib/guest-sign";
@@ -254,10 +255,11 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     })).then((x) => {
       if (!on) { x.dispose(); return; }
       w = x; api.current = x; setReady(true);
+      const back = takeSpot(); if (back) x.resume(back);
       const d = loadDone(me.id); doneRef.current = d; setDone(d); applyStory(d, true);
       const ch = current(d)?.chapter; if (ch) void loadBeat(ch);
       try { if (localStorage.getItem(`kibble.isles.reward.${me.id}`)) setReward({ state: "done" }); if (localStorage.getItem("kibble.isles.music") === "off") setMusicOn(false); } catch { /* no saved settings */ }
-      if (!d.length) setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined })));
+      if (!d.length && !back) setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined })));
       if (debug) (window as unknown as { __world: WorldApi }).__world = x;
     }).catch((e) => { console.error(e); if (on) setFailed(true); });
     return () => { on = false; session.current?.leave(); session.current = null; w?.dispose(); api.current = null; };
@@ -508,7 +510,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   }, [playing, me, endGame]);
 
   // the music: on by default, and started by the first key or tap, as browsers require
-  const music = useMemo(() => createMusic(() => (audio ??= new AudioContext())), []);
+  const [nowPlaying, setNowPlaying] = useState<Track | null>(null), [songCard, setSongCard] = useState<Track | null>(null);
+  const music = useMemo(() => createMusic(setNowPlaying), []);
+  useEffect(() => { if (!nowPlaying) { setSongCard(null); return; } setSongCard(nowPlaying); const t = setTimeout(() => setSongCard(null), 5600); return () => clearTimeout(t); }, [nowPlaying]);
   useEffect(() => {
     if (!ready) return;
     if (!musicOn) { music.stop(); return; }
@@ -516,11 +520,10 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     window.addEventListener("keydown", go, { once: true }); window.addEventListener("pointerdown", go, { once: true });
     return () => { window.removeEventListener("keydown", go); window.removeEventListener("pointerdown", go); };
   }, [ready, musicOn, music]);
-  useEffect(() => () => music.stop(), [music]);
+  useEffect(() => () => music.dispose(), [music]);
   const toggleMusic = () => { const on = !musicOn; setMusicOn(on); if (on) music.start(); else music.stop(); try { localStorage.setItem("kibble.isles.music", on ? "on" : "off"); } catch { /* just for this visit */ } };
 
   const step = current(done), over = finished(done);
-  useEffect(() => { music.setEvening(over); }, [music, over]);
   const goal = step ? (step.trigger.kind === "embers" ? `${step.goal} (${embers}/${EMBERS.length})` : step.goal) : null;
   const again = () => { if (!me) return; doneRef.current = []; embersRef.current = 0; setEmbers(0); setDone([]); saveDone(me.id, []); applyStory([], false); setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined }))); };
   const promptLabel = (p: Prompt) => {
@@ -544,8 +547,17 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   };
   const stickEnd = () => { stickId.current = null; if (knob.current) knob.current.style.transform = ""; api.current?.setJoy(0, 0); api.current?.setSprint(false); };
 
+  /* Going through any link to another page remembers where you stood, so coming back starts there (lib/world/town-return.ts). */
+  const leaving = (e: React.MouseEvent) => {
+    const a = (e.target as Element).closest?.("a[href]"), w = api.current;
+    if (!a || !w || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || a.getAttribute("target")) return;
+    const to = a.getAttribute("href") ?? "";
+    if (!to.startsWith("/") || /^\/(town|world|api)(\/|\?|$)/.test(to)) return;
+    rememberSpot({ ...w.view(), door: !a.hasAttribute("data-leave") });
+  };
+
   return (
-    <main className={`wd${live === "on" ? " wd--live" : ""}`}>
+    <main className={`wd${live === "on" ? " wd--live" : ""}`} onClickCapture={leaving}>
       <canvas ref={canvas} className="wd-canvas" aria-label="Kibble Town, a 3D world you walk around as your pet" />
       {!ready && !failed && (
         <div className="wd-load">
@@ -564,9 +576,10 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
       {ready && (
         <>
           <div className="wd-top">
-            <Link className="wd-chip" href="/">‹ Kibble</Link>
+            <Link className="wd-chip" href="/" data-leave aria-label="Back to Kibble">‹<span className="wd-kb-word"> Kibble</span></Link>
             <span className="wd-area">{state.area}</span>
             <button className={`wd-chip wd-chip--btn${musicOn ? " on" : ""}`} onClick={toggleMusic} aria-pressed={musicOn} aria-label="Music">♪</button>
+            {nowPlaying && <button className="wd-chip wd-chip--btn" onClick={() => music.skip()} aria-label="Next song" title="Next song">{"⏭\uFE0E"}</button>}
           </div>
           {!narrating && arcade ? (
             <div className="wd-goal"><small>{arcade.kind === "dash" ? "Kibble Dash" : "Harbour Lap"}</small>{arcade.kind === "dash" ? `${arcade.score} kibble · ${Math.ceil(arcade.left)}s left` : `${arcade.time.toFixed(1)}s · next: ${LAP[arcade.at].name}`}<button className="wd-link wd-link--on" onClick={() => endGame(null)}>Stop</button></div>
@@ -581,6 +594,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           <canvas ref={map} className="wd-map" width={208} height={208} role="button" aria-label="Open the map" onClick={() => { if (!arcade && !narrating && !game) setShowMap(true); }} />
           {showMap && api.current && <WorldMap api={api.current} onClose={() => setShowMap(false)} onGo={(x, z) => { api.current?.teleport(x, z); setShowMap(false); setPanel(null); }} />}
           {liveVoice && !narrating && !game && <button className={`wd-chip wd-chip--btn wd-online${live === "on" ? " on" : ""}`} disabled={live === "joining"} onClick={openLive}>👥 {live === "on" ? `${livePlayers.length + 1} online` : live === "joining" ? "Joining…" : "Go online"}</button>}
+          {songCard && !narrating && !game && <div key={songCard.title} className="wd-now" role="status"><small>Now playing</small><b>{songCard.title}</b><span>Kibble Town Radio</span></div>}
           {liveNote && !narrating && <button className="wd-toast" onClick={() => setLiveNote(null)}>{liveNote}</button>}
           {live === "on" && !narrating && !game && !feeding && !people && !panel && <button className={`wd-talk${micOn ? " on" : ""}`} aria-pressed={micOn} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}><span aria-hidden>🎙️</span>{micOn ? "Talking" : phone ? "Hold to talk" : "Hold T to talk"}</button>}
           {(live === "asking" || live === "joining") && !narrating && !game && <Consent busy={live === "joining"} onYes={() => void joinLive()} onNo={() => setLive("off")} />}

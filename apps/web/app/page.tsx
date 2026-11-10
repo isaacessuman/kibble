@@ -25,7 +25,6 @@ const HOW = [
   ["Feed it. Or let it earn.", "Friends feed it from NEAR or another chain. It runs errands with its own money, duels to win its dinner, takes half the fees of Kibble Odds markets about it, and apps hire it by the API. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
 ] as const;
 const PARADE_TONES = ["gold", "lilac", "coral", "sky", "mint", "gold", "lilac", "coral"] as const;
-const PINS = [[28, 40, "#ff7a1a", 0], [56, 62, "#1f9f73", 0.5], [72, 30, "#6b4fd8", 1], [40, 72, "#d4433f", 1.4]] as const;
 const NEAR_CARDS = [
   ["token", "gold", "NEP-171 NFT", "Your pet is a token you own", "A standard NEAR NFT with a bowl of NEAR attached. Sell it, give it away, or keep it."],
   ["lock", "lilac", "NEAR AI Cloud", "Private thoughts in a sealed enclave", "Every reply runs in a hardware TEE and comes back signed."],
@@ -191,13 +190,10 @@ export default async function Landing() {
 
       {pets.length > 0 && (
         <section className="wrap kb-play" aria-labelledby="live-title">
-          <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="The town square, right now." sub="Pets read from the chain on each load." />
+          <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="Walk Kibble Town as your pet." sub="The harbour and its islands in 3D. Pets read from the chain on each load." />
           <div className="kb-square kb-rv">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="kb-square__map" src="/town/map.webp" alt="The Kibble Harbour map" loading="lazy" />
-            {PINS.map(([x, y, c, d]) => (
-              <span key={`${x}-${y}`} className="kb-pin" style={{ left: `${x}%`, top: `${y}%`, ["--pin" as string]: c, ["--pin-delay" as string]: `${d}s` }} aria-hidden="true"><span /></span>
-            ))}
+            <img className="kb-square__map" src="/town/harbour-3d.webp" srcSet="/town/harbour-3d-sm.webp 900w, /town/harbour-3d.webp 1800w" sizes="(max-width: 1240px) 100vw, 1180px" alt="Kibble Town from above at golden hour: the harbour, the market, its bridges and the islands" loading="lazy" />
             {hero && (
               <a className="kb-square__card kb-square__card--pet kb-lift" href={`/pet/${hero.id}`}>
                 <span className="kb-square__pet kb-bob"><PetSprite src={renderFor(hero)} species={hero.species} mood={hero.mood} name={hero.name} size="100%" /></span>
@@ -223,7 +219,7 @@ export default async function Landing() {
             </a>
             <a className="kb-square__card kb-square__card--lawn kb-lift" href="/town">
               <span className="kb-dot" aria-hidden="true" />
-              <span style={{ fontWeight: 800 }}>{pets.length} pets on the lawn · {pets.filter((p) => p.mood === "hungry").length} hungry</span>
+              <span style={{ fontWeight: 800 }}>{pets.length} pets in town · {pets.filter((p) => p.mood === "hungry").length} hungry</span>
             </a>
           </div>
           <div className="stack kb-rv" style={{ gap: 12 }}>
@@ -238,7 +234,7 @@ export default async function Landing() {
               ))}
             </div>
           </div>
-          <div style={{ alignSelf: "center" }}><Button size="lg" href="/town">Visit Kibble Harbour</Button></div>
+          <div style={{ alignSelf: "center" }}><Button size="lg" href="/town">Walk Kibble Town</Button></div>
         </section>
       )}
 

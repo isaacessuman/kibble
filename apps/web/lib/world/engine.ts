@@ -34,6 +34,8 @@ export type WorldApi = {
   addPlayer: (p: WorldPlayer) => void; removePlayer: (id: string) => void; movePlayer: (id: string, x: number, z: number, heading: number, moving: boolean) => void; setTalking: (ids: string[]) => void; playerSpot: (id: string) => { x: number; z: number } | null;
   teleport: (x: number, z: number) => void; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
   stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; heading: number; moving: boolean };
+  view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
+  resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
 };
 type Opts = { look: Look; cast: WorldPet[]; me: WorldPet; phone: boolean; onState: (s: WorldState) => void; onAct: (p: Prompt) => void; onProgress: (n: number) => void; onPickup?: (left: number) => void };
 
@@ -502,6 +504,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         if (visitor.media) texLoader.load(`/api/town/visitor-image?v=${encodeURIComponent(visitor.account)}`, (t) => { t.colorSpace = THREE.SRGBColorSpace; sp.material.map = t; sp.material.needsUpdate = true; });
         scene.add(group); guests.push({ visitor, x, z, group });
       });
+    },
+    view: () => ({ x: me.x, z: me.z, heading: me.heading, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }),
+    resume: (s) => {
+      if (!walkable(s.x, s.z) || insideBox(s.x, s.z)) return;
+      me.x = s.x; me.z = s.z; me.y = heightAt(s.x, s.z); me.heading = s.heading; vx = vz = 0; speedNow = 0;
+      cam.yaw = s.yaw; cam.pitch = s.pitch; cam.dist = s.dist; cam.actual = s.dist; cam.tx = s.x; cam.tz = s.z; cam.ty = me.y + 1.5;
     },
     stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: me.x, z: me.z, heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };

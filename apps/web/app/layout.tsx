@@ -6,6 +6,7 @@ import "./tokens.css";
 import "./components.css";
 import "./globals.css";
 import { InstallPrompt } from "@/components/install-prompt";
+import { BackToTown } from "@/components/back-to-town";
 import { MoveBar } from "@/components/move-bar";
 import { ModalFocus } from "@/components/modal-focus";
 
@@ -44,7 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700;800&family=DM+Mono:wght@500&family=Patrick+Hand&display=swap"
         />
       </head>
-      <body>{children}<InstallPrompt /><MoveBar /><RefCapture /><ModalFocus /></body>
+      <body>{children}<BackToTown /><InstallPrompt /><MoveBar /><RefCapture /><ModalFocus /></body>
     </html>
   );
 }
