@@ -309,7 +309,6 @@
 .kb-live__art--pet{display:grid;place-items:center;overflow:hidden}
 .kb-live__art--pet .kb-sprite__img,.kb-live__art--pet .kb-sprite>.kb-sprite__vid{border-radius:0}
 .kb-live__body{display:flex;flex-direction:column;gap:8px;padding:18px 20px 20px;min-width:0}
-.kb-live__riddle{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 @media (prefers-reduced-motion:reduce){.kb-live{transition:none}.kb-live:hover{transform:none}}
 
 /* landing: the rare traits shelf, on the floor under the pets */
@@ -442,11 +441,14 @@
 .kb-parade__chip--mint{background:var(--mint-soft)}.kb-parade__chip--mint b{color:var(--mint)}
 
 /* live: the 3D town from above with floating cards */
+.kb-square__enter{display:block;position:relative;color:inherit;text-decoration:none}
+.kb-square__enter:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.kb-square__go{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:10px;padding:18px 30px;border-radius:var(--radius-pill);background:var(--kibble);color:var(--on-kibble);font-family:var(--font-body);font-size:20px;font-weight:800;line-height:1;white-space:nowrap;box-shadow:0 18px 40px rgba(31,26,46,.35);transition:transform .15s ease}
+.kb-square__enter:hover .kb-square__go{transform:translate(-50%,-50%) scale(1.05)}
 .kb-square{position:relative;border-radius:36px;overflow:hidden;box-shadow:0 24px 60px rgba(31,26,46,.14);background:var(--cream-100)}
 .kb-square__map{display:block;width:100%;aspect-ratio:16/8;object-fit:cover}
 .kb-square__card{position:absolute;display:flex;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:22px;box-shadow:0 2px 4px rgba(31,26,46,.05),0 18px 40px rgba(31,26,46,.12);color:inherit;text-decoration:none;min-width:0}
 .kb-square__card--pet{left:3%;bottom:6%;width:min(340px,40%);padding:16px;gap:14px;align-items:center}
-.kb-square__card--duel{right:3%;top:7%;width:min(300px,38%);padding:16px;flex-direction:column;gap:6px}
 .kb-square__card--lawn{right:3%;bottom:6%;padding:12px 18px;gap:10px;align-items:center}
 .kb-square__pet{flex:none;width:84px;height:84px;border-radius:18px;overflow:hidden}
 .kb-square__pet .kb-sprite__img,.kb-square__pet .kb-sprite>.kb-sprite__vid{border-radius:0}
@@ -507,6 +509,7 @@
   .kb-nearpanel__grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .kb-square{display:flex;flex-direction:column;gap:12px;overflow:visible;box-shadow:none;background:transparent;border-radius:0}
   .kb-square__map{border-radius:24px;aspect-ratio:16/10}
+  .kb-square__go{top:50%;padding:14px 22px;font-size:17px}
   .kb-square__card{position:static;width:auto}
   .kb-finale__pet{width:64px;height:64px;border-radius:18px}
   .kb-finale__pet--0{left:4%;top:6%}.kb-finale__pet--1{left:4%;bottom:6%}.kb-finale__pet--2{right:4%;top:6%}.kb-finale__pet--3{right:4%;bottom:6%}

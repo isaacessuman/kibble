@@ -2,7 +2,8 @@ import "server-only";
 import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { bumpDoc, getDoc, putDoc, deleteDoc, insertDoc } from "./db";
-import { normCode, claimCode, releaseUnusedClaim } from "./codes";
+import { normCode, claimCode, issueCodes, listCodes, releaseUnusedClaim } from "./codes";
+import { FREE_NOTE, freePetsLeft, waitingFreeCodes } from "./free-codes";
 import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, accessKeyState, adoptionPrice, nameFree, near, yoctoToNearString, type PetView } from "./near";
 import { validPetName } from "./name-rule";
 import { provenOwnerKey } from "./near-auth-verify";
@@ -149,6 +150,15 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     await putDoc(`misc-codereview-${accountId}`, "misc", { at: Date.now(), accountId, state, petsKey: opts.petsKey, arenaKey: opts.arenaKey, code: opts.code, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }).catch(() => undefined);
     throw new Error("Press Adopt again: your pet's account was made, but the pet itself didn't arrive. The same code finishes it, with a new name if you like.");
   }
+}
+
+/** One free code for "Play as guest", while the shelter can pay for it and for every free code still waiting. */
+export async function freeGuestCode(): Promise<string> {
+  const [price, balance, codes] = await Promise.all([adoptionPrice(), near().getBalance(SPONSOR), listCodes()]);
+  const cost = 0.1 + Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + 0.05;
+  if (freePetsLeft(Number(balance), cost, waitingFreeCodes(codes, Date.now())) < 1) throw new Error("All the free pets are spoken for right now. Check back soon, or adopt with a wallet.");
+  const [made] = await issueCodes(1, FREE_NOTE);
+  return made.code;
 }
 
 /** The mint alone, for an account already made (a resumed adoption, or a paid adoption to the buyer's own

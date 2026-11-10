@@ -127,7 +127,7 @@ The tour as a page, with live numbers and a button per stop: [playkibble.com/jud
 Everything runs on NEAR mainnet with cents. The full walk, with what to expect at each step, is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md).
 
 1. Open https://playkibble.com. **See** the live counters: pets alive, kibble in bellies, private thoughts, all read from `pets.kibble.near`.
-2. **Adopt a pet**, name it, choose **Adoption code — free · no wallet needed** and enter one of the codes in [Adoption codes for judges](#adoption-codes-for-judges) (or open its link). **See** a game account `<nick>.guests.kibble.near` created for you by the shelter `guests.kibble.near`, two restricted keys saved in your browser, and your pet born with its traits in about five seconds.
+2. **Adopt a pet**, name it, choose **Play as guest — a real pet on NEAR · free · no wallet needed**, press **Get a free adoption code**, then adopt. If the free button says it can't give you one, use a backup code from [Adoption codes for judges](#adoption-codes-for-judges). **See** a game account `<nick>.guests.kibble.near` created for you by the shelter `guests.kibble.near`, two restricted keys saved in your browser, and your pet born with its traits in about five seconds.
 3. Say hello. **See** the reply, a `-0.0012 NEAR` tick under it, the kibble bar, and **Show proof**: the model, the enclave's signing address and the receipt id. `GET /api/pet/ID/verify` shows the diary and the `memory_root` the contract holds for it.
 4. **Feed** it from a NEAR wallet or another chain. **See** the bowl fill and a diary line naming the chain.
 5. Open **Arena** and press **Accept and watch live** on the welcome challenge from Judge (pet #3, Kibble's house champion pet; not the panel of enclave judges) (or challenge a pet from the list; `/arena?opponent=3` for Judge). **See** the duel play out live (the riddle, both answers, the judges, the ruling) and settle on chain. Every signed duel has a fair-play receipt and a proof page (`/duel/ID/proof`, for example [duel 80](https://playkibble.com/duel/80/proof)) that re-checks each signature in your browser.
@@ -242,9 +242,9 @@ Kibble makes money the way an arcade does: many small coins with a known margin.
 
 ## Adoption codes for judges
 
-A free pet (no wallet) needs a single-use adoption code. Each code below adopts one pet; open its link, or choose **Adoption code — free · no wallet needed** on the adopt page and type it. AI judges can pass one to `kibble_adopt` in kibble-mcp, or set `KIBBLE_ADOPT_CODE`.
+**Play as guest** on the adopt page gives you a free single-use code, so most judges won't need these. They are a backup: for when free pets have run out, or one connection has used its five free codes for the day. Each code below adopts one pet; open its link, or choose **Play as guest — a real pet on NEAR · free · no wallet needed** on the adopt page and type it. AI judges can pass one to `kibble_adopt` in kibble-mcp, or set `KIBBLE_ADOPT_CODE`.
 
-<!-- The codes are added here at submission (issue them in /admin → Adoption codes with the note "judges"). -->
+<!-- Five backup codes are added here at submission (issue them in /admin → Adoption codes with the note "judges"). -->
 
 ## Check it without trusting us (no keys needed)
 
@@ -342,7 +342,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (184 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (42 tests)
 - `contracts/lottery`: the weekly pet lottery: pets fixed at open, tickets, a draw by block randomness, payouts and rollover (15 tests)
-- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (555 tests, `pnpm --filter web test`)
+- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (559 tests, `pnpm --filter web test`)
 - `packages/kibble-kit` (the pet brain as a library) and `packages/kibble-mcp` (an MCP server to play from Claude Code or Codex)
 - `content/`: eight personalities, a base bank of 148 riddles (48 easy, 51 medium, 49 hard); the duel and market pools locked on chain also hold the weekly batches
 - `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, video script (planning notes from before the build are marked historical)

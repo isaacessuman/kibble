@@ -123,3 +123,5 @@
   .ad-deposit img{align-self:center;width:144px;height:144px}
   .ad-deposit .tab{align-self:flex-start}
 }
+
+.ad-freecode{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}

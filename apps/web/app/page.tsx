@@ -6,7 +6,6 @@ import { THOUGHT_TIERS, money, renderFor, roomArt, thoughtNear } from "@/lib/pet
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { loadMemory } from "@/lib/store";
-import { recentDuelTranscripts } from "@/lib/arena";
 import { ArButton } from "@/components/pet3d/ar-button";
 import { has3d } from "@/lib/pet3d";
 import { outfitsOf } from "@/lib/looks";
@@ -53,7 +52,6 @@ export default async function Landing() {
     : null;
   const heroMemory = hero ? await loadMemory(hero.id).catch(() => null) : null;
   const lastReply = heroMemory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.signing_address);
-  const [latestDuel] = await recentDuelTranscripts(1).catch(() => []);
   const postcards = pets.slice(0, 3);
   // "See it in my room": the hero pet when it has a 3D model, else the first that does, in what it wears
   const arPet = hero && has3d(hero.species) ? hero : pets.find((p) => has3d(p.species)) ?? null;
@@ -80,6 +78,7 @@ export default async function Landing() {
           </p>
           <div className="row" style={{ justifyContent: "center", gap: 12, flexWrap: "wrap" }}>
             <Button size="lg" href="/adopt">Adopt a pet</Button>
+            <Button size="lg" variant="secondary" href="/adopt?guest=1">Play as guest</Button>
             <a className="kb-btn kb-btn--lg kb-btn-tg" href={`https://t.me/${TG_BOT}`} target="_blank" rel="noreferrer"><span className="kb-btn-tg__mark" aria-hidden>✈</span>Play in Telegram<span className="sr-only"> (opens Telegram)</span></a>
           </div>
           <p className="small muted kb-home-hero__ways">On the web with a NEAR wallet or coins from another chain, or in Telegram with Stars, where we make a NEAR account for your pet.</p>
@@ -192,8 +191,11 @@ export default async function Landing() {
         <section className="wrap kb-play" aria-labelledby="live-title">
           <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="Walk Kibble Town as your pet." sub="The harbour and its islands in 3D. Pets read from the chain on each load." />
           <div className="kb-square kb-rv">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="kb-square__map" src="/town/harbour-3d.webp" srcSet="/town/harbour-3d-sm.webp 900w, /town/harbour-3d.webp 1800w" sizes="(max-width: 1240px) 100vw, 1180px" alt="Kibble Town from above at golden hour: the harbour, the market, its bridges and the islands" loading="lazy" />
+            <a className="kb-square__enter" href="/town">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="kb-square__map" src="/town/harbour-3d.webp" srcSet="/town/harbour-3d-sm.webp 900w, /town/harbour-3d.webp 1800w" sizes="(max-width: 1240px) 100vw, 1180px" alt="Kibble Town from above at golden hour: the harbour, the market, its bridges and the islands" loading="lazy" />
+              <span className="kb-square__go"><span aria-hidden="true">▶</span> Enter Kibble Town</span>
+            </a>
             {hero && (
               <a className="kb-square__card kb-square__card--pet kb-lift" href={`/pet/${hero.id}`}>
                 <span className="kb-square__pet kb-bob"><PetSprite src={renderFor(hero)} species={hero.species} mood={hero.mood} name={hero.name} size="100%" /></span>
@@ -204,19 +206,6 @@ export default async function Landing() {
                 </span>
               </a>
             )}
-            <a className="kb-square__card kb-square__card--duel kb-lift" href={latestDuel ? `/duel/${latestDuel.duelId}` : "/arena"}>
-              <span className="label" style={{ color: "var(--coral)" }}>Latest duel</span>
-              {latestDuel ? (
-                <>
-                  <span className="title">{latestDuel.pets.a.name} vs {latestDuel.pets.b.name}</span>
-                  <span className="small muted kb-live__riddle">“{latestDuel.riddle.text}”</span>
-                  <span className="small">{latestDuel.referee.winner === "draw" ? "A draw; both stakes returned." : `${latestDuel.referee.winner === "a" ? latestDuel.pets.a.name : latestDuel.pets.b.name} won the pot.`}</span>
-                  <span className="small" style={{ color: "var(--kibble-deep)", fontWeight: 800 }}>Watch the replay</span>
-                </>
-              ) : (
-                <span className="small muted">No duels yet. Be the first to challenge Judge.</span>
-              )}
-            </a>
             <a className="kb-square__card kb-square__card--lawn kb-lift" href="/town">
               <span className="kb-dot" aria-hidden="true" />
               <span style={{ fontWeight: 800 }}>{pets.length} pets in town · {pets.filter((p) => p.mood === "hungry").length} hungry</span>

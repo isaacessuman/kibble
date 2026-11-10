@@ -27,6 +27,7 @@ import { validPetName } from "@/lib/name-rule";
    The wallet step shows an itemised receipt; while it mints the egg warms; the pup is born in the nursery
    with its transaction, a first-day list, and a recovery file for a guest pet's keys. */
 const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
+const FREE_CODE_KEY = "kibble.guest.freecode";
 /** The contract's mint fee, read when the page opens (get_config); 0.3 NEAR until then. Anything above
     the fee goes into the bowl, so a stale value never loses money. */
 const MINT_FEE_DEFAULT = 0.3;
@@ -99,6 +100,7 @@ export default function Adopt() {
   const [name, setName] = useState("");
   const [way, setWay] = useState<Way>("wallet");
   const [code, setCode] = useState("");
+  const [freeCode, setFreeCode] = useState<string | null>(null), [freeBusy, setFreeBusy] = useState(false), [freeErr, setFreeErr] = useState<string | null>(null);
   const [nick, setNick] = useState("");
   const [foodPick, setFood] = useState<number>(WALLET_FOOD[0]);
   const [phase, setPhase] = useState<Phase>(null);
@@ -107,8 +109,21 @@ export default function Adopt() {
   // a code in the address (#code= from the admin's link, which never reaches a log; ?code= still works)
   useEffect(() => {
     const h = new URLSearchParams(window.location.hash.slice(1)).get("code") ?? new URLSearchParams(window.location.search).get("code");
-    if (h) { setCode(h.toUpperCase()); setWay("code"); }
+    if (h) { setCode(h.toUpperCase()); setWay("code"); return; }
+    if (new URLSearchParams(window.location.search).get("guest") === "1") setWay("code");
+    // a free code already handed to this browser and not used yet
+    try { const kept = localStorage.getItem(FREE_CODE_KEY); if (kept) { setCode(kept); setFreeCode(kept); } } catch { /* private window */ }
   }, []);
+  const getFreeCode = async () => {
+    setFreeBusy(true); setFreeErr(null);
+    try {
+      const r = await fetch("/api/guest/code", { method: "POST" });
+      const d = (await r.json().catch(() => ({}))) as { code?: string; error?: string };
+      if (!r.ok || !d.code) throw new Error(d.error ?? "Something went wrong. Try again in a minute.");
+      setCode(d.code); setFreeCode(d.code);
+      try { localStorage.setItem(FREE_CODE_KEY, d.code); } catch { /* it's in the box either way */ }
+    } catch (e) { setFreeErr(e instanceof Error ? e.message : "Something went wrong. Try again in a minute."); } finally { setFreeBusy(false); }
+  };
   // a wallet that sent us away to sign and came back: the mint is in the address, so the pup is read from it
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -194,12 +209,14 @@ export default function Adopt() {
       // only a half-done adoption (409, "press Adopt again") keeps its nickname; after any other refusal the next
       // press makes the nickname again from what is typed, so a taken one doesn't stick
       if (!r.ok && r.status !== 409) { try { sessionStorage.setItem("kibble.adopt.keys", JSON.stringify({ pets: petsPair, arena: arenaPair, nick: "" })); } catch { /* ignore */ } }
+      // a free code someone has already used is no good to keep offering
+      if (r.status === 403) { try { localStorage.removeItem(FREE_CODE_KEY); } catch { /* ignore */ } setFreeCode(null); }
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       setPhase("read");
       const session: GuestSession = { accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() };
       saveSession(session);
       if (ownerKey) void nearAuthRefresh();
-      try { sessionStorage.removeItem("kibble.adopt.keys"); } catch { /* ignore */ }
+      try { sessionStorage.removeItem("kibble.adopt.keys"); localStorage.removeItem(FREE_CODE_KEY); } catch { /* ignore */ }
       setRolled({ pet: d.pet, accountId: d.accountId, mintTx: d.mintTx, session });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -334,7 +351,7 @@ export default function Adopt() {
               <div className="ad-ways" role="radiogroup" aria-label="How to adopt">
                 <button type="button" role="radio" aria-checked={way === "wallet"} className="ad-way" onClick={() => setWay("wallet")}><i aria-hidden="true">👛</i><span><b>My NEAR wallet</b><small>{total.toFixed(2).replace(/0$/, "")} NEAR · one transaction</small></span></button>
                 <button type="button" role="radio" aria-checked={way === "telegram"} className="ad-way" onClick={() => setWay("telegram")}><i aria-hidden="true">✈️</i><span><b>Telegram Stars</b><small>{inTelegram && starsPrice ? `${starsPrice} Stars, right here` : "in the Kibble mini app"}</small></span></button>
-                <button type="button" role="radio" aria-checked={way === "code"} className="ad-way" onClick={() => setWay("code")}><i aria-hidden="true">🎟️</i><span><b>Adoption code</b><small>free · no wallet needed</small></span></button>
+                <button type="button" role="radio" aria-checked={way === "code"} className="ad-way" onClick={() => setWay("code")}><i aria-hidden="true">🎟️</i><span><b>Play as guest</b><small>a real pet on NEAR · free · no wallet needed</small></span></button>
                 <button type="button" role="radio" aria-checked={way === "chain"} className="ad-way" onClick={() => setWay("chain")}><i aria-hidden="true">🪙</i><span><b>Another chain</b><small>USDC, SOL, ETH and more, via NEAR Intents · about {+(mintFee + minFood + 0.12).toFixed(2)} NEAR and up with its account and gas, paid in your coin</small></span></button>
               </div>
             </div>
@@ -360,6 +377,14 @@ export default function Adopt() {
             {way === "code" && (
               <div className="ad-field">
                 <span className="ad-lbl">3 · Your code</span>
+                {freeCode && freeCode === code.trim() ? (
+                  <span className="small" role="status">Your free code is ready and filled in below. Pick a name and adopt.</span>
+                ) : (
+                  <div className="ad-freecode">
+                    <button type="button" className="kb-btn kb-btn--secondary" disabled={freeBusy} onClick={() => void getFreeCode()}>{freeBusy ? "Getting your code…" : "Get a free adoption code"}</button>
+                    {freeErr ? <span className="small" role="alert" style={{ color: "var(--coral)" }}>{freeErr}</span> : <span className="small muted">Or type a code you were given.</span>}
+                  </div>
+                )}
                 <div className="ad-field ad-codefield">
                   <label className="small" htmlFor="code">Adoption code</label>
                   <input className="input" id="code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={40} placeholder="KIBBLE-XXXX-XXXX" autoComplete="off" spellCheck={false} />
@@ -369,7 +394,7 @@ export default function Adopt() {
                   <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} />
                   <span className="small muted">Its NEAR account will be <span className="num">{slug}.guests.kibble.near</span>, made for you. {ownerKey ? <>Its play keys are made here and stay in this browser; your {nearAuth?.via} sign-in holds its full key, so it opens on any device.</> : "Its keys are made here and stay in this browser."}</span>
                 </div>
-                <span className="small muted">With a code, the pet and its first bowl are on us. Each code adopts one pet. About ten seconds, two transactions on NEAR.</span>
+                <span className="small muted">A real pet on NEAR, like any other. The pet and its first bowl are on us, while free pets last. Each code adopts one pet. About ten seconds, two transactions on NEAR.</span>
               </div>
             )}
             {way === "chain" && <ChainDetails c={chain} petName={name.trim()} slug={slug} nick={nick} setNick={setNick} />}
