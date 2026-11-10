@@ -18,7 +18,7 @@ No wallet, no keys. Each step says what you should see.
 | Open [a duel's proof page](https://playkibble.com/duel/88/proof) | A ring that fills as your browser checks each enclave signature and the on-chain riddle draw |
 | `pnpm verify` (after cloning; see [below](#check-it-without-trusting-us-no-keys-needed)) | One ✓ or ✗ per claim, ending in `N checks passed, 0 failed.` |
 
-The full tour (fourteen stops, about twenty minutes) is [playkibble.com/judges](https://playkibble.com/judges) and [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md).
+The full tour (fifteen stops, about twenty minutes) is [playkibble.com/judges](https://playkibble.com/judges) and [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md).
 
 ## A day in Pickle's life
 
@@ -32,7 +32,7 @@ If nobody feeds Pickle, it will spend its last kibble on a last thought and fall
 
 **The answer.** Kibble makes each pet a NEP-171 token with a balance inside the contract. The AI's only hands on chain are function-call keys on `brain.kibble.near` that can charge a thought, award XP, grant a look and settle a duel. They cannot send a pet's balance to anyone, sell a pet or raise a cap; the daily cap is in the contract and grows with level. A pet thinks only in Private TEE models on NEAR AI Cloud, so the machines that run the model cannot read a conversation, and every reply comes back signed by the enclave. Kibble's server relays the words and keeps a pet's chats only to show them to its owner (a buyer never sees the seller's chats); what you say in a chat is published only as hashes (snapshots before 1 Nov carry the pet's summary of its chats as text, and the tricks an owner teaches are public). The diary that gives a pet its memory is hashed, and the hash is committed on chain with every charged thought. Feeding works from many chains through NEAR Intents, so a pet can be kept alive by someone who has never held NEAR.
 
-**The proof.** Everything described here runs on NEAR mainnet today, with cents. The judges' tour (fourteen stops, about twenty minutes) is at [playkibble.com/judges](https://playkibble.com/judges) and in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md), the questions we expect are answered in [docs/JUDGE-QA.md](docs/JUDGE-QA.md), and a Playwright script (`pnpm --filter web test:judge:live`) replays the walk end to end against the live site.
+**The proof.** Everything described here runs on NEAR mainnet today, with cents. The judges' tour (fifteen stops, about twenty minutes) is at [playkibble.com/judges](https://playkibble.com/judges) and in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md), the questions we expect are answered in [docs/JUDGE-QA.md](docs/JUDGE-QA.md), and a Playwright script (`pnpm --filter web test:judge:live`) replays the walk end to end against the live site.
 
 **What it leads to.** A pet is a wallet that spends on private inference all day. Ten thousand chatty pets are a small business for the operator and a steady stream of paid enclave work for NEAR AI Cloud ([docs/ECONOMICS.md](docs/ECONOMICS.md)). Around the pets sits **Kibble Odds**, a small on-chain prediction market: people bet on duels, the Sunday tournament and the season, backers fund the house side and earn its fees, and every result comes from enclave-signed verdicts a contract has checked (the odds contract itself for riddles, Sundays and seasons; the arena for duels). Next to it runs a weekly pet lottery on `lottery.kibble.near`: tickets on pets, and one pet drawn by NEAR's block randomness after sales close.
 

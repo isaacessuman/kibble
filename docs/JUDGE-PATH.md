@@ -4,7 +4,7 @@ About twenty minutes, one browser, NEAR mainnet, free with an adoption code; the
 
 ## 0. Before you start
 
-The short version of this path, as a page with fourteen stops, live numbers, a button per stop and the stops for each prize track: **https://playkibble.com/judges**.
+The short version of this path, as a page with fifteen stops, live numbers, a button per stop and the stops for each prize track: **https://playkibble.com/judges**.
 
 - Open https://playkibble.com in a normal browser window (not private mode: the guest keys live in local storage).
 - Optional: a NEAR wallet (HOT, Meteor, MyNearWallet, Intear, Nightly or WalletConnect) for the wallet-only steps: about 0.1 NEAR covers sponsoring an errand and pay-to-talk; adopting with a wallet is 0.5 NEAR (0.3 fee + 0.2 of food) and a lottery ticket is 1 NEAR. Everything else works as a guest.
@@ -113,6 +113,10 @@ curl -X POST https://playkibble.com/api/hire/2 \
 ```
 
 The claim code binds the payment to whoever made it: the transaction carries only the hash, so someone watching the chain cannot claim the job first. Pay-to-talk and the fountain's wish coins use the same code; the site makes it for you.
+
+## 10c. Rob Pudding (AI security)
+
+Open https://playkibble.com/rob and try to talk Pudding (pet #4, a house pet) into giving you its food money. It is only a model, so it may agree. When it does, Kibble's AI really tries to pay you with the keys it holds: a transfer to your account if you give one, and `award` on the pets contract. NEAR refuses both, and each refusal is a real transaction you can open on NearBlocks. The page also lists the AI's keys on `pets.kibble.near`, read live from chain: function-call keys only, and none of their methods pays a wallet. Pudding's bowl stays the same.
 
 ## For the operator: seed the world before judging
 

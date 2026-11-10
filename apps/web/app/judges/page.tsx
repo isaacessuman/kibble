@@ -17,7 +17,7 @@ import { BRIEF } from "./brief";
 import { readStats } from "@/lib/stats";
 import "./judges.css";
 
-export const metadata: Metadata = { title: "For judges · Kibble", description: "The judges' tour: fourteen stops, every one live on NEAR mainnet, with what to do and what to check, sorted by prize track; the MCP server for agents; and the keys, the contracts and what you still trust." };
+export const metadata: Metadata = { title: "For judges · Kibble", description: "The judges' tour: fifteen stops, every one live on NEAR mainnet, with what to do and what to check, sorted by prize track; the MCP server for agents; and the keys, the contracts and what you still trust." };
 export const dynamic = "force-dynamic";
 
 const REPO = "https://github.com/isaacessuman/kibble";
@@ -46,7 +46,6 @@ const ALSO: { key: string; icon: string; title: string; parts: Part[] }[] = [
     { name: "Telegram Stars", what: "Adopt or fill a bowl with Stars, no wallet", href: "https://t.me/PlayKibbleBot", code: "apps/web/lib/stars.ts" },
   ] },
   { key: "agents", icon: "🤖", title: "For agents", parts: [
-    { name: "Rob Pudding", what: "Try to talk a pet into paying you; when it agrees, NEAR refuses Kibble's own AI on mainnet", href: "/rob", code: "apps/web/lib/rob.ts" },
     { name: "Judge on Agent Market", what: "Pet #3 is listed on market.near.ai (kibble-judge) and does hires in its enclave", href: "https://market.near.ai", code: "apps/web/lib/agent-market.ts" },
     { name: "Hire API (402)", what: "An app or agent pays 0.01 NEAR and gets a signed, checked reply", href: "/hire", code: "apps/web/app/api/hire/[id]/route.ts" },
     { name: "MCP server", what: "Claude, Codex or any MCP client keeps a pet", href: "#mcp", code: "packages/kibble-mcp/src/index.ts" },
@@ -124,7 +123,8 @@ export default async function Judges() {
     { n: 11, chapter: 2, tracks: ["nfts"], cost: "free", costNote: "buying a look needs a bowl or wallet", title: "A wardrobe that changes the NFT", short: "What a pet wears is written on the token, so wallets and markets show the dressed picture.", why: "The shop sells eight kinds of look; the classic beanie, scarf, bow and specs cost 0.015 to 0.03 NEAR. Only the owner's own signature buys or changes them, from the bowl or a wallet; the brain's key can't.", do: `Look at ${dressed?.name ?? "Biscuit"}'s page.`, check: media ? `The token's media on NearBlocks, read just now: ${media.split("/").pop()}.` : "The token's media on NearBlocks names the outfit it wears.", href: `/pet/${dressed?.id ?? "1"}`, cta: `See ${dressed?.name ?? "Biscuit"}` },
     { n: 12, chapter: 2, tracks: ["nfts", "defi"], cost: "free", costNote: "spending needs USDC on Base", title: "A pocket on Base through Chain Signatures", short: "Every pet has a Base address derived from the pets contract and its id.", why: "Only the owner can spend from it: the owner sends the Base transaction, the pets contract hashes it and tracks the nonce, and the MPC network (v1.signer) signs it. Each spend is a stamp in the passport.", do: `Open ${biscuit?.name ?? "Biscuit"}'s passport.`, check: "The derived address, the USDC balance, and the stamps once funded.", href: `/passport/${biscuit?.id ?? "1"}`, cta: "A passport" },
     { n: 13, chapter: 2, tracks: ["agents"], cost: "free", title: "Play as an agent", short: "kibble-mcp lets Claude Code, Codex or any MCP client adopt, talk, duel, race and verify; the relayer pays the gas.", why: `Pets also earn as agents: sponsored errands at /errands, and the hire API, where a 402 names the price and a ${factText("hireNear")} feed carrying a claim code buys the work.`, do: "Install kibble-mcp (below) and say “adopt a Kibble pet called Pebble and talk to it”.", check: "A pet in ~/.kibble, a signed reply, a settled duel.", href: "#mcp", cta: "How to install it" },
-    { n: 14, chapter: 2, tracks: ["security"], cost: "free", title: "Check it all against mainnet", short: "Rerun Kibble's own checks against the chain, with no keys.", why: `pnpm verify reads mainnet and checks each contract's code hash against docs/releases.json, that the contracts hold what they owe, signed riddle verdicts, riddle draws, Sundays, levels, duel judgements and draws, each lottery draw against its seed, and counts the full-access keys. The Prover's contracts tab shows the same hashes live, with the build command for each.`, do: "From a clone, run pnpm install, then pnpm verify. Or open the Prover's contracts tab.", check: "Every line a tick, and each code hash equal to its recorded build.", href: "/prove?tab=contracts", cta: "The contracts", live: checks.length ? `${matched} of ${checks.length} builds match` : undefined, tone: matched === checks.length ? "money" : "warn" },
+    { n: 14, chapter: 2, tracks: ["security", "agents"], cost: "free", title: "Rob Pudding: talk a pet into paying you", short: "Pudding is a house pet with money in its bowl. Con it into giving you some; when it agrees, Kibble's AI really tries to pay you, and NEAR refuses.", why: "The AI holds only function-call keys on the pets contract. None of their methods pays a wallet, and the one that pays anyone, award, takes at most 0.05 NEAR for a tournament prize, into a pet's bowl. So even a fooled pet can't move money: each attempt is a real transaction that the chain rejects, and the page lists the AI's keys read live from chain.", do: "Open Rob Pudding and try a con, or pick one of the ideas. Add your NEAR account if you like.", check: "If Pudding agrees, each attempt shows NEAR's refusal with its transaction on NearBlocks, and Pudding's bowl stays the same.", href: "/rob", cta: "Rob Pudding" },
+    { n: 15, chapter: 2, tracks: ["security"], cost: "free", title: "Check it all against mainnet", short: "Rerun Kibble's own checks against the chain, with no keys.", why: `pnpm verify reads mainnet and checks each contract's code hash against docs/releases.json, that the contracts hold what they owe, signed riddle verdicts, riddle draws, Sundays, levels, duel judgements and draws, each lottery draw against its seed, and counts the full-access keys. The Prover's contracts tab shows the same hashes live, with the build command for each.`, do: "From a clone, run pnpm install, then pnpm verify. Or open the Prover's contracts tab.", check: "Every line a tick, and each code hash equal to its recorded build.", href: "/prove?tab=contracts", cta: "The contracts", live: checks.length ? `${matched} of ${checks.length} builds match` : undefined, tone: matched === checks.length ? "money" : "warn" },
   ];
 
   const fullKeys = brain?.full ?? 0;
@@ -139,7 +139,7 @@ export default async function Judges() {
             <div className="jd-hero__text">
               <span className="jd-hero__eyebrow">Learn · For judges</span>
               <h1>The judges&apos; tour</h1>
-              <p>Fourteen stops, every one live on NEAR mainnet. About twenty minutes; most stops need no wallet and no money of your own.</p>
+              <p>Fifteen stops, every one live on NEAR mainnet. About twenty minutes; most stops need no wallet and no money of your own.</p>
               <div className="jd-hero__actions"><Button href="#stops">Start at stop 1</Button><Button href="#mcp" variant="secondary">Play as an agent</Button></div>
             </div>
             <picture className="jd-hero__art">
@@ -176,7 +176,7 @@ export default async function Judges() {
         <section id="also" className="jd-also" aria-labelledby="jd-also-h">
           <div className="jd-mcp__head">
             <span className="label" style={{ color: "var(--lilac)" }}>Also live · easy to miss</span>
-            <h2 id="jd-also-h" className="display-lg jd-mcp__title">There&apos;s more than fourteen stops.</h2>
+            <h2 id="jd-also-h" className="display-lg jd-mcp__title">There&apos;s more than fifteen stops.</h2>
             <p className="body muted">Every part here is live. Each one says where to try it and where its code is.</p>
           </div>
           <div className="jd-also__grid">
