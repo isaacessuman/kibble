@@ -2,7 +2,7 @@
 # Switches the Kibble daily-letter bot on, after you created it with @BotFather. If .env has no
 # TELEGRAM_BOT_TOKEN yet, it asks you to paste it (hidden) and saves it there. Run from anywhere:
 #
-#   bash "/Users/isaacessuman/Near Hackathon Project/scripts/telegram-setup.sh"
+#   bash scripts/telegram-setup.sh
 #
 # It never prints the token or the secret. It:
 #   1. reads the bot's username from Telegram (getMe),
@@ -12,7 +12,7 @@
 #   5. starts a Netlify rebuild so the site picks the variables up.
 set -euo pipefail
 
-ROOT="/Users/isaacessuman/Near Hackathon Project"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV="$ROOT/.env"
 SITE_URL="https://playkibble.com"
 SITE_ID="cf2db67c-6a03-41a0-8168-c08ac2b8a126"

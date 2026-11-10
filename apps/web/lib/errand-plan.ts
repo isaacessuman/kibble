@@ -110,7 +110,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     if (p.isGuest && !p.v18) return { error: "Withdrawing needs the owner's wallet signature until pets v18 lets a guest key sign it." };
     return {
       kind, title: toWallet ? `Cash out ${fmt(amount)} NEAR to ${p.owner}` : `Top up the bowl with ${fmt(amount)} NEAR from the jar`, amountNear: amount,
-      rows: [["From", `${p.petName}'s jar (${fmt(p.jarNear)} NEAR)`], ["To", toWallet ? p.owner : `${p.petName}'s bowl`], ["Arrives", "in about 2 days, when the validator releases it (about 4 if a payout is under way)"], ["Left in the jar", `${fmt(after)} NEAR`], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
+      rows: [["From", `${p.petName}'s jar (${fmt(p.jarNear)} NEAR)`], ["To", toWallet ? p.owner : `${p.petName}'s bowl`], ["Arrives", "in about 2 days, when the stake is released (about 4 if a payout is under way)"], ["Left in the jar", `${fmt(after)} NEAR`], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
       call: { contract: "pets", method: "unsave", args: { pet_id: "", amount: all ? "ALL" : toYocto(amount), to_wallet: toWallet }, deposit: p.isGuest ? "0" : "1", gas: "30000000000000" },
       warnings: [],
       facts: `${fmt(amount)} NEAR leaves the jar for ${toWallet ? "the owner's wallet" : "the bowl"}; it lands in about two days; ${fmt(after)} NEAR stays saved.`,

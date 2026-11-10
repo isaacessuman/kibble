@@ -14,7 +14,7 @@ import { useWallet } from "@/lib/wallet";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 import { markSeen } from "../pet/[id]/first-day";
 import type { Nft, Visitor } from "@/lib/visitors";
-import { W, H, SPRITE, SPEED, WANDER, PLACES, WATER, door, solid, placeById, NODES, NEXT, dist, nearestNode, routeTo, clear, toGround, unstickNode, RING, DINER_SIDE, ARENA_SIDE, hash, clamp, inside, blocked, placeAt, spawn, type PlaceId, type Place, type Body, type XY } from "@/lib/town-map";
+import { W, H, SPRITE, SPEED, WANDER, PLACES, WATER, door, solid, placeById, NODES, NEXT, dist, nearestNode, routeTo, clear, toGround, unstickNode, RING, DINER_SIDE, ARENA_SIDE, hash, clamp, inside, blocked, placeAt, spawn, type PlaceId, type Place, type Body, type XY, reactionFor } from "@/lib/town-map";
 import { fact } from "@/lib/guide-facts";
 
 /* Kibble Town, "Kibble Harbour" (Isaac, 3 Nov; the Clay Village grew into a harbour town with every place
@@ -72,20 +72,6 @@ function skyFor(d: Date) {
 /* Lamp posts traced over the painting; they glow from dusk. */
 const LAMPS: XY[] = [{ x: 395, y: 150 }, { x: 545, y: 235 }, { x: 770, y: 175 }, { x: 1055, y: 170 }, { x: 340, y: 355 }, { x: 615, y: 380 }, { x: 770, y: 380 }, { x: 1090, y: 380 }, { x: 255, y: 495 }, { x: 470, y: 460 }, { x: 630, y: 460 }, { x: 755, y: 460 }, { x: 1000, y: 470 }];
 /* Free reactions. A pet you pass says one line from its personality's table: no thought, no charge. */
-const REACTIONS: Record<string, string[]> = {
-  sleepy: ["*yawn* oh, hi {name}…", "mm, five more minutes…", "is it nap time yet, {name}?", "*stretches* …hello."],
-  grumpy: ["hmph. {name}.", "you're standing in my sun.", "fine. hello.", "don't touch my bowl."],
-  anxious: ["oh! {name}, you startled me.", "is everything alright? it is, right?", "did I leave my bowl somewhere…", "hi. sorry. hi."],
-  sage: ["ah, {name}. walk with me a moment.", "every riddle has a door.", "you are early, or I am late.", "patience, {name}."],
-  hype: ["{name}!! BEST DAY EVER!", "let's GO!", "did you see the arena today?!", "high paw, {name}!"],
-  poet: ["the light is kind today, {name}.", "a small hello, folded twice.", "I was counting clouds. lost count.", "walk softly; the lawn is listening."],
-  detective: ["{name}. where were you at noon?", "interesting. very interesting.", "I have my eye on the fountain.", "a clue, perhaps. carry on."],
-  cheeky: ["{name}! race you. loser buys kibble.", "I did not touch your bowl.", "psst. want to hear a secret?", "that's my sunny spot. was."],
-};
-function reactionFor(p: { personality?: string }, name: string) {
-  const list = REACTIONS[(p.personality ?? "").toLowerCase()] ?? ["hello, {name}.", "*nods*", "oh, {name}!", "hi there."];
-  return list[Math.floor(Math.random() * list.length)].replace("{name}", name);
-}
 const MEET_RADIUS = 66;
 const FOUNTAIN: XY = { x: 690, y: 325 };
 const GATE: XY = { x: 120, y: 625 };
@@ -858,6 +844,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           <span aria-hidden="true">{sky.night > 0.7 ? "🌙" : sky.evening > 0.4 ? "🌇" : "☀️"}</span>{sky.word} · {sky.time}<span className="tw-clock__n">{hungry ? `${hungry} need food` : `${pets.length} out`}</span><span className="tw-clock__hint">{dayDemo !== null ? "stop" : "play a day"}</span>
         </button>
         <div className="tw-tools">
+          <a className="tw-pill" href="/world">🏝️ Walk it in 3D</a>
           {mine.length > 0 && <button type="button" className="tw-pill" onClick={locate}>📍 Find my pet</button>}
           <button type="button" className="tw-pill" onClick={() => { setBring(null); setFindOpen((o) => !o); }} aria-expanded={findOpen} aria-controls="tw-find">🔎 Call a pet</button>
           {!myVisitor && <button type="button" className="tw-pill" onClick={() => void openBring()} aria-expanded={!!bring} aria-controls="tw-bring">⛵ Bring an NFT</button>}

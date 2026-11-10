@@ -50,6 +50,7 @@ export const LOOKS: LookDef[] = [
   { sku: "streak-bandana", kind: "earned", slot: "neck", price: "0", name: "Streak bandana", blurb: "Earned with a 7-day care streak. Never sold.", earnedBy: "7-day streak", finish: "matte" },
   { sku: "streak-collar", kind: "earned", slot: "neck", price: "0", name: "Streak collar", blurb: "Earned with a 30-day care streak. Never sold.", earnedBy: "30-day streak", finish: "gold" },
   { sku: "rivalry-ribbon", kind: "earned", slot: "head", price: "0", name: "Rivalry ribbon", blurb: "Earned by winning a weekly rivalry. Never sold.", earnedBy: "a weekly rivalry win", finish: "holo" },
+  { sku: "lamplighter", kind: "earned", slot: "frame", price: "0", name: "Lamplighter frame", blurb: "Earned by relighting every lamp in Kibble Isles. Never sold.", earnedBy: "finishing the Kibble Isles story", finish: "gold" },
   { sku: "circle-pin", kind: "earned", slot: "frame", price: "0", name: "Circle pin frame", blurb: "Earned when three friends in a pet's care circle feed it in the same week. Never sold.", earnedBy: "a care circle week", finish: "matte" },
   { sku: "rename", kind: "rename", price: "0.05", name: "New name", blurb: "Shown everywhere. Riddles are answered the same whatever the name.", finish: "matte" },
 ];

@@ -1,0 +1,67 @@
+import { createHmac } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../db", () => ({ getDoc: async () => null, putDoc: async () => undefined }));
+import { HEAR_FAR, decodePose, encodePose, petFromMeta, volumeAt, wantVoice } from "./live";
+import { adminClaims, playerClaims, signJwt } from "./live-token";
+import { REPORTS_TO_BAN, addReport, isBanned } from "./live-server";
+
+describe("positions between players", () => {
+  it("round-trips a position", () => {
+    const p = decodePose(encodePose({ x: -123.4, z: 88.2, heading: 2.5, moving: true }))!;
+    expect(p).toEqual({ x: -123.4, z: 88.2, heading: 2.5, moving: true });
+  });
+  it("drops anything malformed or off the map", () => {
+    expect(decodePose(new Uint8Array(6))).toBe(null);
+    expect(decodePose(new Uint8Array(8))).toBe(null);
+    expect(decodePose(encodePose({ x: 3000, z: 0, heading: 0, moving: false }))).toBe(null);
+    const bad = encodePose({ x: 0, z: 0, heading: 0, moving: false }); bad[6] = 9;
+    expect(decodePose(bad)).toBe(null);
+  });
+  it("reads a pet only from well-formed metadata", () => {
+    expect(petFromMeta('{"id":"7","name":"Mo","species":"cat"}')?.name).toBe("Mo");
+    expect(petFromMeta("not json")).toBe(null);
+    expect(petFromMeta('{"id":7}')).toBe(null);
+    expect(petFromMeta(undefined)).toBe(null);
+  });
+});
+
+describe("hearing someone", () => {
+  it("fades with distance and is silent at the far edge", () => {
+    expect(volumeAt(3)).toBe(1); expect(volumeAt(HEAR_FAR)).toBe(0); expect(volumeAt(200)).toBe(0);
+    expect(volumeAt(20)).toBeLessThan(1); expect(volumeAt(20)).toBeGreaterThan(volumeAt(30));
+  });
+  it("doesn't flicker at the edge of range", () => {
+    expect(wantVoice(47, false)).toBe(false); expect(wantVoice(47, true)).toBe(true); expect(wantVoice(60, true)).toBe(false);
+  });
+});
+
+describe("a join token", () => {
+  it("lets a player send a microphone and nothing else, for one room", () => {
+    const c = playerClaims("key", "a.near", "Mo", "{}", 1000);
+    expect(c.video.canPublishSources).toEqual(["microphone"]);
+    expect(c.video.canUpdateOwnMetadata).toBe(false);
+    expect(c.video).not.toHaveProperty("roomAdmin");
+    expect(c.exp).toBeGreaterThan(c.nbf);
+    expect(adminClaims("key", 1000).exp - 1000).toBeLessThanOrEqual(60);
+  });
+  it("is a correctly signed HS256 JWT", () => {
+    const [h, b, s] = signJwt({ sub: "x" }, "secret").split(".");
+    expect(JSON.parse(Buffer.from(h, "base64url").toString())).toEqual({ alg: "HS256", typ: "JWT" });
+    expect(s).toBe(createHmac("sha256", "secret").update(`${h}.${b}`).digest("base64url"));
+  });
+});
+
+describe("reports", () => {
+  it("takes someone off voice only after three different people report them", () => {
+    let r = addReport(null, "a", 1000); r = addReport(r, "a", 1001);
+    expect(r.by).toEqual(["a"]);
+    for (let i = 1; i < REPORTS_TO_BAN; i++) { expect(isBanned(r, 1002)).toBe(false); r = addReport(r, `p${i}`, 1002); }
+    expect(isBanned(r, 1003)).toBe(true);
+  });
+  it("lets a ban run out and old reports lapse", () => {
+    const r = { by: [], at: 0, bannedUntil: 5000 };
+    expect(isBanned(r, 4000)).toBe(true); expect(isBanned(r, 6000)).toBe(false);
+    expect(addReport({ by: ["a", "b"], at: 0 }, "c", 200_000_000).by).toEqual(["c"]);
+  });
+});

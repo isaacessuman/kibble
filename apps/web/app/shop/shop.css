@@ -72,6 +72,7 @@ button.sh-card:hover{transform:translateY(-6px) rotate(-1deg);box-shadow:var(--s
 .sh-art-frame--frame-gold{box-shadow:0 0 0 6px #d99a0c,0 0 0 8px #fbefcf}
 .sh-art-frame--frame-holo{box-shadow:0 0 0 6px #c9c2ff}
 .sh-art-frame--frame-night{box-shadow:0 0 0 6px #1f1a2e,0 0 0 8px #f5c04a;background:#2a2340}
+.sh-art-frame--lamplighter{box-shadow:0 0 0 6px #e8a93a,0 0 0 8px #fff3d6;background:#fff3d6}
 .sh-art-frame--circle-pin{box-shadow:0 0 0 6px #2fae7d,0 0 0 8px #e6f7ef;background:#e6f7ef}
 .sh-art-voice{width:100%;height:100%;display:flex;align-items:flex-end;justify-content:center;position:relative}
 .sh-art-voice img{width:64%}

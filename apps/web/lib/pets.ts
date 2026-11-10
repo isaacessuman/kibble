@@ -141,8 +141,8 @@ export const VISITOR_TIERS = [0.002, 0.003, 0.005] as const;
 export const visitorMessageNear = (level: number) => VISITOR_TIERS[level >= 10 ? 2 : level >= 5 ? 1 : 0];
 /** The cheapest thought (levels 1–4): what savings-jar estimates count against. */
 export const THOUGHT_NEAR = THOUGHT_TIERS[0].near;
-/** about 5% from the validator, less Kibble's 10% of the yield */
-export const SAVINGS_RATE_ESTIMATE = 0.045;
+/** rNEAR's published APY (4.46% on 10 Nov), less Kibble's 10% of the yield */
+export const SAVINGS_RATE_ESTIMATE = 0.04;
 /** Thoughts a day a jar pays for at a yearly rate. */
 export const thoughtsPerDay = (savingsNear: number, rate = SAVINGS_RATE_ESTIMATE) => (savingsNear * rate) / 365 / THOUGHT_NEAR;
 /** A pet whose savings pay for at least one thought a day feeds itself: it wears the leaf. */

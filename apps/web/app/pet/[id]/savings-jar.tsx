@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import { Button, Strip } from "@/components/kibble";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
-import { THOUGHT_NEAR, thoughtsPerDay } from "@/lib/pets";
+import { SAVINGS_RATE_ESTIMATE, THOUGHT_NEAR, thoughtsPerDay } from "@/lib/pets";
 import { savingsRefusal } from "@/lib/savings-pages";
 
-/* The savings jar (Endow A): part of the bowl, staked with a NEAR validator, earning for the pet.
+/* The savings jar (Endow A): part of the bowl, staked through rNEAR (since 10 Nov), earning for the pet.
    The jar fills toward the line where its yield pays for a thought a day; past it the pet feeds
    itself and wears the leaf. Saving and withdrawing are the owner's wallet calls (`save`,
    `unsave` on pets.kibble.near, 1 yoctoNEAR each). Hidden on a contract without savings. */
@@ -150,7 +150,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
           <div className="kb-jar__scale"><span>{mode === "save" ? fmt(minSave) : "0.01"}</span><span>{mode === "save" ? `bowl: ${fmt(bowlNear)} NEAR` : `saved: ${fmt(saved)} NEAR`}</span></div>
           <div className="kb-jar__proj">
             <b>{after > 0 ? `About ${fmt(after * rate, 2)} NEAR a year, or ${fmt(thoughtsPerDay(after, rate))} thoughts a day at ${THOUGHT_NEAR} NEAR each.` : "The jar will be empty."}</b>
-            <span className="small">{data.measured ? `At last week's rate, ${fmt(rate * 100, 1)}% a year.` : "An estimate at about 4.5% a year: NEAR staking's 5%, less Kibble's 10% of the yield. The real rate shows here after the first week."} {mode === "unsave" ? "Validators release it in about two days, or about four if a cycle is already under way." : "It starts earning from the next count, within about two days."}</span>
+            <span className="small">{data.measured ? `At last week's rate, ${fmt(rate * 100, 1)}% a year.` : `An estimate at about ${fmt(SAVINGS_RATE_ESTIMATE * 100, 1)}% a year: what rNEAR pays, less Kibble's 10% of the yield. The real rate shows here after the first week.`} {mode === "unsave" ? "Validators release it in about two days, or about four if a cycle is already under way." : "It starts earning from the next count, within about two days."}</span>
           </div>
           {leavesTooLittle && <span className="small">A jar keeps at least 1 NEAR: take back {fmt(Math.max(0, saved - MIN_JAR))} NEAR or less, or all {fmt(saved)}.</span>}
           {mode === "save" && saved === 0 && <span className="small muted">A new jar starts at 1 NEAR.</span>}

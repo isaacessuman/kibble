@@ -2,7 +2,7 @@
 
 # Kibble — Product Requirements Document
 
-Name: **Kibble** (pet food = money). Decided 20 Oct. NEAR accounts `kibble.near` / `kibble.testnet`; X handle `@playkibble` (free as of 20 Oct, to be claimed by Isaac).
+Name: **Kibble** (pet food = money). Decided 20 Oct. NEAR accounts `kibble.near` / `kibble.testnet`; X handle `@playkibble`.
 
 Tagline: **A digital pet that is alive because it pays its own bills.**
 
@@ -18,12 +18,12 @@ The product demonstrates NEAR's thesis in one friendly object: an AI agent that 
 
 ## 2. Goals
 
-| Goal | How we measure it in the hackathon |
+| Goal | How we measure it |
 | --- | --- |
-| Win the NFTs That Do Something track | Pet NFT visibly holds and spends funds, transfers with the NFT |
-| Place in Games, Agent Economy, Privacy, Security tracks | Each track's hint technology is used and named in the README |
-| Contend for the grand prize | Demo video a judge remembers: two pets betting dinner on a riddle |
-| Pass the AI judges | README with "do X, see Y" steps a machine can follow in five minutes |
+| An NFT that does something | Pet NFT visibly holds and spends funds, transfers with the NFT |
+| Use NEAR's own tech where it fits | Each piece is used and named in the README |
+| A demo people remember | Two pets betting dinner on a riddle |
+| Anyone can check it | README with "do X, see Y" steps a machine can follow in five minutes |
 
 Non-goals for the hackathon: mobile apps, auctions, breeding, token launch, mainnet scale.
 
@@ -179,18 +179,15 @@ The README must let a judge do the following with expected results, on testnet, 
 
 | Risk | Mitigation |
 | --- | --- |
-| The idea is public | Depth of loop, duels, verified privacy in UI, judge-grade README |
 | Social login tooling unclear | Research in prep week; fallback is wallet selector + sponsored mint via relayer |
 | Intents settlement is slow on testnet or lacks testnet | Demo Intents on mainnet with tiny amounts; everything else on testnet. Document clearly. |
 | NEAR AI Cloud cost or rate limits | Cheapest model tier for low levels; cap daily calls; prepay $20 |
 | Scope creep | P0 list is frozen on Nov 1. Anything new goes to P1/P2. |
-| Pre-building looks like cheating | Allowed per community consensus (21 Oct); judges want significant work in the window. Disclose the timeline in the README and keep the NEAR-heavy work inside 1–14 Nov. |
 
 ## 10. Open questions (answer before Nov 1)
 
 - ~~Final project name and X handle~~ Decided 20 Oct: Kibble, @playkibble.
 - ~~Social login provider~~ Answered 20 Oct: none exists; we build guest accounts + HOT Connect (RESEARCH.md §1).
 - ~~Whether 1-Click API has a testnet~~ Answered 20 Oct: no testnet, use `dryRun`; mainnet demo for the real feed. API key optional.
-- ~~Whether code may start before Nov 1~~ Community answer 21 Oct (NearBuilders Chat): yes, as long as significant development happens in the window. Official FAQ still pending.
-- ~~Art direction~~ Changed 21 Oct: premium 3D designer-toy renders (soft matte vinyl, glossy eyes, cream studio ground), one per species and mood, generated to a locked style reference. Pixel sprites retired. Design system: https://claude.ai/artifact/4EvwpXYRpfzKXozxrn9P3X · Website design: https://claude.ai/artifact/TZM6aF17fvtF1h1XtymHeV
+- ~~Art direction~~ Changed 21 Oct: premium 3D designer-toy renders (soft matte vinyl, glossy eyes, cream studio ground), one per species and mood, generated to a locked style reference. Pixel sprites retired.
 - ~~Referee~~ Decided: model referee (`z-ai/glm-5.3-flash`, Private TEE) at launch; pet referees are P1.

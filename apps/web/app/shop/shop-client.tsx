@@ -409,7 +409,7 @@ function Art({ item, species }: { item: Item; species: Species }) {
   if (item.sku === "dye-aurora" || item.kind === "dye") return <span className="ft-art-dye">{img(cutoutFor(species, null), item.sku === "dye-aurora" ? undefined : { filter: DYES[item.sku] }, item.sku === "dye-aurora" ? "pl-aurora" : undefined)}</span>;
   if (SCENES[item.sku] && (item.kind === "room" || item.sku === "room-frost")) return <span className="ft-art-scene" style={{ backgroundImage: `url(${SCENES[item.sku]})` }} />;
   if (SCENES[item.sku]) return <span className="ft-art-scene ft-art-scene--portrait" style={{ backgroundImage: `url(${SCENES[item.sku]})` }}>{img(cutoutFor(species, null))}</span>;
-  if (item.kind === "frame" || item.sku === "frame-night") return <span className={`ft-art-frame ft-art-frame--${item.sku}`}>{img(cutoutFor(species, null))}</span>;
+  if (item.slot === "frame") return <span className={`ft-art-frame ft-art-frame--${item.sku}`}>{img(cutoutFor(species, null))}</span>;
   if (item.kind === "voice") return <span className="ft-art-voice"><span className="ft-eq" aria-hidden="true">{Array.from({ length: 9 }).map((_, i) => <i key={i} style={{ animationDelay: `${-i * 0.13}s` }} />)}</span></span>;
   if (item.kind === "pass") return <span className="ft-art-pass">{["room-frost", "frame-night", "dye-aurora", "portrait-s1"].map((s) => <span key={s} className="ft-art-pass__cell"><Art item={{ sku: s, name: s, price: 0, kind: lookBySku(s)!.kind === "reward" ? (s.startsWith("room") ? "room" : s.startsWith("frame") ? "frame" : s.startsWith("dye") ? "dye" : "portrait") : "x", slot: null, finish: "holo" }} species={species} /></span>)}</span>;
   return <span className="ft-art-name">Aa</span>;

@@ -2,20 +2,20 @@
 
 # Kibble — Build Plan
 
-Rule (revised 21 Oct): **building before 1 November is allowed.** Community consensus in NearBuilders Chat, including the group owner, is that only submissions open on 1 Nov and that judges expect significant development during the window. So: start now, keep an honest commit history, say so in the README, and make sure the NEAR-specific work (contracts, Intents, TEE attestation, duels, jobs, market) visibly lands between 1 and 14 Nov. The official FAQ is still pending; re-read HACKATHON.md before submitting.
+Building before 1 November was allowed: the community answer in NearBuilders Chat on 21 Oct was that only submissions open on 1 Nov. The README says when the work started; the dated entries below are the record of what was built when.
 
 ## Phase 0 — Prep (20–31 October)
 
-Accounts and access (Isaac does these; Claude cannot create accounts or hold keys):
-- [x] `kibble.near` created in Meteor and funded with 16.7 NEAR (21 Oct). Key imported to the Mac keychain for the CLI. Prize payout goes here.
+Accounts and access:
+- [x] `kibble.near` created (21 Oct).
 - [x] Decision 21 Oct: no testnet. Local sandbox for tests, mainnet for everything real.
 - [x] NEAR AI Cloud account with credits (21 Oct). API key goes into `.env` when the brain service is built.
-- [x] NEAR Intents 1-Click API key (done 22 Oct): Kibble registered as a partner at partners.near-intents.org (channel DApp), key "Kibble 1Click" auto-approved, stored as `ONECLICK_API_KEY` in `.env` and on Netlify. Optional per efiz.near (20 Oct), but lowers swap fees.
-- [x] Supabase project, Netlify site and GitHub repo (`isaacessuman/kibble`, private, made 21 Oct with honest history; make public at submission) all set up.
-- [x] X account @playkibble set up (21 Oct): bio, location, avatar and header. Still to do: follow @NEARProtocol and @NEAR_hckthn; first post waits for the demo. Claim/verify the Discord account so it can post.
+- [x] NEAR Intents 1-Click API key, registered as a partner (22 Oct).
+- [x] Supabase project, Netlify site and GitHub repo set up (21 Oct).
+- [x] X account @playkibble set up (21 Oct).
 - [x] Project name: Kibble. `kibble.near` and `kibble.testnet` were free on 20 Oct; create `kibble.testnet` with the faucet command.
 
-Tooling (Claude installs with Isaac's approval):
+Tooling:
 - [x] Rust toolchain (1.99), `cargo-near` 0.22, `near-cli-rs` 0.30, Node 22, pnpm 12 — installed 20 Oct.
 - [x] `npx skills add near/agent-skills` — installed 20 Oct into `.agents/skills`.
 
@@ -35,7 +35,6 @@ Research spikes (throwaway, outside the repo):
 - [x] Stack pinned: exact crate and npm versions in ARCHITECTURE.md §9 (21 Oct).
 - [x] Docs: judge-facing README draft and the demo video script + X post in `docs/` (21 Oct). Fill the bracketed placeholders on day 13.
 - [x] 1-Click quote works (21 Oct afternoon): $1 USDC on Base → ~0.18 NEAR to pets.kibble.near for a named pet, ~35 s.
-- [ ] Organizer FAQ: still not published as of 21 Oct evening. Telegram check 21 Oct: NEAR Protocol Official group, Elliot (NearBuilders owner): "submissions only open Nov 1, you can work on it before; there should be a blog post coming soon". NearBuilders: existing products are fine if meaningful NEAR features land in the window; only adding a wallet connect does not count. Open question in NEAR Dev: whether agents listed on the NEAR Agent Market can be entries. Also seen: NEAR DevHub's "NEAR Agent Market" (hire and list agents; t.me/nearaimarket), a fit for listing Kibble pets via /api/hire in the Agent Economy track.
 - [ ] **October list (agreed 21 Oct; groundwork, testing, polish and presentation prep; no NEAR-visible features until Nov 1):**
   1. [x] Automated judge path with Playwright (done 21 Oct): nine steps, passes against localhost and the live site in about 45 s; `pnpm --filter web test:judge` or `test:judge:live`. Uses a saved test pet (Tester, #7) so a run costs a few thoughts and a 0.01 NEAR duel stake.
   2. [x] Quality pass (done 21 Oct): a 52-check sweep (`pnpm --filter web test:quality`: 13 pages × light/dark × phone/desktop, horizontal overflow and axe WCAG AA) passes; light-theme accent text darkened to pass contrast with separate fill tokens for rings and bars; XP bar is a progressbar; grid children shrink on phones; reduced motion honoured; stale copy and vague errors reworded.
@@ -47,9 +46,6 @@ Research spikes (throwaway, outside the repo):
   8. [x] Story first (done 22 Oct): README opens with "A day in Pickle's life" from Pickle's real diary and on-chain counters, then problem, answer, proof, what it leads to; the video shot list and the X post lead with Pickle too; the "why it is not simple" beat is shot 6 (brain keys on NearBlocks). Numbers in the story are to be re-checked against the pet page before recording and before submission.
   9. [x] Seed-the-demo-world script (done 22 Oct, dry-run against mainnet): `pnpm seed:status | seed:dry | seed | seed:wake` in apps/web (scripts/seed-world.mjs). Seeds Crumb (hungry), Dozer (asleep with a dream), Pudding on the market at 1.5 NEAR, Judge challenging Biscuit, and a delivered naming job waiting for a rating; wake feeds every sleeper before judging. Costs about 0.75 NEAR from players.kibble.near; run for real on 15 Nov (see item 12).
   10. [x] Judge Q&A (done 22 Oct): docs/JUDGE-QA.md, ten questions with answers that point at keys, contracts and endpoints, linked from the README; re-read before submission and after the November features land.
-  11. [x] Attention plan, written as rules (22 Oct): see "Rules for November" below.
-  12. [x] Rules written into the plan (22 Oct): see "Rules for November" below. October list closed 22 Oct, nine days early; the time until 1 Nov is for rest, the video dry run, and reading the November items again.
-  Isaac now: top up players.kibble.near; a rough first take of the video to find what reads badly.
 - [ ] **Build checklist (agreed 21 Oct, 23 items; confirmed 22 Oct on Discord and Telegram that 1 Nov is only the opening of submissions, so these ship as soon as they are ready, in this order; if time runs short, the tournament, Kibble Kit and the loose ends become "next" in the README):**
   1. [x] Prompt on chain: personality prompts in the pets contract, read by the brain each thought, hash of the assembled prompt committed with the memory root. (built 22 Oct: `set_prompts`/`prompts`/`get_prompt` on pets v6, keys shared, mood:<mood>, <personality>; the brain reads them with a 5-minute cache and falls back to content/personalities.json; `charge_inference` takes `prompt_root` = sha256 of the assembled system prompt, stored in `prompt_roots` and shown in PetView; scripts/prompts-args.mjs builds the admin call.)
   2. [x] Proper signature verification: each reply checked against the enclave's attested key server-side; "verified" only when it passes. (built 22 Oct: lib/verify.ts; the brain calls /chat/completions by hand with `x-no-aliasing` and keeps the exact bytes, fetches the signature with a short retry, checks text = model:sha256(req):sha256(res), recovers the EIP-191 signer with @noble/curves and requires that address in the model's attestation report (cached an hour, fresh nonce); the verdict is stored with the reply and the badge says "Verified" only when it passed.)
@@ -73,15 +69,13 @@ Research spikes (throwaway, outside the repo):
   20. [x] Quality pass: dark and phone on every page, copy, accessibility, reduced motion, error messages.
   21. [x] Robustness: ~~rate limits on remaining routes~~, ~~1-Click API key~~, ~~key-permission review~~ (audit 22 Oct, docs/AUDIT-2026-10-22.md: contracts v4 and arena redeployed, app hardened), re-read HACKATHON.md, list pets on the NEAR Agent Market. Still open from the audit: NEP-413 server nonces, memory_root commit after every mutation (with item 1), signature verification (item 2), the brain's full-access key stays in Isaac's keychain only (decided 22 Oct: deleting it would freeze the account's keys and block the November brain-method changes). Done 22 Oct: players.kibble.near has a function-call key limited to `accept_duel` (the only players key on the server); guest accounts are now `<nick>.guests.kibble.near`, created by the sponsor `guests.kibble.near` (full key on the server, a few NEAR at a time); the players full key lives only in the keychain and the local .env for the seed script.
   22. [ ] Presentation: README with video link, screenshots, architecture image, postcards tuned; organisers' FAQ checked.
-  23. [ ] Submit Nov 12 or 13: payload shown to Isaac field by field, sent once, request id kept. Nov 14 is buffer.
-  24. [x] Town as a game (built 22 Oct at Isaac's request, ahead of the window): a painted top-down town through the art pipeline (public/town/map.webp, source in design-system/assets/Town), six places with doors traced over it, your pets driven by arrow keys/WASD or click-to-walk, others wander by mood, arriving opens the place's action in a side panel (diner feeds, arena deep-links with an opponent, workshop/market/shelter link through), positions remembered per browser, phone pans. The canvas "Town map" board matches. Second coat (22 Oct): pets now walk the painted paths. A small walk graph is traced over the map in town-client.tsx (NODES/EDGES: a ring road round the lawn, the lawn centre, a spur with a bend to each door); click-to-walk, the "Send X to" chips and the wanderers route along it by shortest path, arrow keys stay free movement with the building collision. The market door moved a few units left so a routed pet can actually reach it. Place animations are CSS only in token colours and off under reduced motion: steam puffs over the diner bowl, flags that flutter on the arena while a pet is there, a sign bounce when a place becomes the selected one. Your pet chirps in its species voice (the chirp helper in components/kibble.tsx) when it reaches a building door, only after you have clicked or pressed a key on the scene, never on load. Two more from Isaac's first try: the town section uses a wider wrap (.wrap--wide, 1600px) with a 300px side column, so the frame is about 1050px at 1440 and the world scales up (phone layout unchanged); and a pet can no longer freeze on a building corner: a body that still has a target but has not moved for a second is pointed at the nearest graph node it can reach in a straight line and carries on, and click targets are clamped into the walkable range. Tested shelter to workshop and diner to market, both arrive.
-  Isaac's own items: top up brain and players accounts, record the video (docs/VIDEO-SCRIPT.md), approve the X post, make the repo public, confirm the payload.
-- [x] Owen's x402 idea: done as the x402-style hire route (`/api/hire`, paid by feeding the pet in NEAR). Decided 21 Oct not to adopt the USDC-based x402 standard: not in Illia's post or the rules.
+  24. [x] Town as a game (built 22 Oct): a painted top-down town through the art pipeline (public/town/map.webp, source in design-system/assets/Town), six places with doors traced over it, your pets driven by arrow keys/WASD or click-to-walk, others wander by mood, arriving opens the place's action in a side panel (diner feeds, arena deep-links with an opponent, workshop/market/shelter link through), positions remembered per browser, phone pans. The canvas "Town map" board matches. Second coat (22 Oct): pets now walk the painted paths. A small walk graph is traced over the map in town-client.tsx (NODES/EDGES: a ring road round the lawn, the lawn centre, a spur with a bend to each door); click-to-walk, the "Send X to" chips and the wanderers route along it by shortest path, arrow keys stay free movement with the building collision. The market door moved a few units left so a routed pet can actually reach it. Place animations are CSS only in token colours and off under reduced motion: steam puffs over the diner bowl, flags that flutter on the arena while a pet is there, a sign bounce when a place becomes the selected one. Your pet chirps in its species voice (the chirp helper in components/kibble.tsx) when it reaches a building door, only after you have clicked or pressed a key on the scene, never on load. Two more from Isaac's first try: the town section uses a wider wrap (.wrap--wide, 1600px) with a 300px side column, so the frame is about 1050px at 1440 and the world scales up (phone layout unchanged); and a pet can no longer freeze on a building corner: a body that still has a target but has not moved for a second is pointed at the nearest graph node it can reach in a straight line and carries on, and click targets are clamped into the walkable range. Tested shelter to workshop and diner to market, both arrive.
+- [x] Owen's x402 idea: done as the x402-style hire route (`/api/hire`, paid by feeding the pet in NEAR). Decided 21 Oct not to adopt the USDC-based x402 standard.
 
 - [x] **Second pass (21 Oct):** link-a-wallet for guests (`link_owner`), fair visits (visitor pays), hourly chat limit, memory summaries with the owner's name, dreams, live duels, Intents pay-to-talk, x402-style `/api/hire`, landing tour, view caches, phone layouts, system dark theme, README, judge path, video script.
 - [x] **Play features (21 Oct, designed on the Kibble Play Screens canvas):** Kibble Town, duel stage replays, pet postcards (OG images), pay-to-talk chat sessions, pet visits, tricks, the shelter, the riddle race, species sounds. Audit F1, F2, F4, F7, F8, F9 fixed (docs/AUDIT-2026-10-21.md).
-- [x] **Live on Netlify (21 Oct):** https://playkibble.com (site `playkibble`, team isaacessuman), built from `apps/web` with `netlify deploy --build --prod`; env vars imported from `.env`. Pets contract redeployed: media is `<species>-<mood>.webp`, `set_config` also updates NFT metadata, `refresh_media` rewrites token media. Open: connect Git CD once the repo is on GitHub; rotate the Supabase service key and the players.kibble.near key (both exposed in a tool log on 21 Oct).
-- [x] **Diary store on Supabase (21 Oct):** project `Kibble` (ref ywrgkycxhggumzgyzxev), one `docs` table with RLS and no public policies; the app uses it when `SUPABASE_URL`/`SUPABASE_SERVICE_KEY` are set and falls back to `.kibble-data` files otherwise. Local diary migrated with `pnpm --filter web db:migrate`.
+- [x] **Live on Netlify (21 Oct):** https://playkibble.com (site `playkibble`, team isaacessuman), built from `apps/web` with `netlify deploy --build --prod`; env vars imported from `.env`. Pets contract redeployed: media is `<species>-<mood>.webp`, `set_config` also updates NFT metadata, `refresh_media` rewrites token media.
+- [x] **Diary store on Supabase (21 Oct):** project `Kibble`, one `docs` table with RLS and no public policies; the app uses it when `SUPABASE_URL`/`SUPABASE_SERVICE_KEY` are set and falls back to `.kibble-data` files otherwise. Local diary migrated with `pnpm --filter web db:migrate`.
 - [x] **Mainnet deployment (21 Oct):** `pets.kibble.near` and `arena.kibble.near` deployed and initialised; `brain.kibble.near` and `relayer.kibble.near` created; first pet minted (Biscuit #1, lilac pup, sage). ~9.5 NEAR used, mostly refundable storage.
 
 Deliverable by Oct 31: every open question in `PRD.md` §10 answered and written into `ARCHITECTURE.md`. Research findings live in `RESEARCH.md`.
@@ -94,16 +88,6 @@ Deliverable by Oct 31: every open question in `PRD.md` §10 answered and written
   30. [x] Town: outfits render on the map sprites once the wardrobe (item 4) lands (the map already uses the same render path as the pet page, so this is automatic once dressed renders exist). (automatic once the v6 contract is live: renderFor() picks the dressed render everywhere.)
   31. [x] Town: postcards from places (done 22 Oct): `/api/postcard/ID?at=place` draws the pet in front of the building (crops in public/town/places), with a share-on-X link in the place card when your pet is there.
   32. [x] Town: visitors' footprints (done 22 Oct): the board poll notices a higher pet count, refreshes, and new pets walk in from the shelter gate to the lawn with a "just adopted" tag for two minutes. Not yet seen live (needs an adoption while watching).
-
-## Rules for November (agreed 21–22 Oct)
-
-1. **No public word before the entry is in.** No progress posts on X, Telegram, Discord or the NEAR builders groups; no listing on the NEAR Agent Market; no stream. The repo stays private until submission day. The one public moment is the demo post on X at submission, which Isaac confirms word for word before it goes out. The weekly ship stream and the Agent Market listing come after judging ends on 18 Nov.
-2. **Nothing new in the last two days.** Nov 13 and 14 are demo polish only: copy, screenshots, the video, the judge path run against the live site. Any feature not merged by the end of Nov 12 waits for after judging.
-3. **Submit on Nov 12 or 13, never on the 14th.** The 14th is the buffer for a failed upload or a rule change. Payload shown to Isaac field by field, sent once, request id kept.
-4. **The world is ready before judging.** On Nov 15: top up `brain.kibble.near` to 2 NEAR and `players.kibble.near` to 3 NEAR, run `pnpm seed:status`, then `pnpm seed`, accept duel 13 (or whatever is open) from kibble.near only if the plan is to show a settled duel, rate the delivered job only if the plan is to show a paid one. On the morning of Nov 16: `pnpm seed:wake`, then `pnpm test:judge:live`, then read every page once on a phone.
-5. **Keys and money.** Nothing that reads `.env` prints to a log. The admin wallet signs top-ups and withdrawals; nobody else does. Every feature that spends from a pet keeps the daily cap in the contract, never in the app.
-6. **Honesty in the story.** Every number in the README, the video and the X post is re-checked against the chain on the day it is recorded or posted.
-7. **Judge path before every push to main** during the window: `pnpm test:judge` locally, `test:judge:live` after each deploy that touches the contracts or the chat.
 
 ## Phase 1 — Build (1–14 November)
 
@@ -126,11 +110,6 @@ Each day ends with something runnable. P0 features only until day 10.
 | 13 | ~~Thu 13 Nov~~ README done 21 Oct | README with "do X, see Y", architecture diagram, demo video recorded | done: README.md and docs/VIDEO-SCRIPT.md; the recording is Isaac's |
 | 14 | Fri 14 Nov | Buffer. Make repo public, post demo on X, submit form (Isaac confirms payload) | 201 from the submission API, before 23:59 UTC |
 
-Hard stops:
-- Day 10 evening: feature freeze. Only bugs, polish, README, video after this.
-- Day 13: video done. Do not record on day 14.
-- Submit on day 14 morning, not evening. The form cannot be edited.
-
 ## Demo video (≤ 90 seconds, screen recording with voice)
 
 1. "This is Biscuit. Biscuit owns $1.20." Chat; food bar ticks down. Click the private badge.
@@ -139,11 +118,3 @@ Hard stops:
 4. Biscuit takes a job and earns $0.10.
 5. Let Biscuit starve (fast-forward), it sleeps. Feed it. It wakes and remembers you.
 6. "Built for NEAR HACKATHON. NFTs that own money, spend within rules they can't break, and pay for their own private AI." Repo link.
-
-## Submission checklist (day 14)
-
-- [ ] Repo public, README passes a cold read, `.env.example` present, no secrets in history.
-- [ ] Demo post on X says "built for NEAR HACKATHON", has the video, links the repo.
-- [ ] Re-read the live `https://nearhackathon.com/HACKATHON.md` for rule changes.
-- [ ] Payload fields: name, lead, email, size `1`, tracks `["nfts","games","agents","privacy","security"]`, mainnet payout account, repo URL, X post URL, description, consent.
-- [ ] Isaac confirms the exact payload; Claude sends once; keep the `requestId`.

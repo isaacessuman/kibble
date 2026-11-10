@@ -564,6 +564,25 @@ export async function writeLetter(pet: PetView, m: PetMemory, owner: string | un
   return text;
 }
 
+/** A line of the Kibble Isles story in the pet's own words, from what it really remembers. Free, like a letter, once per chapter per pet (lib/world/story-server.ts). */
+export async function writeStoryBeat(pet: PetView, m: PetMemory, owner: string | undefined, happened: string): Promise<string | null> {
+  const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+  const you = owner ?? "your owner";
+  const r = await ai().chat.completions.create({
+    model: modelFor(1),
+    messages: [
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet in a small game, walking beside ${you} through a story. Personality: ${p.name}. ${p.prompt} Say one or two short sentences to them, in your own first-person voice, about what just happened, and tie it to one real thing you remember about them or your life, if there is one. Invent no facts about them. No lists, no quotes, nothing about being an AI. Under 45 words.` },
+      { role: "user", content: `What just happened: ${happened}. What I remember: ${m.summary || "not much yet, we've only just met"}. Lately: ${m.events.slice(-5).map((e) => e.text).join(" ") || "a quiet few days"}.` },
+    ],
+    max_tokens: 110,
+    temperature: 0.8,
+    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+  });
+  const text = r.choices[0]?.message?.content?.trim().replace(/^["“]|["”]$/g, "");
+  if (!text || text.length < 12 || /^(the task|task:|key details|here is|sure)/i.test(text)) return null;
+  return text;
+}
+
 /** An errand, explained by the pet before the owner signs (Errands, 2 Nov). Free, like a letter: the pet
     says what the plan says and nothing else; every number comes from `facts` (lib/errand-plan.ts). */
 export async function explainErrand(pet: PetView, m: PetMemory | null, plan: { title: string; facts: string }): Promise<string | null> {

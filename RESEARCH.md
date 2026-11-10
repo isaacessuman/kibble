@@ -72,40 +72,11 @@ Attestation: `GET /v1/attestation/report?model=…` (needs API key, free). Every
 
 ## 5. Other things learned
 
-- **Wallet for the prize account:** use Meteor Wallet, HOT Wallet, or a near.com passkey account. Not MyNearWallet (sunset 31 Oct).
 - **near-kit** has a sandbox for tests (`near-workspaces` under the hood) and typed contract wrappers; use it for the brain service and tests. `near-api-js` v7 remains the lower-level fallback.
 - **NEP-171 enumeration** is needed for marketplaces and our leaderboards; `near-contract-standards` provides it.
 - 1-Click also offers `confidentiality: "basic"` for private swaps. Not needed for v1, but it is a one-line flag and a nice mention for the Privacy track.
 
-## Discord notes (21 Oct)
-
-- NEAR team (efiz.near) says an official blog/FAQ answering the rules questions is "coming soon". Watch @NEAR_hckthn and #dev-chat daily.
-- Moderator Yuen recommends the NEAR connector (`@hot-labs/near-connect`) for all wallet logins; confirms our choice.
-- NEAR devs are more responsive on Telegram: https://t.me/neardev and https://t.me/nearbuilderschat. Use these for technical blockers during the build.
-- Unanswered but relevant: are testnet-only projects eligible? Mitigation: we can deploy the whole game to mainnet for the demo for a few dollars if required.
-
-## Open questions remaining
-
-- Whether code may start before 1 Nov (asked in NEAR Discord 20 Oct; organizers say a blog with answers is coming).
-- Whether testnet-only deployments are eligible (asked by others 21 Oct; unanswered).
-- Whether the grand prize can stack with a track prize, KYC, and the NEAR/USD rate for prizes (asked by others; unanswered).
-- Final project name and X handle.
-- Art direction and source of the pet art.
-- Whether the organizers provide NEAR AI Cloud credits (someone asked in Discord; no answer yet).
-
-
 ## Design assets (21 Oct)
 
-- Design system: https://claude.ai/artifact/4EvwpXYRpfzKXozxrn9P3X (Kibble: tokens.json, README brand book, components Button/KibbleBar/Badge/PetCard/ChatBubble/StatTile/Nav/Strip, cover, assets/Pets).
-- Website design canvas: https://claude.ai/artifact/TZM6aF17fvtF1h1XtymHeV (Landing, Adopt, Pet home, Feed sheet, Arena, Jobs, Market, Leaderboard, Public profile, phone view).
-- Pet renders: generated with Nano Banana Pro at 2k, reference-locked to the cat for style; 0.25 credits each on Isaac's account. Source PNGs in `design-system/project/assets/Pets/`.
+- Pet renders: generated with Nano Banana Pro at 2k, reference-locked to the cat for style. Source PNGs in `design-system/project/assets/Pets/`.
 - NEAR brand: the real NEAR wordmark came from docs.near.org's own logo files; the pixel N hackathon mark from nearhackathon.com; NEAR AI logos and the published palette (Black #000000, Off-White #EEEEEB, Blue #0091FD, Sky #83DCFF) from near.ai/brand. No official NEAR Protocol brand-kit page was found; near.org itself uses #000000 and #F2F1E9. Files in `design-system/project/assets/NEAR/`.
-
-## Telegram notes (21 Oct)
-
-Isaac joined NearBuilders Chat (t.me/nearbuilderschat, 573 members). NEAR Dev (t.me/neardev) was read in preview.
-
-- **Building before 1 Nov:** Elliot (group owner): "I believe it's only submissions that open on Nov 1. You can start building now." Madara, relaying yesterday's answer: no rule against pre-building, but "they say significant development during the hackathon." Ridwan: existing products are fine if meaningful NEAR features are added during the period; a wallet integration or an RPC query alone is not meaningful. None of this is the official FAQ, but it is the community consensus from people close to the organizers.
-- **Decision:** start the build now. Keep an honest commit history, and say in the README that design and early scaffolding began in October with the bulk of the work in the window. Make sure the big NEAR-specific pieces (contracts, Intents feeding, TEE attestation, duels, jobs, market) land visibly between 1 and 14 Nov.
-- **Owen (@ThePiVortex, NEAR engineer) extra idea list** (x.com/thepivortex/status/2112537588687044697), amplified by @NEARProtocol: includes "sell useful services built on NEAR via x402" and "an agent to audit and summarise TEE attestations". Relevant to us: Kibble's jobs board could expose each pet's job as an x402 endpoint so other AI agents can hire pets and pay per call. That is a P1 feature worth one day if the core is done early; it strengthens the Agent Economy track. See fastnear/x402-facilitator on GitHub.
-- **Tooling chatter:** testnet faucet can rate-limit or fail for large amounts; ask for small amounts. web4 + FastFS can host a static site from a NEAR account (not needed, Vercel is fine).

@@ -31,6 +31,7 @@
     "@scure/base": "^2.4.0",
     "kibble-kit": "workspace:*",
     "lightweight-charts": "5.2.1",
+    "livekit-client": "2.23.0",
     "near-kit": "0.20.2",
     "next": "16.4.2",
     "openai": "7.41.0",

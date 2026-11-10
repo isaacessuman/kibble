@@ -49,6 +49,9 @@ const WALLET_CONNECT = [
    when the app's client id is set. */
 const NEAR_AUTH_DOMAIN = process.env.NEXT_PUBLIC_NEAR_AUTH_DOMAIN || "login.auth.near.org";
 const NEAR_AUTH = process.env.NEXT_PUBLIC_NEAR_AUTH_CLIENT_ID && /^[a-z0-9.-]+$/.test(NEAR_AUTH_DOMAIN) ? [`https://${NEAR_AUTH_DOMAIN}`] : [];
+/* Kibble Isles voice: the project's own LiveKit host and LiveKit's regional hosts, and only once voice is switched on */
+const LIVEKIT_URL = process.env.NEXT_PUBLIC_LIVEKIT_URL ?? "";
+const LIVEKIT = /^wss:\/\/[a-z0-9-]+\.livekit\.cloud$/.test(LIVEKIT_URL) ? [LIVEKIT_URL, LIVEKIT_URL.replace("wss:", "https:"), "wss://*.production.livekit.cloud", "https://*.production.livekit.cloud"] : [];
 /* wallet icons shown by the picker (near-connect renders them in the page) */
 const WALLET_IMG = [
   "https://app.hot-labs.org",
@@ -75,7 +78,7 @@ function policy(nonce: string): string {
     `font-src 'self' data: https://fonts.gstatic.com ${WALLET_FONT_CSS.join(" ")}`,
     `img-src 'self' data: blob: ${WALLET_IMG.join(" ")}`,
     "media-src 'self' blob:",
-    `connect-src 'self' ${[...RPC, ...WALLET_CONNECT, ...NEAR_AUTH].join(" ")}`,
+    `connect-src 'self' ${[...RPC, ...WALLET_CONNECT, ...NEAR_AUTH, ...LIVEKIT].join(" ")}`,
     // NEAR_AUTH is the one login host, and only once sign-in is switched on: its silent token renewal runs in an iframe
     `frame-src 'self' ${[...WALLET_APP_SCHEMES, ...NEAR_AUTH].join(" ")}`,
     "worker-src 'self' blob:",

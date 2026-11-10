@@ -1,0 +1,525 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import type { Pet } from "@/lib/pets";
+import { loadSession } from "@/lib/session";
+import { useWallet } from "@/lib/wallet";
+import { lookOf, LOOKS, type LookId } from "@/lib/world/looks";
+import type { Prompt, WorldApi, WorldState, WorldVisitor } from "@/lib/world/engine";
+import { reactionFor } from "@/lib/town-map";
+import { placeNear, type WorldPlaceId } from "@/lib/world/layout";
+import { DASH, DASH_SECONDS, LAP, LAP_RADIUS, saveBest } from "@/lib/world/arcade";
+import { createMusic } from "@/lib/world/music";
+import { accountToken, cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
+import { newClaim } from "@/lib/claim-code";
+import { PETS } from "@/lib/guest-sign";
+import { nearToYocto } from "@/lib/wallet";
+import type { Board } from "../api/town/board/route";
+import { FeedSheet } from "../pet/[id]/feed-sheet";
+import { Diner, Fountain, NoticeBoard, VisitorPanel } from "./town-panels";
+import type { LivePlayer, LiveSession } from "@/lib/world/live-client";
+import { EMBERS, RIDDLES, chapterOf, clean, current, finished, fire, isLit, speak, type Line, type WorldEvent } from "@/lib/world/campaign";
+
+const HREF: Record<WorldPlaceId, string> = { arena: "/arena", trophy: "/tournament", exchange: "/odds", library: "/guide", townhall: "/leaderboard", shelter: "/shelter", workshop: "/errands", diner: "/town", lawn: "/town", market: "/market", shop: "/shop", nursery: "/breed", predict: "/predict", trade: "/trade", earn: "/earn", lottery: "/odds/lottery", hire: "/hire", stats: "/stats", prove: "/prove", judges: "/judges", my: "/my", adopt: "/adopt" };
+const LANDMARK_LINE: Record<string, [string, string]> = {
+  lighthouse: ["Its lamp has gone out.", "The long gold beam is sweeping the bay again."],
+  stones: ["Seven stones in a ring, each carved with half a riddle.", "The stones are humming, quite pleased with themselves."],
+  beacon: ["Cold ash. It burned for as long as anyone here remembers.", "It burns low and steady, warm from here."],
+  shrine: ["Put your ear to the shell and it nearly remembers a tune.", "The shell is singing to itself."],
+};
+type Say = { text: string; title?: string; who?: string; tag?: string };
+type Arcade = { kind: "dash"; score: number; left: number } | { kind: "lap"; at: number; time: number };
+const saveKey = (id: string) => `kibble.isles.v1.${id}`;
+const loadDone = (id: string) => { try { return clean(JSON.parse(localStorage.getItem(saveKey(id)) ?? "[]")); } catch { return []; } };
+const saveDone = (id: string, d: string[]) => { try { localStorage.setItem(saveKey(id), JSON.stringify(d)); } catch { /* private window: the story just won't be remembered */ } };
+
+/* Small sounds made on the spot: no audio files. Only after a key or tap, as browsers require. */
+let audio: AudioContext | null = null;
+function tone(freq: number, len = 0.32, type: OscillatorType = "triangle", vol = 0.16) {
+  try {
+    audio ??= new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
+  } catch { /* no sound is fine */ }
+}
+const NOTES = [392, 494, 587, 740];
+const ROUNDS = [3, 4, 5];
+
+function Riddles({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+  const [n, setN] = useState(0), [wrong, setWrong] = useState(false), r = RIDDLES[n];
+  return (
+    <aside className="wd-panel">
+      <h2>The Riddle Stones</h2><p className="wd-fine">Stone {n + 1} of {RIDDLES.length}</p>
+      <p className="wd-say">“{r.q}”</p>
+      {wrong && <p className="wd-note">The stones say nothing. Try another.</p>}
+      <div className="wd-row">
+        {r.options.map((o, i) => <button key={o} className="wd-btn wd-btn--2" onClick={() => {
+          if (i !== r.a) { tone(150, 0.3, "sawtooth", 0.08); setWrong(true); return; }
+          tone(NOTES[n + 1]); setWrong(false);
+          if (n + 1 === RIDDLES.length) onDone(); else setN(n + 1);
+        }}>{o}</button>)}
+      </div>
+      <button className="wd-link" onClick={onClose}>Come back later</button>
+    </aside>
+  );
+}
+
+function Song({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+  const [seq] = useState(() => Array.from({ length: ROUNDS[ROUNDS.length - 1] }, () => Math.floor(Math.random() * 4)));
+  const [round, setRound] = useState(0), [at, setAt] = useState(0), [lit, setLit] = useState<number | null>(null), [listening, setListening] = useState(true), [wrong, setWrong] = useState(false), [replay, setReplay] = useState(0);
+  const len = ROUNDS[round];
+  useEffect(() => {
+    let on = true;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      setListening(true); await wait(700);
+      for (let i = 0; i < len && on; i++) { setLit(seq[i]); tone(NOTES[seq[i]], 0.42); await wait(430); setLit(null); await wait(130); }
+      if (on) { setAt(0); setListening(false); }
+    })();
+    return () => { on = false; };
+  }, [round, replay, len, seq]);
+  const press = (i: number) => {
+    if (listening) return;
+    tone(NOTES[i], 0.3); setLit(i); setTimeout(() => setLit(null), 160);
+    if (seq[at] !== i) { tone(150, 0.3, "sawtooth", 0.08); setWrong(true); setReplay((r) => r + 1); return; }
+    setWrong(false);
+    if (at + 1 < len) { setAt(at + 1); return; }
+    if (round + 1 === ROUNDS.length) onDone(); else setRound(round + 1);
+  };
+  return (
+    <aside className="wd-panel">
+      <h2>The Moonshell</h2><p className="wd-fine">Verse {round + 1} of {ROUNDS.length}</p>
+      <p>{listening ? "Listen…" : wrong ? "Not quite. Now your turn again." : "Your turn. Play it back."}</p>
+      <div className="wd-shells">{NOTES.map((_, i) => <button key={i} aria-label={`Shell ${i + 1}`} disabled={listening} className={`wd-shell s${i}${lit === i ? " on" : ""}`} onClick={() => press(i)} />)}</div>
+      <button className="wd-link" onClick={onClose}>Come back later</button>
+    </aside>
+  );
+}
+
+function People({ list, reported, onMute, onReport, onLeave, onClose }: { list: LivePlayer[]; reported: string[]; onMute: (id: string, on: boolean) => void; onReport: (id: string) => void; onLeave: () => void; onClose: () => void }) {
+  return (
+    <aside className="wd-panel">
+      <h2>Online now</h2>
+      {list.length === 0 ? <p>Nobody else is here yet. Your pet is on the map for anyone who comes along.</p> : (
+        <div className="wd-list">{list.map((p) => (
+          <div key={p.id} className="wd-person">
+            <b>{p.talking && <i className="wd-dot" aria-label="talking" />}{p.name}</b>
+            <button className="wd-mini" onClick={() => onMute(p.id, !p.muted)}>{p.muted ? "Unmute" : "Mute"}</button>
+            <button className="wd-mini" disabled={reported.includes(p.id)} onClick={() => onReport(p.id)}>{reported.includes(p.id) ? "Reported" : "Report"}</button>
+          </div>
+        ))}</div>
+      )}
+      <div className="wd-row"><button className="wd-btn wd-btn--2" onClick={onLeave}>Go offline</button><button className="wd-btn wd-btn--2" onClick={onClose}>Close</button></div>
+    </aside>
+  );
+}
+
+function Consent({ busy, onYes, onNo }: { busy: boolean; onYes: () => void; onNo: () => void }) {
+  return (
+    <aside className="wd-panel">
+      <h2>Go online?</h2>
+      <p>Other players online will see your pet&apos;s name and where it is. Hold Talk and anyone close by hears you. Your microphone is only on while you hold it.</p>
+      <p className="wd-small">Your voice travels through LiveKit, our voice provider, and isn&apos;t recorded. Be kind, and keep personal details to yourself. You can mute or report anyone.</p>
+      <div className="wd-row" style={{ marginTop: 12 }}><button className="wd-btn" disabled={busy} onClick={onYes}>{busy ? "Joining…" : "Go online"}</button><button className="wd-btn wd-btn--2" onClick={onNo}>Not now</button></div>
+    </aside>
+  );
+}
+
+export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boolean }) {
+  const q = useSearchParams(), look = lookOf(q.get("look")), debug = q.get("debug") === "1";
+  const canvas = useRef<HTMLCanvasElement>(null), map = useRef<HTMLCanvasElement>(null), api = useRef<WorldApi | null>(null);
+  const wallet = useWallet();
+  const [progress, setProgress] = useState(0), [failed, setFailed] = useState(false), [ready, setReady] = useState(false), [state, setState] = useState<WorldState>({ area: "Kibble Harbour", prompt: null });
+  const [panel, setPanel] = useState<Prompt | null>(null), [hello, setHello] = useState(""), [mine, setMine] = useState<Pet | null | undefined>(undefined), [phone, setPhone] = useState(false);
+  const [done, setDone] = useState<string[]>([]), [say, setSay] = useState<Say[]>([]), [game, setGame] = useState<"riddles" | "song" | null>(null), [embers, setEmbers] = useState(0);
+  const [feeding, setFeeding] = useState<Pet | null>(null), [board, setBoard] = useState<Board | null>(null), [wishing, setWishing] = useState<string | null>(null), [wishErr, setWishErr] = useState<string | null>(null), [chat, setChat] = useState<string | null>(null), [arcade, setArcade] = useState<Arcade | null>(null), [musicOn, setMusicOn] = useState(true), [reward, setReward] = useState<{ state: "idle" | "busy" | "done"; note?: string }>({ state: "idle" }), [askMemory, setAskMemory] = useState(false);
+  const [live, setLive] = useState<"off" | "asking" | "joining" | "on">("off"), [livePlayers, setLivePlayers] = useState<LivePlayer[]>([]), [liveNote, setLiveNote] = useState<string | null>(null), [micOn, setMicOn] = useState(false), [people, setPeople] = useState(false), [reported, setReported] = useState<string[]>([]);
+  const session = useRef<LiveSession | null>(null);
+  const doneRef = useRef(done), sayRef = useRef(say), gameRef = useRef(game), embersRef = useRef(0), feedingRef = useRef(feeding), arcadeRef = useRef(arcade), walletRef = useRef(wallet), beats = useRef(new Map<number, string>()); doneRef.current = done; sayRef.current = say; gameRef.current = game; feedingRef.current = feeding; arcadeRef.current = arcade; walletRef.current = wallet;
+
+  useEffect(() => {
+    setPhone(window.matchMedia("(pointer: coarse)").matches);
+    const accounts = [wallet.account, loadSession()?.accountId].filter(Boolean) as string[];
+    if (!accounts.length) { setMine(null); return; }
+    let on = true;
+    Promise.all(accounts.map((a) => fetch(`/api/pets/of?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets ?? []).catch(() => [] as Pet[])))
+      .then((l) => { if (!on) return; const all = l.flat(), want = q.get("as"); setMine(all.find((p) => p.id === want) ?? all[0] ?? null); });
+    return () => { on = false; };
+  }, [wallet.account, q]);
+  const me = useMemo(() => (mine === undefined ? null : mine ?? pets[0] ?? null), [mine, pets]);
+  const borrowed = mine === null;
+  const voice = useCallback((l: Line) => speak(l, me?.personality), [me?.personality]);
+  const names = useMemo(() => new Map(pets.map((p) => [p.id, p.name])), [pets]);
+
+  /** The pet's owner token, without a wallet prompt unless the player has just asked for something that needs one. */
+  const tokenFor = useCallback(async (petId: string, ask: boolean): Promise<string | null> => {
+    const c = cachedToken(petId); if (c?.kind === "owner") return c.token;
+    const g = await guestOwnerToken(petId).catch(() => null); if (g) return g;
+    const w = walletRef.current; if (!w.account) return null;
+    return accountToken(w.account) ?? (ask ? walletOwnerToken(w.account, w.signMessage) : null);
+  }, []);
+  /** Fetched while a chapter plays, so its end never waits on the model; if it isn't ready the story just goes on. */
+  const loadBeat = useCallback(async (chapter: number, ask = false) => {
+    if (!mine || beats.current.has(chapter)) return;
+    const token = await tokenFor(mine.id, ask).catch(() => null);
+    if (!token) { if (walletRef.current.account) setAskMemory(true); return; }
+    setAskMemory(false);
+    const d = await fetch("/api/world/story", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "beat", token, petId: mine.id, chapter }) }).then((r) => r.json() as Promise<{ text?: string | null }>).catch(() => null);
+    if (d?.text) beats.current.set(chapter, d.text);
+  }, [mine, tokenFor]);
+
+  // what the story has changed in the world, worked out afresh from the finished steps
+  const applyStory = useCallback((d: string[], instant: boolean) => {
+    const a = api.current; if (!a) return;
+    const step = current(d);
+    a.setLit(isLit(d)); a.setObjective(step?.at ?? null);
+    const over = finished(d); a.setLamps(over); a.setEvening(over, instant);
+    if (step?.trigger.kind === "embers") { if (embersRef.current === 0) a.setPickups(EMBERS); } else a.setPickups([]);
+  }, []);
+
+  const emit = useCallback((e: WorldEvent) => {
+    if (!me || arcadeRef.current) return false;
+    const r = fire(doneRef.current, e);
+    if (!r.finished) return false;
+    if (mine && !doneRef.current.length) void fetch("/api/world/story", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "begin", petId: mine.id }) }).catch(() => undefined);
+    doneRef.current = r.done; setDone(r.done); saveDone(me.id, r.done);
+    const lines: Say[] = r.finished.say.map((l) => ({ text: voice(l) }));
+    const ends = r.opens !== null || finished(r.done), own = ends ? beats.current.get(r.finished.chapter) : undefined;
+    if (own && mine) lines.push({ text: own, tag: `In ${mine.name}'s own words, from its private memory` });
+    if (r.opens) { r.opens.intro.forEach((l, i) => lines.push({ text: voice(l), title: i === 0 ? `Chapter ${r.opens!.n} · ${r.opens!.title}` : undefined })); void loadBeat(r.opens.n); }
+    NOTES.forEach((f, i) => setTimeout(() => tone(f, 0.5), i * 110));
+    setSay(lines); applyStory(r.done, false);
+    return true;
+  }, [me, mine, voice, applyStory, loadBeat]);
+
+  const onAct = useCallback((p: Prompt) => {
+    if (sayRef.current.length || gameRef.current || feedingRef.current) return;
+    if (p.kind === "landmark") {
+      const t = current(doneRef.current)?.trigger;
+      if (t && (t.kind === "relight" || t.kind === "riddles" || t.kind === "song") && t.landmark === p.landmark.id) {
+        if (t.kind === "relight") emit({ kind: "relight", landmark: t.landmark }); else setGame(t.kind);
+        return;
+      }
+    }
+    if (p.kind === "pet") { if (emit({ kind: "talk" })) return; setHello(reactionFor(p.pet, me?.name ?? "friend")); }
+    setPanel((c) => (c ? null : p));
+  }, [emit, me?.name]);
+  const actRef = useRef(onAct); actRef.current = onAct;
+
+  useEffect(() => {
+    if (!me || !canvas.current) return;
+    let on = true, w: WorldApi | null = null;
+    import("@/lib/world/engine").then(({ createWorld }) => createWorld(canvas.current!, {
+      look, cast: pets, me, phone: window.matchMedia("(pointer: coarse)").matches, onProgress: (n) => on && setProgress(n),
+      onState: (s) => on && setState(s), onAct: (p) => on && actRef.current(p),
+      onPickup: (left) => { if (!on) return;
+        const ar = arcadeRef.current;
+        if (ar?.kind === "dash") { tone(660 + (DASH.length - left) * 14, 0.14); setArcade({ ...ar, score: DASH.length - left }); return; }
+        tone(740 - left * 60, 0.25); embersRef.current = EMBERS.length - left; setEmbers(embersRef.current); if (left === 0) emit({ kind: "embers", got: EMBERS.length }); },
+    })).then((x) => {
+      if (!on) { x.dispose(); return; }
+      w = x; api.current = x; setReady(true);
+      const d = loadDone(me.id); doneRef.current = d; setDone(d); applyStory(d, true);
+      const ch = current(d)?.chapter; if (ch) void loadBeat(ch);
+      try { if (localStorage.getItem(`kibble.isles.reward.${me.id}`)) setReward({ state: "done" }); if (localStorage.getItem("kibble.isles.music") === "off") setMusicOn(false); } catch { /* no saved settings */ }
+      if (!d.length) setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined })));
+      if (debug) (window as unknown as { __world: WorldApi }).__world = x;
+    }).catch((e) => { console.error(e); if (on) setFailed(true); });
+    return () => { on = false; session.current?.leave(); session.current = null; w?.dispose(); api.current = null; };
+    // one world per load: changing look or pet reloads the page
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?.id, look.id]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let n = 0;
+    const t = setInterval(() => {
+      const c = map.current, a = api.current; if (!a) return;
+      if (c) a.drawMap(c.getContext("2d")!, c.width, c.height);
+      if (++n % 2 === 0 && !sayRef.current.length) { const s = a.stats(); emit({ kind: "pos", x: s.x, z: s.z }); }
+    }, 90);
+    return () => clearInterval(t);
+  }, [ready, emit]);
+  useEffect(() => { if (panel && !state.prompt) setPanel(null); }, [state.prompt, panel]);
+
+  // the pet talking: everything stops, a key or tap moves it on
+  const narrating = say.length > 0;
+  useEffect(() => { api.current?.freeze(narrating || !!game || !!feeding); }, [narrating, game, feeding, ready]);
+  const next = useCallback(() => { tone(620, 0.1, "sine", 0.05); setSay((s) => s.slice(1)); }, []);
+  useEffect(() => {
+    if (!narrating) return;
+    const k = (e: KeyboardEvent) => { if (e.code === "Space" || e.code === "Enter" || e.code === "KeyE") { e.preventDefault(); next(); } };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [narrating, next]);
+
+  // the board, the fountain and today's visitors, read when someone is standing there
+  const needBoard = panel?.kind === "board" || (panel?.kind === "door" && panel.door.place.id === "lawn");
+  useEffect(() => {
+    if (!needBoard) return;
+    let on = true;
+    fetch("/api/town/board", { cache: "no-store" }).then((r) => r.json() as Promise<Board>).then((b) => { if (on) setBoard(b); }).catch(() => undefined);
+    return () => { on = false; };
+  }, [needBoard]);
+  useEffect(() => {
+    if (!ready) return;
+    let seen = "";
+    const read = () => fetch("/api/town/visitors", { cache: "no-store" }).then((r) => r.json() as Promise<{ visitors?: WorldVisitor[] }>).then((d) => { const k = (d.visitors ?? []).map((v) => v.account).join(); if (d.visitors && k !== seen) { seen = k; api.current?.setVisitors(d.visitors); } }).catch(() => undefined);
+    void read();
+    const t = setInterval(read, 60_000);
+    return () => clearInterval(t);
+  }, [ready]);
+
+  const sayHi = async (other: { id: string; name: string }) => {
+    if (!mine || chat) return;
+    setChat("They're talking…"); setHello("");
+    try {
+      const token = await tokenFor(mine.id, true);
+      if (!token) throw new Error("Connect the wallet that owns this pet to let it talk");
+      const s = api.current?.stats();
+      const r = await fetch("/api/meet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petA: mine.id, petB: other.id, where: s ? placeNear(s.x, s.z) : "the path" }) });
+      const d = (await r.json()) as { lines?: Array<{ pet: string; name: string; text: string }>; error?: string; repeat?: boolean };
+      if (!r.ok || !d.lines) throw new Error(d.error ?? "They did not get a word out");
+      setPanel(null);
+      setSay(d.lines.map((l, i) => ({ text: l.text, who: l.name, tag: d.repeat && i === 0 ? "They met within the hour. This is what they said." : "Thought in the enclave, and kept in both pets' diaries" })));
+    } catch (e) { setHello(e instanceof Error ? e.message : "They nodded and moved on."); }
+    setChat(null);
+  };
+
+  const dropCoin = async () => {
+    const target = board?.fountain, w = walletRef.current;
+    if (!target || !mine) return;
+    setWishErr(null); setWishing("Paying the coin…");
+    try {
+      if (!w.account) throw new Error("Connect a wallet to pay the coin: guest keys can't carry NEAR.");
+      const claim = await newClaim();
+      const out = (await w.call(PETS, "feed", { pet_id: target.id, claim: claim.code }, nearToYocto(0.01), "30000000000000")) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
+      const txHash = out?.transaction?.hash ?? out?.transaction_outcome?.id ?? "";
+      if (!txHash) throw new Error("The coin went in but its transaction hash didn't come back; check the diary");
+      setWishing("Making a wish in the enclave…");
+      const token = await tokenFor(mine.id, true);
+      const r = await fetch("/api/town/wish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petId: mine.id, txHash, claimSecret: claim.secret }) });
+      const d = (await r.json()) as { text?: string; error?: string };
+      if (!r.ok) throw new Error(d.error ?? "No wish came out");
+      setPanel(null); setSay([{ text: d.text ?? "", title: "A wish", tag: `${target.name} got the coin` }]);
+    } catch (e) { setWishErr(e instanceof Error ? e.message : "The coin missed the water."); }
+    setWishing(null);
+  };
+
+  const claimReward = async () => {
+    if (!mine || reward.state === "busy") return;
+    setReward({ state: "busy" });
+    try {
+      const token = await tokenFor(mine.id, true);
+      if (!token) throw new Error("Connect the wallet that owns this pet first");
+      let d = await fetch("/api/world/story", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "claim", token, petId: mine.id }) }).then((r) => r.json() as Promise<{ granted?: boolean; error?: string }>);
+      if (d.error && /hasn.t started/.test(d.error)) {
+        await fetch("/api/world/story", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "begin", petId: mine.id }) });
+        d = { error: "The story is noted now. Try again in a few minutes." };
+      }
+      if (!d.granted) throw new Error(d.error ?? "It didn't take. Try again in a moment.");
+      try { localStorage.setItem(`kibble.isles.reward.${mine.id}`, "1"); } catch { /* it's on the NFT either way */ }
+      setReward({ state: "done" }); NOTES.forEach((f, i) => setTimeout(() => tone(f * 2, 0.4), i * 90));
+    } catch (e) { setReward({ state: "idle", note: e instanceof Error ? e.message : "It didn't take." }); }
+  };
+
+  // other people online, and their voices
+  const joinLive = async () => {
+    if (!mine) return;
+    setLive("joining"); setLiveNote(null);
+    try {
+      const token = await tokenFor(mine.id, true);
+      if (!token) throw new Error("Connect the wallet that owns this pet first");
+      const r = await fetch("/api/world/live", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "join", token, petId: mine.id }) });
+      const d = (await r.json()) as { url?: string; token?: string; error?: string };
+      if (!r.ok || !d.url || !d.token) throw new Error(d.error ?? "Couldn't go online. Try again in a moment.");
+      const a = api.current; if (!a) return;
+      const { goLive } = await import("@/lib/world/live-client");
+      session.current = await goLive(d.url, d.token, a, {
+        onPlayers: setLivePlayers, onMic: setMicOn, onNote: setLiveNote,
+        onEnded: (why) => { session.current = null; setLive("off"); setPeople(false); setLiveNote(why); },
+      });
+      setLive("on");
+      try { localStorage.setItem("kibble.isles.live-ok", "1"); } catch { /* it asks again next visit */ }
+    } catch (e) { setLive("off"); setLiveNote(e instanceof Error && !/^(could not|failed|websocket)/i.test(e.message) ? e.message : "Couldn't reach voice. Try again in a moment."); }
+  };
+  const openLive = () => {
+    if (live === "on") { setPeople((v) => !v); return; }
+    if (live !== "off") return;
+    if (!mine) { setLiveNote("Only pet owners can go online. Adopt a pet to join in."); return; }
+    let ok = false; try { ok = !!localStorage.getItem("kibble.isles.live-ok"); } catch { /* asks */ }
+    if (ok) void joinLive(); else setLive("asking");
+  };
+  const leaveLive = () => { session.current?.leave(); session.current = null; setLive("off"); setPeople(false); };
+  const talk = useCallback((on: boolean) => session.current?.talk(on), []);
+  const muteLive = (id: string, on: boolean) => session.current?.setMuted(id, on);
+  const reportLive = async (id: string) => {
+    if (!mine) return;
+    muteLive(id, true); setReported((r) => [...r, id]);
+    try {
+      const token = await tokenFor(mine.id, true);
+      if (!token) throw new Error();
+      const r = await fetch("/api/world/live", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "report", token, petId: mine.id, target: id }) });
+      if (!r.ok) throw new Error();
+      setLiveNote("Reported, and muted for you.");
+    } catch { setReported((r) => r.filter((x) => x !== id)); setLiveNote("Muted for you, but the report didn't go through. Try again."); }
+  };
+  useEffect(() => {
+    if (live !== "on") return;
+    const inField = (e: KeyboardEvent) => /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? "");
+    const down = (e: KeyboardEvent) => { if (e.code === "KeyT" && !e.repeat && !inField(e) && !sayRef.current.length && !gameRef.current && !feedingRef.current) talk(true); };
+    const up = (e: KeyboardEvent) => { if (e.code === "KeyT") talk(false); };
+    const blur = () => talk(false);
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); talk(false); };
+  }, [live, talk]);
+  useEffect(() => { if (!liveNote) return; const t = setTimeout(() => setLiveNote(null), 7000); return () => clearTimeout(t); }, [liveNote]);
+
+  // the free games on the notice board
+  const startGame = (kind: "dash" | "lap") => {
+    const a = api.current; if (!a) return;
+    setPanel(null); embersRef.current = 0; setEmbers(0);
+    a.setObjective(null); a.setPickups([]);
+    if (kind === "dash") { a.setPickups(DASH); setArcade({ kind: "dash", score: 0, left: DASH_SECONDS }); }
+    else { a.setObjective(LAP[0]); setArcade({ kind: "lap", at: 0, time: 0 }); }
+  };
+  const endGame = useCallback((result: Say | null) => {
+    setArcade(null); arcadeRef.current = null;
+    api.current?.setPickups([]); applyStory(doneRef.current, true);
+    if (result) { NOTES.forEach((f, i) => setTimeout(() => tone(f, 0.3), i * 80)); setSay([result]); }
+  }, [applyStory]);
+  const playing = arcade?.kind ?? null;
+  useEffect(() => {
+    if (!playing || !me) return;
+    const started = performance.now();
+    const t = setInterval(() => {
+      const ar = arcadeRef.current, a = api.current; if (!ar || !a) return;
+      const secs = (performance.now() - started) / 1000;
+      if (ar.kind === "dash") {
+        const left = Math.max(0, DASH_SECONDS - secs);
+        if (left <= 0 || ar.score >= DASH.length) { const best = saveBest("dash", me.id, ar.score); endGame({ title: "Kibble Dash", text: `${ar.score} of ${DASH.length} kibble${best && ar.score ? ". That's a new best!" : "."}` }); return; }
+        setArcade({ ...ar, left });
+      } else {
+        const s = a.stats(), goal = LAP[ar.at];
+        if (Math.hypot(s.x - goal.x, s.z - goal.z) < LAP_RADIUS) {
+          tone(520 + ar.at * 50, 0.2);
+          if (ar.at + 1 === LAP.length) { const best = saveBest("lap", me.id, secs); endGame({ title: "Harbour Lap", text: `Round the harbour in ${secs.toFixed(1)} seconds${best ? ". That's a new best!" : "."}` }); return; }
+          a.setObjective(LAP[ar.at + 1]); setArcade({ kind: "lap", at: ar.at + 1, time: secs }); return;
+        }
+        setArcade({ ...ar, time: secs });
+      }
+    }, 100);
+    return () => clearInterval(t);
+  }, [playing, me, endGame]);
+
+  // the music: on by default, and started by the first key or tap, as browsers require
+  const music = useMemo(() => createMusic(() => (audio ??= new AudioContext())), []);
+  useEffect(() => {
+    if (!ready) return;
+    if (!musicOn) { music.stop(); return; }
+    const go = () => music.start();
+    window.addEventListener("keydown", go, { once: true }); window.addEventListener("pointerdown", go, { once: true });
+    return () => { window.removeEventListener("keydown", go); window.removeEventListener("pointerdown", go); };
+  }, [ready, musicOn, music]);
+  useEffect(() => () => music.stop(), [music]);
+  const toggleMusic = () => { const on = !musicOn; setMusicOn(on); if (on) music.start(); else music.stop(); try { localStorage.setItem("kibble.isles.music", on ? "on" : "off"); } catch { /* just for this visit */ } };
+
+  const step = current(done), over = finished(done);
+  useEffect(() => { music.setEvening(over); }, [music, over]);
+  const goal = step ? (step.trigger.kind === "embers" ? `${step.goal} (${embers}/${EMBERS.length})` : step.goal) : null;
+  const again = () => { if (!me) return; doneRef.current = []; embersRef.current = 0; setEmbers(0); setDone([]); saveDone(me.id, []); applyStory([], false); setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined }))); };
+  const promptLabel = (p: Prompt) => {
+    if (p.kind === "player") return `Meet ${p.player.pet.name}`;
+    if (p.kind === "pet") return `Say hello to ${p.pet.name}`;
+    if (p.kind === "board") return "Read the notice board";
+    if (p.kind === "visitor") return `Meet ${p.visitor.title}`;
+    if (p.kind === "door") return p.door.place.id === "lawn" ? "The fountain" : `Enter ${p.door.place.name}`;
+    const t = step?.trigger;
+    if (t && "landmark" in t && t.landmark === p.landmark.id) return t.kind === "relight" ? `Relight ${p.landmark.name}` : t.kind === "riddles" ? "Answer the stones" : "Sing with the shell";
+    return `Look at ${p.landmark.name}`;
+  };
+
+  // the thumb stick
+  const stick = useRef<HTMLDivElement>(null), knob = useRef<HTMLDivElement>(null), stickId = useRef<number | null>(null);
+  const stickMove = (e: React.PointerEvent) => {
+    if (stickId.current !== e.pointerId || !stick.current) return;
+    const r = stick.current.getBoundingClientRect(), R = r.width / 2, dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R), l = Math.min(1, Math.hypot(dx, dy) / R), a = Math.atan2(dy, dx), x = Math.cos(a) * l, y = Math.sin(a) * l;
+    if (knob.current) knob.current.style.transform = `translate(${x * R * 0.55}px, ${y * R * 0.55}px)`;
+    api.current?.setJoy(x, -y); api.current?.setSprint(l > 0.92);
+  };
+  const stickEnd = () => { stickId.current = null; if (knob.current) knob.current.style.transform = ""; api.current?.setJoy(0, 0); api.current?.setSprint(false); };
+
+  return (
+    <main className={`wd${live === "on" ? " wd--live" : ""}`}>
+      <canvas ref={canvas} className="wd-canvas" aria-label="Kibble Isles, a 3D world you walk around as your pet" />
+      {!ready && !failed && (
+        <div className="wd-load"><strong>Kibble Isles</strong><div className="wd-bar"><i style={{ width: `${Math.round(progress * 100)}%` }} /></div><span>{borrowed ? "You don't have a pet yet, so you're borrowing a neighbour's." : "Rowing out…"}</span></div>
+      )}
+      {failed && (
+        <div className="wd-load"><strong>This device can&apos;t draw the 3D world</strong><Link className="wd-btn" href="/town">Go to the painted town</Link></div>
+      )}
+      {ready && (
+        <>
+          <div className="wd-top">
+            <Link className="wd-chip" href="/town">‹ Town</Link>
+            <span className="wd-area">{state.area}</span>
+            <button className={`wd-chip wd-chip--btn${musicOn ? " on" : ""}`} onClick={toggleMusic} aria-pressed={musicOn} aria-label="Music">♪</button>
+          </div>
+          {!narrating && arcade ? (
+            <div className="wd-goal"><small>{arcade.kind === "dash" ? "Kibble Dash" : "Harbour Lap"}</small>{arcade.kind === "dash" ? `${arcade.score} kibble · ${Math.ceil(arcade.left)}s left` : `${arcade.time.toFixed(1)}s · next: ${LAP[arcade.at].name}`}<button className="wd-link wd-link--on" onClick={() => endGame(null)}>Stop</button></div>
+          ) : !narrating && (goal ? (
+            <div className="wd-goal"><small>Chapter {step!.chapter} · {chapterOf(step!.chapter).title}</small>{goal}{askMemory && <button className="wd-link wd-link--on" onClick={() => void loadBeat(step!.chapter, true)}>Let {mine?.name} tell it in its own words (one wallet signature)</button>}</div>
+          ) : over && (
+            <div className="wd-goal"><small>The Lamps of Kibble Harbour</small>Every lamp is lit.
+              {mine && (reward.state === "done" ? <span className="wd-goal-note">The Lamplighter frame is on {mine.name}&apos;s NFT. Wear it from the <Link href="/shop">Shop</Link>.</span> : <button className="wd-link wd-link--on" disabled={reward.state === "busy"} onClick={() => void claimReward()}>{reward.state === "busy" ? "Writing it to the NFT…" : "Claim the Lamplighter frame (free, stays on the NFT)"}</button>)}
+              {reward.note && <span className="wd-goal-note">{reward.note}</span>}
+              <button className="wd-link wd-link--on" onClick={again}>Play the story again</button></div>
+          ))}
+          <canvas ref={map} className="wd-map" width={208} height={208} aria-hidden />
+          {liveVoice && !narrating && !game && <button className={`wd-chip wd-chip--btn wd-online${live === "on" ? " on" : ""}`} disabled={live === "joining"} onClick={openLive}>👥 {live === "on" ? `${livePlayers.length + 1} online` : live === "joining" ? "Joining…" : "Go online"}</button>}
+          {liveNote && !narrating && <button className="wd-toast" onClick={() => setLiveNote(null)}>{liveNote}</button>}
+          {live === "on" && !narrating && !game && !feeding && !people && !panel && <button className={`wd-talk${micOn ? " on" : ""}`} aria-pressed={micOn} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}><span aria-hidden>🎙️</span>{micOn ? "Talking" : phone ? "Hold to talk" : "Hold T to talk"}</button>}
+          {(live === "asking" || live === "joining") && !narrating && !game && <Consent busy={live === "joining"} onYes={() => void joinLive()} onNo={() => setLive("off")} />}
+          {people && live === "on" && !narrating && !game && <People list={livePlayers} reported={reported} onMute={muteLive} onReport={(id) => void reportLive(id)} onLeave={leaveLive} onClose={() => setPeople(false)} />}
+          {state.prompt && !panel && !narrating && !game && (
+            <button className="wd-prompt" onClick={() => api.current?.act()}><kbd>{phone ? "Tap" : "E"}</kbd>{promptLabel(state.prompt)}</button>
+          )}
+          {panel && !narrating && !game && (panel.kind === "pet" || panel.kind === "player" || panel.kind === "landmark" || (panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner")) && (
+            <aside className="wd-panel">
+              {panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner" && (<><h2>{panel.door.place.icon} {panel.door.place.name}</h2><p>{panel.door.place.about}</p><div className="wd-row"><Link className="wd-btn" href={HREF[panel.door.place.id]}>{panel.door.place.cta}</Link><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Stay outside</button></div></>)}
+              {panel.kind === "pet" && (<><h2>{panel.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine">{panel.pet.species}{panel.pet.mood ? ` · ${panel.pet.mood}` : ""}</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(panel.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(panel.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${panel.pet.id}`}>Open page</Link></div>{mine && <p className="wd-small">A chat is two thoughts from {mine.name}&apos;s bowl, and both pets keep it in their diaries.</p>}<button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>)}
+              {panel.kind === "player" && (() => { const pl = panel.player, row = livePlayers.find((x) => x.id === pl.id); return (<><h2>{pl.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine">{pl.pet.species} · online now</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(pl.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(pl.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${pl.pet.id}`}>Open page</Link></div><div className="wd-row" style={{ marginTop: 10 }}><button className="wd-mini" onClick={() => muteLive(pl.id, !row?.muted)}>{row?.muted ? "Unmute" : "Mute"}</button><button className="wd-mini" disabled={reported.includes(pl.id)} onClick={() => void reportLive(pl.id)}>{reported.includes(pl.id) ? "Reported" : "Report"}</button></div><button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>); })()}
+              {panel.kind === "landmark" && (<><h2>{panel.landmark.name}</h2><p>{LANDMARK_LINE[panel.landmark.id][isLit(done).includes(panel.landmark.id) ? 1 : 0]}</p><div className="wd-row"><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Walk on</button></div></>)}
+            </aside>
+          )}
+          {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "diner" && <Diner me={me as Pet | null} mine={!!mine} cast={pets} onFeed={setFeeding} onClose={() => setPanel(null)} />}
+          {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "lawn" && <Fountain board={board} mine={!!mine} wallet={!!wallet.account} wishing={wishing} err={wishErr} me={me as Pet | null} onCoin={() => void dropCoin()} onClose={() => setPanel(null)} />}
+          {panel?.kind === "board" && !narrating && !game && <NoticeBoard board={board} names={names} me={me as Pet | null} onGame={startGame} onClose={() => setPanel(null)} />}
+          {panel?.kind === "visitor" && !narrating && !game && <VisitorPanel v={panel.visitor} onClose={() => setPanel(null)} />}
+          {feeding && <FeedSheet petId={feeding.id} petName={feeding.name} onClose={() => setFeeding(null)} onFed={() => { tone(784, 0.3); setHello("Thank you!"); }} />}
+          {game === "riddles" && <Riddles onClose={() => setGame(null)} onDone={() => { setGame(null); emit({ kind: "riddles" }); }} />}
+          {game === "song" && <Song onClose={() => setGame(null)} onDone={() => { setGame(null); emit({ kind: "song" }); }} />}
+          {phone && !narrating && !game ? (
+            <>
+              <div ref={stick} className="wd-stick" onPointerDown={(e) => { stickId.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); stickMove(e); }} onPointerMove={stickMove} onPointerUp={stickEnd} onPointerCancel={stickEnd}><div ref={knob} className="wd-knob" /></div>
+              <button className="wd-jump" onPointerDown={() => api.current?.jump()} aria-label="Jump">⤒</button>
+            </>
+          ) : !phone && !narrating && !game && (
+            <p className="wd-keys">WASD to walk · Shift to run · Space to jump · drag to look · E to interact{live === "on" ? " · hold T to talk" : ""}</p>
+          )}
+          {narrating && (
+            <button className="wd-say-box" onClick={next}>
+              <span className="wd-bars" aria-hidden />
+              {say[0].title && <span className="wd-title">{say[0].title}</span>}
+              <span className="wd-sub"><b>{say[0].who ?? me?.name}</b>{say[0].text}{say[0].tag && <em>{say[0].tag}</em>}<small>{phone ? "Tap" : "Press E"} to go on</small></span>
+            </button>
+          )}
+          {debug && !narrating && <div className="wd-looks">{(Object.keys(LOOKS) as LookId[]).map((l) => <a key={l} className={`wd-chip${l === look.id ? " on" : ""}`} href={`?look=${l}&debug=1`}>{LOOKS[l].name}</a>)}</div>}
+        </>
+      )}
+    </main>
+  );
+}

@@ -163,7 +163,7 @@ cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kib
 
 ## Upgrade 6 (hackathon Phase 1): provable riddle results + back the market
 
-Built 25 Oct on branch `claude/unruffled-noether-a57514` (docs/HACKATHON-PLAN.md, Phase 1). One deploy, with a `migrate` init call.
+Built 25 Oct on branch `claude/unruffled-noether-a57514`. One deploy, with a `migrate` init call.
 
 **1a. Provable riddle results.**
 - The referee is `z-ai/glm-5.3-flash` (unchanged). Checked live on 25 Oct: NEAR AI Cloud signs its replies inside the enclave (`signature_kind: provider_tee`), EIP-191 secp256k1 over `"<model>:<sha256 request>:<sha256 response>"`, from `0x3b753b4406613c5e70ae640508632b600424fa0c`, which is the model's address in its attestation report (the same on every call).

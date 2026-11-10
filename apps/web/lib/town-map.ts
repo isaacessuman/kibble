@@ -117,3 +117,19 @@ export function spawn(p: Pick<Pet, "id" | "abandoned" | "mood">, i: number): XY 
   const a = i * 2.39996 + (h % 100) / 100, r = 90 + 30 * Math.sqrt(i + 1);
   return toGround({ x: 690 + Math.cos(a) * Math.min(r, 230) * 1.2, y: 390 + Math.sin(a) * Math.min(r, 100) });
 }
+
+/* What a pet says when you walk up to it, in either town. */
+const REACTIONS: Record<string, string[]> = {
+  sleepy: ["*yawn* oh, hi {name}…", "mm, five more minutes…", "is it nap time yet, {name}?", "*stretches* …hello."],
+  grumpy: ["hmph. {name}.", "you're standing in my sun.", "fine. hello.", "don't touch my bowl."],
+  anxious: ["oh! {name}, you startled me.", "is everything alright? it is, right?", "did I leave my bowl somewhere…", "hi. sorry. hi."],
+  sage: ["ah, {name}. walk with me a moment.", "every riddle has a door.", "you are early, or I am late.", "patience, {name}."],
+  hype: ["{name}!! BEST DAY EVER!", "let's GO!", "did you see the arena today?!", "high paw, {name}!"],
+  poet: ["the light is kind today, {name}.", "a small hello, folded twice.", "I was counting clouds. lost count.", "walk softly; the lawn is listening."],
+  detective: ["{name}. where were you at noon?", "interesting. very interesting.", "I have my eye on the fountain.", "a clue, perhaps. carry on."],
+  cheeky: ["{name}! race you. loser buys kibble.", "I did not touch your bowl.", "psst. want to hear a secret?", "that's my sunny spot. was."],
+};
+export function reactionFor(p: { personality?: string }, name: string) {
+  const list = REACTIONS[Object.hasOwn(REACTIONS, (p.personality ?? "").toLowerCase()) ? (p.personality ?? "").toLowerCase() : "_"] ?? ["hello, {name}.", "*nods*", "oh, {name}!", "hi there."];
+  return list[Math.floor(Math.random() * list.length)].replace("{name}", name);
+}

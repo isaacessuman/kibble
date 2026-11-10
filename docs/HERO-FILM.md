@@ -40,7 +40,6 @@ A narrated film (2 min 10 s, 18 scenes since the 4 Nov cut; the plan below was f
 | Narration, a few voice tries | Seed Audio | about 1.6 per paragraph | 10 | 16 |
 | **Total** | | | | **about 450** |
 
-On hand after the pet clips: about 140 credits. **Needed: one 500-credit top-up**, which covers the film with room for retakes. A Basic plan would also unlock Kling 4.0 (about 6 credits a 1080p shot) and a Plus plan Seedance 2.5 (96 a shot, the best character consistency); neither is required.
 
 ## Tests done (23 Oct)
 
@@ -49,7 +48,7 @@ On hand after the pet clips: about 140 credits. **Needed: one 500-credit top-up*
 
 ## Sound
 
-Higgsfield's music model is reserved for its game pipeline, so the music bed comes from elsewhere: a track you license (Artlist, Epidemic Sound, or a free-for-commercial-use track from Pixabay Music, with its licence kept in this folder), or a composer friend. The narration is generated; the voice is picked from the Higgsfield preset voices after a short audition of three.
+Higgsfield's music model is reserved for its game pipeline, so the music bed comes from elsewhere: a track you license (Artlist, Epidemic Sound, or a free-for-commercial-use track from Pixabay Music, with its licence kept in this folder). The narration is generated; the voice is picked from the Higgsfield preset voices after a short audition of three.
 
 ## Status (23 Oct): live
 

@@ -10,8 +10,7 @@
    reward trading volume.
 3. **A picture holds nothing, so NFTs are usually priced on hype.** A Kibble pet holds real money (its bowl, its
    savings jar, its Base pocket) and a provable record (level, wins, earnings, age), and Kibble can price on that.
-4. **Selling yield as an investment is the legal trap.** Collectibles sold on the promise of returns draw
-   securities claims. We show stats as game facts, never as returns.
+4. **A collectible isn't an investment.** We show stats as game facts, never as promised returns.
 5. **NEAR has few NFT buyers today.** There is little outside demand to borrow.
 
 ## The idea: a market where every pet has a floor
@@ -73,5 +72,4 @@ useful: duels, breeding, looks, staking, and later rentals and loans.
 ## What we avoid
 
 - Points or tokens for trading volume.
-- Words like "yield", "returns" or "investment". We say "earnings in duels" and "book value".
 - Royalty fights with outside markets.

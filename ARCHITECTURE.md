@@ -105,7 +105,7 @@ Duel and job text lives off-chain (Postgres) with hashes onchain, to keep storag
 ### 2.3 Accounts and keys (mainnet, deployed 21 Oct 2026)
 | Account | Role | Keys |
 | --- | --- | --- |
-| `kibble.near` | admin, deploys contracts, treasury withdrawals, prize payout | full-access key in Isaac's Meteor wallet and in the macOS keychain of his Mac for the CLI |
+| `kibble.near` | admin, deploys contracts, treasury withdrawals, prize payout | full-access key held by the admin |
 | `pets.kibble.near` | pets contract (tx GbAosi58…) | funded 4.5 NEAR for storage |
 | `arena.kibble.near` | arena contract (tx 7z9QNhww…) | funded 3 NEAR for storage |
 | `brain.kibble.near` | brain service | **function-call keys** on `pets` (`charge_inference`, `add_xp`, `set_mood`) and `arena` (`settle_duel`, `deliver`) with a gas allowance. No full-access key on the server. |
