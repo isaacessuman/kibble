@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { Kit } from "./buildings";
 import { BOAT_LOOPS, ISLANDS, LANDMARKS, MOORINGS, PROPS, heightAt, type PropKind } from "./layout";
 import type { Look } from "./looks";
+import { clay } from "./clay";
+import { FLY, GULL, butterflyGeometry, flapMaterial, flock, gullGeometry } from "./creatures";
 import type { Patch } from "./props";
 
 /* What makes the place look lived in: things left out in the street, boats, gulls, butterflies and the fen's fireflies. */
@@ -25,19 +27,11 @@ function propGeo(kind: PropKind) {
   return k.merged("base")!;
 }
 
-/** A pair of wings as a shallow V. Squashing it in y flaps it, so a whole flock is one draw. */
-function wings(span: number, length: number) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, length, 0, 0, -length, -span, 1, 0, 0, 0, -length, 0, 0, length, span, 1, 0]), 3));
-  g.computeVertexNormals();
-  return g;
-}
-
 export function makeLife(look: Look, phone: boolean) {
   const group = new THREE.Group(), patches: Patch[] = [], o = new THREE.Object3D(), c = new THREE.Color(), r = rnd(9090);
 
   // ------------------------------------------------------------------ the streets
-  const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), cellOf = new Map<string, typeof PROPS>();
+  const propMat = clay(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), { bump: 1, freq: 2.6, mottle: 0.08 }), cellOf = new Map<string, typeof PROPS>();
   for (const p of PROPS) { const key = `${p.kind}|${Math.floor(p.x / 100)},${Math.floor(p.z / 100)}`; const l = cellOf.get(key); if (l) l.push(p); else cellOf.set(key, [p]); }
   const geos = new Map<PropKind, THREE.BufferGeometry>();
   for (const [key, list] of cellOf) {
@@ -52,7 +46,7 @@ export function makeLife(look: Look, phone: boolean) {
   const rk = new Kit(); rk.add(new THREE.CylinderGeometry(1, 1, 0.12, 16), 0xd6b488, new THREE.Matrix4().compose(new THREE.Vector3(0, 0.82, 0), new THREE.Quaternion(), new THREE.Vector3(1.2, 1, 3.3))); rk.cyl(0.07, 0.1, 6.4, 0x7d5533, 0, 0.8, 0.5, 6); rk.box(1.2, 0.8, 1.4, 0xfff4dd, 0, 0.88, -1.5); rk.box(1.5, 0.12, 1.7, 0x8a5a36, 0, 1.68, -1.5);
   const sailGeo = new THREE.BufferGeometry(); sailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 1.6, 0.55, 0, 7, 0.55, 0, 1.6, 3.2, 0, 1.6, 0.25, 0, 6.4, 0.25, 0, 1.6, -2.5]), 3)); sailGeo.computeVertexNormals();
   const boats = [...MOORINGS.map((m, i) => ({ x: m.x, z: m.z, ry: m.ry, loop: null as null | (typeof BOAT_LOOPS)[number], phase: i * 1.7 })), ...BOAT_LOOPS.map((l, i) => ({ x: l.x, z: l.z, ry: 0, loop: l, phase: i * 2.3 }))];
-  const hullMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), hulls = new THREE.InstancedMesh(hk.merged("base")!, hullMat, boats.length), rigs = new THREE.InstancedMesh(rk.merged("base")!, propMat, boats.length);
+  const hullMat = clay(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), { bump: 0.7, freq: 2.4 }), hulls = new THREE.InstancedMesh(hk.merged("base")!, hullMat, boats.length), rigs = new THREE.InstancedMesh(rk.merged("base")!, propMat, boats.length);
   const sails = new THREE.InstancedMesh(sailGeo, new THREE.MeshStandardMaterial({ color: 0xfff6e6, side: THREE.DoubleSide, roughness: 0.9 }), BOAT_LOOPS.length);
   const paint = [0xe2703f, 0x2f7fc0, 0xfdf6e6, 0x2fa8a0, 0xd9493f, 0xf6c544];
   boats.forEach((_, i) => hulls.setColorAt(i, c.set(paint[i % paint.length])));
@@ -63,12 +57,12 @@ export function makeLife(look: Look, phone: boolean) {
   const light = LANDMARKS.find((l) => l.id === "lighthouse")!;
   const flocks = [{ x: 60, z: -68 }, { x: 68, z: 136 }, { x: -200, z: 70 }, { x: light.x, z: light.z }, { x: -90, z: 215 }];
   const gullN = phone ? 10 : 26, gulls = Array.from({ length: gullN }, (_, i) => ({ f: flocks[i % flocks.length], r: 10 + r() * 34, h: 15 + r() * 18, a: r() * 6.28, sp: (0.18 + r() * 0.2) * (r() < 0.5 ? 1 : -1), ph: r() * 6.28 }));
-  const gullMesh = new THREE.InstancedMesh(wings(1.25, 0.32), new THREE.MeshBasicMaterial({ color: 0xfff8ee, side: THREE.DoubleSide }), gullN); gullMesh.frustumCulled = false; group.add(gullMesh);
+  const { mesh: gullMesh, beat: gullBeat } = flock(gullGeometry(), flapMaterial(GULL, { roughness: 0.75 }), gullN); group.add(gullMesh);
 
   const flyN = phone ? 24 : 80, flies: Array<{ x: number; z: number; y: number; ph: number; sp: number }> = [];
   const meadow = ISLANDS.filter((i) => i.id !== "coral");
   for (let n = 0; flies.length < flyN && n < flyN * 40; n++) { const i = meadow[Math.floor(r() * meadow.length)], a = r() * 6.28, q = Math.sqrt(r()) * 0.9, x = i.cx + Math.cos(a) * i.rx * q, z = i.cz + Math.sin(a) * i.rz * q, y = heightAt(x, z); if (y > 1.2 && y < 9) flies.push({ x, z, y: y + 0.7, ph: r() * 6.28, sp: 0.5 + r() * 0.7 }); }
-  const flyMesh = new THREE.InstancedMesh(wings(0.26, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }), Math.max(1, flies.length)); flyMesh.frustumCulled = false;
+  const { mesh: flyMesh, beat: flyBeat } = flock(butterflyGeometry(), flapMaterial(FLY, { roughness: 0.55, rim: 0.5 }), flies.length);
   const hues = [0xffb347, 0xff7eb6, 0xb6a3ff, 0xfff27a, 0x7fd8ff]; flies.forEach((_, i) => flyMesh.setColorAt(i, c.set(hues[i % hues.length]))); group.add(flyMesh);
 
   const fen = ISLANDS.find((i) => i.id === "fen")!, sparkN = phone ? 26 : 90, sparks = Array.from({ length: sparkN }, () => { const a = r() * 6.28, q = Math.sqrt(r()) * 0.85, x = fen.cx + Math.cos(a) * fen.rx * q, z = fen.cz + Math.sin(a) * fen.rz * q; return { x, z, y: Math.max(heightAt(x, z), 0.2) + 0.7 + r() * 2.6, ph: r() * 6.28 }; });
@@ -85,16 +79,20 @@ export function makeLife(look: Look, phone: boolean) {
     });
     hulls.instanceMatrix.needsUpdate = rigs.instanceMatrix.needsUpdate = sails.instanceMatrix.needsUpdate = true;
     gulls.forEach((g, i) => {
-      const a = g.a + t * g.sp; o.position.set(g.f.x + Math.cos(a) * g.r, g.h + Math.sin(t * 0.4 + g.ph) * 1.6, g.f.z + Math.sin(a) * g.r); o.rotation.set(0, -a + (g.sp > 0 ? Math.PI : 0), 0);
-      // a few beats, then a long glide
-      const beat = Math.sin(t * 0.5 + g.ph) > 0.3 ? Math.sin(t * 8 + g.ph) * 0.42 : 0.18; o.scale.set(1, beat, 1); o.updateMatrix(); gullMesh.setMatrixAt(i, o.matrix);
+      const a = g.a + t * g.sp; o.position.set(g.f.x + Math.cos(a) * g.r, g.h + Math.sin(t * 0.4 + g.ph) * 1.6, g.f.z + Math.sin(a) * g.r);
+      // heading along the circle, banked into the turn, nose dipping a touch as it climbs and sinks
+      o.rotation.set(-Math.cos(t * 0.4 + g.ph) * 0.08, -a + (g.sp > 0 ? 0 : Math.PI), (g.sp > 0 ? -1 : 1) * (0.12 + 3 / g.r));
+      o.scale.setScalar(1.15); o.updateMatrix(); gullMesh.setMatrixAt(i, o.matrix);
+      // a few beats, then a long glide on slightly raised wings
+      const flap = Math.sin(t * 0.5 + g.ph) > 0.3; gullBeat.array[i] = flap ? Math.sin(t * 7 + g.ph) * 0.55 + 0.05 : 0.1 + Math.sin(t * 1.3 + g.ph) * 0.03;
     });
-    gullMesh.instanceMatrix.needsUpdate = true;
+    gullMesh.instanceMatrix.needsUpdate = true; gullBeat.needsUpdate = true;
     flies.forEach((f, i) => {
       if (Math.abs(f.x - px) > 70 || Math.abs(f.z - pz) > 70) { o.scale.setScalar(0); o.position.set(0, -50, 0); o.updateMatrix(); flyMesh.setMatrixAt(i, o.matrix); return; }
-      const q = t * f.sp + f.ph; o.position.set(f.x + Math.sin(q) * 3.2 + Math.sin(q * 2.3) * 1.1, f.y + Math.sin(q * 3.1) * 0.5, f.z + Math.cos(q * 0.8) * 3.2); o.rotation.set(0, q * 1.4, 0); o.scale.set(1, Math.sin(t * 19 + f.ph) * 0.8, 1); o.updateMatrix(); flyMesh.setMatrixAt(i, o.matrix);
+      const q = t * f.sp + f.ph; o.position.set(f.x + Math.sin(q) * 3.2 + Math.sin(q * 2.3) * 1.1, f.y + Math.sin(q * 3.1) * 0.5, f.z + Math.cos(q * 0.8) * 3.2); o.rotation.set(-0.25, q * 1.4, 0); o.scale.setScalar(1.6); o.updateMatrix(); flyMesh.setMatrixAt(i, o.matrix);
+      flyBeat.array[i] = 0.25 + Math.sin(t * 17 + f.ph) * 1.05;
     });
-    flyMesh.instanceMatrix.needsUpdate = true;
+    flyMesh.instanceMatrix.needsUpdate = true; flyBeat.needsUpdate = true;
     sparkMesh.visible = Math.hypot(fen.cx - px, fen.cz - pz) < 170;
     if (sparkMesh.visible) { sparks.forEach((s, i) => { sparkPos[i * 3] = s.x + Math.sin(t * 0.3 + s.ph) * 2.4; sparkPos[i * 3 + 1] = s.y + Math.sin(t * 0.7 + s.ph * 2) * 0.7; sparkPos[i * 3 + 2] = s.z + Math.cos(t * 0.25 + s.ph) * 2.4; }); sparkGeo.attributes.position.needsUpdate = true; }
   };

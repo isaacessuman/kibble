@@ -3,6 +3,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { loadModel } from "@/components/pet3d/pet3d";
@@ -16,6 +17,9 @@ import { makeTown } from "./buildings";
 import { makeLife } from "./life";
 import { makeClouds, makeForest, makeGrowth, makeLamps, type Patch } from "./props";
 import { LOOKS, type Look } from "./looks";
+import { DOCKS, along, destinations, route, smooth, type Dock } from "./ferry";
+import { BOAT_LEN, BOAT_PAINT, DECK, boatGeometry, makeBoat } from "./boat";
+import { clay, setClayLevel } from "./clay";
 import type { LandmarkId } from "./campaign";
 
 /* The 3D world: a third-person walk around Kibble Town. Raw three.js, everything but the pets made in code, all
@@ -25,14 +29,18 @@ import type { LandmarkId } from "./campaign";
 export type WorldPet = { id: string; name: string; species: string; palette?: string | null; mood?: string; personality?: string; owner?: string | null; looks?: Worn; outfit?: string[]; form?: string | null; trait?: string | null };
 export type WorldVisitor = { account: string; title: string; collection: string; media: string | null; line: string | null; contract?: string; tokenId?: string };
 export type WorldPlayer = { id: string; pet: WorldPet };
-export type Prompt = { kind: "player"; player: WorldPlayer } | { kind: "door"; door: Doorway } | { kind: "pet"; pet: WorldPet } | { kind: "landmark"; landmark: Landmark } | { kind: "board" } | { kind: "visitor"; visitor: WorldVisitor };
-export type WorldState = { area: string; prompt: Prompt | null };
+export type Prompt = { kind: "dock"; dock: Dock; ready: boolean } | { kind: "player"; player: WorldPlayer } | { kind: "door"; door: Doorway } | { kind: "pet"; pet: WorldPet } | { kind: "landmark"; landmark: Landmark } | { kind: "board" } | { kind: "visitor"; visitor: WorldVisitor };
+export type WorldState = { area: string; prompt: Prompt | null; sailing?: { to: string; left: number } | null };
 export type WorldApi = {
   setJoy: (x: number, y: number) => void; jump: () => void; setSprint: (on: boolean) => void; act: () => void;
   drawMap: (g: CanvasRenderingContext2D, w: number, h: number) => void; dispose: () => void; pose: (x: number, z: number, yaw: number, pitch: number, dist: number, heading?: number) => void;
+  /** for /town?debug only: the scene and camera, to look at one thing up close */
+  peek: () => { scene: THREE.Scene; camera: THREE.PerspectiveCamera };
   setObjective: (at: { x: number; z: number } | null) => void; setPickups: (spots: Array<{ x: number; z: number }>) => void; setLit: (ids: LandmarkId[]) => void; setEvening: (on: boolean, instant?: boolean) => void; setLamps: (on: boolean) => void; freeze: (on: boolean) => void; setVisitors: (list: WorldVisitor[]) => void;
   addPlayer: (p: WorldPlayer) => void; removePlayer: (id: string) => void; movePlayer: (id: string, x: number, z: number, heading: number, moving: boolean) => void; setTalking: (ids: string[]) => void; playerSpot: (id: string) => { x: number; z: number } | null;
-  teleport: (x: number, z: number) => void; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
+  teleport: (x: number, z: number) => void;
+  /** The ferry: where a boat from this dock can sail, and setting off with the player aboard. */
+  destinations: (dockId: string) => Array<{ id: string; name: string }>; sail: (fromId: string, toId: string) => boolean; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
   stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; heading: number; moving: boolean };
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
@@ -74,8 +82,9 @@ const VIGNETTE = {
 export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promise<WorldApi> {
   const { look, phone } = opts;
   let tier = phone ? 0 : 2; // 2 full, 1 no bloom, 0 no shadows and a smaller picture
+  setClayLevel(phone ? 0 : 2); // the clay finish: colour only on a phone, the full surface on a computer
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  const pixelRatio = () => Math.min(window.devicePixelRatio || 1, tier === 2 ? 2 : tier === 1 ? 1.5 : 1.25);
+  const pixelRatio = () => Math.min(window.devicePixelRatio || 1, tier === 2 ? 1.75 : tier === 1 ? 1.5 : 1.25);
   renderer.setPixelRatio(pixelRatio());
   renderer.info.autoReset = false;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = look.exposure;
@@ -83,12 +92,16 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(look.fog, look.fogD);
   const camera = new THREE.PerspectiveCamera(52, 1, 0.3, 2600);
-  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = env; scene.environmentIntensity = look.env; pm.dispose();
+  // the light that fills every shadow comes from this world's own sky above and its warm ground below, not a studio
+  const envScene = new THREE.Scene(); envScene.add(makeSky(look));
+  { const g = new THREE.Mesh(new THREE.CircleGeometry(1500, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(look.grassA).lerp(new THREE.Color(look.sand), 0.45).multiplyScalar(0.55) })); g.rotation.x = -Math.PI / 2; g.position.y = -40; envScene.add(g); }
+  const room = new RoomEnvironment(); room.scale.setScalar(0.04); envScene.add(room); // a little studio light still, for the shine on the pets
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(envScene, 0.03).texture; scene.environment = env; scene.environmentIntensity = look.env * 1.15; pm.dispose(); room.dispose();
   opts.onProgress(0.1);
 
   const hemi = new THREE.HemisphereLight(look.hemiSky, look.hemiGround, look.hemiI); scene.add(hemi);
   const sun = new THREE.DirectionalLight(look.sun, look.sunI), sunDir = new THREE.Vector3(...look.sunDir).normalize();
-  sun.castShadow = tier > 0; sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = -62; sc.right = 62; sc.top = 62; sc.bottom = -62; sc.near = 10; sc.far = 320; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; scene.add(sun, sun.target);
+  sun.castShadow = tier > 0; sun.shadow.mapSize.set(tier === 2 ? 4096 : 2048, tier === 2 ? 4096 : 2048); sun.shadow.radius = 3; const sc = sun.shadow.camera; sc.left = -62; sc.right = 62; sc.top = 62; sc.bottom = -62; sc.near = 10; sc.far = 320; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; scene.add(sun, sun.target);
 
   const tick0 = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
   const sky = makeSky(look); scene.add(sky); await tick0(); opts.onProgress(0.2);
@@ -98,6 +111,16 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const forest = makeForest(look, tier > 0); const lamps = makeLamps(look); const growth = makeGrowth(look, phone ? 0.35 : 1); scene.add(forest.group, lamps.group, growth.group); await tick0(); opts.onProgress(0.75);
   const life = makeLife(look, phone); scene.add(life.group);
   const clouds = makeClouds(look); scene.add(clouds.mesh);
+  // ------------------------------------------------------------------ the ferry: a boat at every pier
+  const boatParts = boatGeometry(), boatMats = { base: clay(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), { bump: 0.9, freq: 3 }), glow: town.userData.glow as THREE.Material, shiny: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.8 }) };
+  type Ferry = { dock: Dock; boat: THREE.Group; x: number; z: number; ry: number; phase: number; away: null | { path: ReturnType<typeof smooth>; d: number } };
+  const ferries: Ferry[] = DOCKS.map((d, i) => { const boat = makeBoat(boatParts, boatMats, BOAT_PAINT[i % BOAT_PAINT.length], tier > 0); scene.add(boat); return { dock: d, boat, x: d.berth.x, z: d.berth.z, ry: d.berth.ry, phase: i * 1.3, away: null }; });
+  const dropOf = (d: Dock) => ({ x: d.berth.x + Math.sin(d.berth.ry) * (BOAT_LEN + 0.8), z: d.berth.z + Math.cos(d.berth.ry) * (BOAT_LEN + 0.8) });
+  // a soft wake behind a moving boat
+  const wakeCv = document.createElement("canvas"); wakeCv.width = 64; wakeCv.height = 128; { const g = wakeCv.getContext("2d")!; g.filter = "blur(5px)"; const gr = g.createLinearGradient(0, 128, 0, 0); gr.addColorStop(0, "rgba(255,255,255,.9)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.strokeStyle = gr; g.lineWidth = 9; g.beginPath(); g.moveTo(26, 124); g.lineTo(6, 4); g.moveTo(38, 124); g.lineTo(58, 4); g.stroke(); }
+  const wakeGeo = new THREE.PlaneGeometry(3.4, 6.5); wakeGeo.rotateX(-Math.PI / 2); wakeGeo.translate(0, 0, -BOAT_LEN / 2 - 2.6);
+  const wakeMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(wakeCv), transparent: true, depthWrite: false, opacity: 0, fog: true });
+  const wake = new THREE.Mesh(wakeGeo, wakeMat); wake.visible = false; scene.add(wake);
   const mapImg = paintMap(look, ground.userData.base as HTMLCanvasElement);
   // far things are only drawn once you are near enough to see them
   const streams: Array<[Patch[], number]> = [[growth.patches, phone ? 90 : 140], [forest.patches, phone ? 300 : 440], [town.userData.stream as Patch[], phone ? 320 : 520], [life.patches, phone ? 100 : 150]];
@@ -225,10 +248,17 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.08 + look.glow * 0.3, 0.7, 1.02);
-  composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(VIGNETTE));
+  composer.addPass(new RenderPass(scene, camera));
+  // ambient occlusion: the soft dark where things meet, under eaves, between stones, round a pet's feet; computers only
+  const ao = new GTAOPass(scene, camera, 4, 4);
+  ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.6, thickness: 2.2, scale: 1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  ao.blendIntensity = 0.85; ao.enabled = tier === 2;
+  composer.addPass(ao); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(VIGNETTE));
   const resize = () => {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
     renderer.setPixelRatio(pixelRatio()); renderer.setSize(w, h, false); composer.setPixelRatio(pixelRatio()); composer.setSize(w, h);
+    ao.setSize(Math.round(w * pixelRatio() * 0.5), Math.round(h * pixelRatio() * 0.5)); // the shading is soft anyway: half the pixels
     camera.aspect = w / h; camera.fov = w < h ? 66 : 52; camera.updateProjectionMatrix(); renderer.getDrawingBufferSize(size);
   };
   resize();
@@ -266,8 +296,76 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let clock = 0, last = performance.now(), raf = 0, alive = true, vy = 0, grounded = true, speedNow = 0, vx = 0, vz = 0, leanNow = 0, landed = 0, frozen = false;
   let lastState = "", promptNow: Prompt | null = null;
-  let fpsT = 0, fpsN = 0, fps = 60, slow = 0;
+  let fpsT = 0, fpsN = 0, fps = 60, slow = 0, calmFrom = 6; // the first seconds, and those after a jump, are new shaders and new patches: not a slow machine
 
+  // ------------------------------------------------------------------ riding the ferry
+  type Ride = { ferry: Ferry; to: Dock; path: ReturnType<typeof smooth>; d: number; speed: number; stage: "board" | "sail" | "land"; t: number; from: { x: number; z: number; y: number } };
+  let ride: Ride | null = null;
+  const sail = (fromId: string, toId: string) => {
+    const f = ferries.find((q) => q.dock.id === fromId), to = DOCKS.find((d) => d.id === toId);
+    if (!f || !to || f.away || ride) return false;
+    const r = route(f.dock, to); if (!r) return false;
+    r[r.length - 1] = dropOf(to);
+    const path = smooth(r, 1.2);
+    // most trips take 12 to 26 seconds, however far: the boat goes faster on a long one
+    const speed = path.total / THREE.MathUtils.clamp(path.total / 24, 12, 26);
+    ride = { ferry: f, to, path, d: 0, speed, stage: "board", t: 0, from: { x: me.x, z: me.z, y: me.y } };
+    vx = vz = vy = speedNow = 0; grounded = true;
+    return true;
+  };
+  const stepRide = (dt: number) => {
+    if (!ride) return;
+    const r = ride, f = r.ferry, hurry = sprint || keys.has("ShiftLeft") || keys.has("ShiftRight");
+    const deck = (x: number, z: number) => ({ x, z, y: DECK + Math.sin(clock * 1.1 + f.phase) * 0.08 });
+    if (r.stage === "board" || r.stage === "land") {
+      // a hop from the pier into the boat, or out of it onto the far pier
+      r.t = Math.min(1, r.t + dt / 0.75);
+      const seat = deck(f.x - Math.sin(f.ry) * 0.2, f.z - Math.cos(f.ry) * 0.2), a = r.stage === "board" ? r.from : seat, b = r.stage === "board" ? seat : { x: r.to.stand.x, z: r.to.stand.z, y: heightAt(r.to.stand.x, r.to.stand.z) }, e = r.t * r.t * (3 - 2 * r.t);
+      me.x = a.x + (b.x - a.x) * e; me.z = a.z + (b.z - a.z) * e; me.y = a.y + (b.y - a.y) * e + Math.sin(r.t * Math.PI) * 1.4;
+      me.heading = dampAngle(me.heading, Math.atan2(b.x - a.x, b.z - a.z), 10, dt);
+      if (r.t >= 1) {
+        if (r.stage === "board") { r.stage = "sail"; r.t = 0; }
+        else {
+          // ashore: the boat goes home on its own, quicker without a passenger
+          const back = route(r.to, f.dock); if (back) { back[0] = { x: f.x, z: f.z }; f.away = { path: smooth(back, 1.5), d: 0 }; } else { f.x = f.dock.berth.x; f.z = f.dock.berth.z; f.ry = f.dock.berth.ry; }
+          ride = null; me.y = heightAt(me.x, me.z); grounded = true; updatePrompt(); stream();
+        }
+      }
+      return;
+    }
+    r.d += r.speed * (hurry ? 2 : 1) * Math.min(1, 0.25 + r.d / 18) * dt; // eases away from the pier
+    const p = along(r.path, r.d); f.x = p.x; f.z = p.z; f.ry = dampAngle(f.ry, p.ry, r.d < 4 ? 2 : 4, dt);
+    const seat = deck(f.x - Math.sin(f.ry) * 0.2, f.z - Math.cos(f.ry) * 0.2); me.x = seat.x; me.z = seat.z; me.y = seat.y; me.heading = f.ry;
+    if (clock - cam.lastDrag > 1.2) cam.yaw = dampAngle(cam.yaw, f.ry + Math.PI, 1.2, dt);
+    if (r.d >= r.path.total - 0.05) { r.stage = "land"; r.t = 0; r.from = { x: me.x, z: me.z, y: me.y }; f.ry = dampAngle(f.ry, r.to.berth.ry, 1, 1); }
+  };
+  const stepFerries = (dt: number) => {
+    let wakeOn: Ferry | null = null;
+    for (const f of ferries) {
+      const near = Math.hypot(f.x - me.x, f.z - me.z) < 260; f.boat.visible = near;
+      if (f.away && ride?.ferry !== f) {
+        f.away.d += 30 * Math.min(1, 0.3 + f.away.d / 20) * dt; const p = along(f.away.path, f.away.d); f.x = p.x; f.z = p.z; f.ry = dampAngle(f.ry, p.ry, 3, dt);
+        if (f.away.d >= f.away.path.total) { f.away = null; f.x = f.dock.berth.x; f.z = f.dock.berth.z; }
+        if (near) wakeOn ??= f;
+      } else if (!f.away && ride?.ferry !== f) f.ry = dampAngle(f.ry, f.dock.berth.ry, 1.5, dt);
+      if (!near) continue;
+      const moving = ride?.ferry === f && ride.stage === "sail" || !!f.away;
+      f.boat.position.set(f.x, Math.sin(clock * 1.1 + f.phase) * 0.08, f.z);
+      f.boat.rotation.set(Math.sin(clock * 0.8 + f.phase) * (moving ? 0.03 : 0.04), f.ry, Math.sin(clock * 0.95 + f.phase * 2) * (moving ? 0.05 : 0.035));
+      if (ride?.ferry === f && ride.stage === "sail") wakeOn = f;
+    }
+    wake.visible = !!wakeOn;
+    if (wakeOn) { wake.position.set(wakeOn.x, 0.05, wakeOn.z); wake.rotation.y = wakeOn.ry; wakeMat.opacity = damp(wakeMat.opacity, 0.32, 3, dt); } else wakeMat.opacity = 0;
+  };
+
+  /** Other pets and the visitors' stands are solid too: a pet walks round them, not through. */
+  const others = (p: { x: number; z: number }) => {
+    const push = (x: number, z: number, min: number) => { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (d < min && d > 1e-4) { p.x = x + (dx / d) * min; p.z = z + (dz / d) * min; } };
+    for (const n of npcs) if (n.root.visible) push(n.x, n.z, 1.25);
+    for (const r of remotes.values()) if (r.root.visible) push(r.x, r.z, 1.3);
+    for (const g of guests) push(g.x, g.z, 1.55);
+    return p;
+  };
   const stepMove = (dt: number) => {
     const ix = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + joy.x;
     const iz = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) + joy.y;
@@ -275,7 +373,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     const len = Math.hypot(ix, iz) || 1, dx = (ix / len) * cs - (iz / len) * sn, dz = -(ix / len) * sn - (iz / len) * cs, want = mag * (run ? 15 : 9.5);
     const k = mag > 0.02 ? (grounded ? 11 : 3.5) : grounded ? 13 : 1.2;
     vx = damp(vx, dx * want, k, dt); vz = damp(vz, dz * want, k, dt);
-    const moved = (nx: number, nz: number) => { const p = pushOut(nx, nz); return walkable(p.x, p.z) ? p : null; };
+    const moved = (nx: number, nz: number) => { const p = others(pushOut(nx, nz)); return walkable(p.x, p.z) && !insideBox(p.x, p.z) ? p : null; };
     const fx = me.x + vx * dt, fz = me.z + vz * dt;
     const p = moved(fx, fz) ?? moved(fx, me.z) ?? moved(me.x, fz);
     if (p) { me.x = THREE.MathUtils.clamp(p.x, B.x0, B.x1); me.z = THREE.MathUtils.clamp(p.z, B.z0, B.z1); } else { vx *= 0.5; vz *= 0.5; }
@@ -319,12 +417,17 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     }
   };
 
+  const rideBoats = new Map<string, THREE.Group>();
   const stepRemotes = (dt: number) => {
     for (const r of remotes.values()) {
       const near = r.placed && Math.hypot(r.tx - me.x, r.tz - me.z) < 130;
       r.root.visible = r.blob.visible = near; if (!near) continue;
       r.x = damp(r.x, r.tx, 9, dt); r.z = damp(r.z, r.tz, 9, dt); r.y = heightAt(r.x, r.z); r.heading = dampAngle(r.heading, r.th, 10, dt);
-      animate(r, r.moving, 9, dt);
+      // out at sea they're on the ferry: a boat of their own under them
+      const atSea = r.y < 0.15; let b = rideBoats.get(r.player.id);
+      if (atSea && !b) { b = makeBoat(boatParts, boatMats, BOAT_PAINT[hashOf(r.player.id) % BOAT_PAINT.length], false); scene.add(b); rideBoats.set(r.player.id, b); }
+      if (b) { b.visible = atSea; if (atSea) { r.y = DECK + Math.sin(clock * 1.1) * 0.08; b.position.set(r.x, r.y - DECK, r.z); b.rotation.set(0, r.heading, Math.sin(clock * 0.95) * 0.04); } }
+      animate(r, r.moving && !atSea, 9, dt); r.blob.visible = !atSea;
       if (r.talk.visible) r.talk.scale.setScalar(1.15 + Math.sin(clock * 9) * 0.22);
     }
   };
@@ -356,22 +459,26 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     for (const r of remotes.values()) { const d = Math.hypot(r.x - me.x, r.z - me.z); if (r.placed && d < 3.6 && d < best) { best = d; p = r.player.id.startsWith("called:") ? { kind: "pet", pet: r.player.pet } : { kind: "player", player: r.player }; } }
     for (const v of guests) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 3.6 && d < best) { best = d; p = { kind: "visitor", visitor: v.visitor }; } }
     if (!p && Math.hypot(NOTICE.x - me.x, NOTICE.z - me.z) < 4.4) p = { kind: "board" };
+    if (!p) for (const f of ferries) if (Math.hypot(f.dock.stand.x - me.x, f.dock.stand.z - me.z) < 4.2) { p = { kind: "dock", dock: f.dock, ready: !f.away }; break; }
+    if (ride) p = null;
     if (!p) for (const d of DOORS) { const q = Math.hypot(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
     if (!p) { const q = Math.hypot(FOUNTAIN.x - me.x, FOUNTAIN.z - me.z); if (q < 7) p = { kind: "door", door: DOORS.find((d) => d.place.id === "lawn")! }; }
     if (!p) for (const l of LANDMARKS) { const q = Math.hypot(l.x - me.x, l.z - me.z); if (q < l.r + 5) { p = { kind: "landmark", landmark: l }; break; } }
     promptNow = p;
-    const area = islandName(me.x, me.z), key = `${area}|${p ? (p.kind === "pet" ? p.pet.id : p.kind === "door" ? p.door.place.id : p.kind === "landmark" ? p.landmark.id : p.kind === "visitor" ? p.visitor.account : p.kind === "player" ? p.player.id : "board") : ""}`;
-    if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p }); }
+    const sailing = ride ? { to: ride.to.name, left: Math.max(0, Math.ceil((ride.path.total - ride.d) / ride.speed)) } : null;
+    const area = ride ? "At sea" : islandName(me.x, me.z), key = `${area}|${sailing ? `${sailing.to}:${sailing.left}` : ""}|${p ? (p.kind === "dock" ? `${p.dock.id}:${p.ready}` : "") : ""}|${p ? (p.kind === "pet" ? p.pet.id : p.kind === "door" ? p.door.place.id : p.kind === "landmark" ? p.landmark.id : p.kind === "visitor" ? p.visitor.account : p.kind === "player" ? p.player.id : "board") : ""}`;
+    if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p, sailing }); }
   };
 
   const frame = (now: number) => {
     if (!alive) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
-    if (!frozen) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
+    if (ride) stepRide(dt); else if (!frozen) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
+    stepFerries(dt); me.blob.visible = !ride;
     stepNpcs(dt);
     stepRemotes(dt);
-    animate(me, speedNow > 0.5 && grounded, speedNow, dt);
+    animate(me, !ride && speedNow > 0.5 && grounded, speedNow, dt);
     me.inner.rotation.z = -leanNow; me.inner.rotation.x = reduced ? 0 : THREE.MathUtils.clamp(speedNow * 0.012, 0, 0.16);
     if (landed > 0) { landed = Math.max(0, landed - dt * 6); const q = Math.sin(landed * Math.PI) * 0.16; me.inner.scale.set(1 + q, 1 - q, 1 + q); }
     stepCamera(dt);
@@ -401,8 +508,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     fpsN++; fpsT += dt;
     if (fpsT > 1) {
       fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
-      slow = fps < 30 ? slow + 1 : 0;
-      if (slow >= 3 && tier > 0) { tier--; slow = 0; if (tier === 1) bloom.enabled = false; if (tier === 0) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); } resize(); }
+      slow = fps < 30 && clock > calmFrom ? slow + 1 : 0;
+      if (slow >= 3 && tier > 0) { tier--; slow = 0; if (tier === 1) { bloom.enabled = false; ao.enabled = false; } if (tier === 0) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); } resize(); }
     }
   };
 
@@ -425,6 +532,11 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         const dx = (objective.x - me.x) * s, dz = (objective.z - me.z) * s, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), rim = w / 2 - 9; let mx = dx * c - dz * sn, my = dx * sn + dz * c; const l = Math.hypot(mx, my); if (l > rim) { mx *= rim / l; my *= rim / l; }
         g.fillStyle = "#ffd27a"; g.strokeStyle = "rgba(60,30,10,.8)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 7, 0, 7); g.fill(); g.stroke();
       }
+      // the ferry piers: a little anchor dot
+      for (const d of DOCKS) {
+        const dx = (d.stand.x - me.x) * s, dz = (d.stand.z - me.z) * s, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), mx = dx * c - dz * sn, my = dx * sn + dz * c;
+        if (Math.hypot(mx, my) < w / 2 - 6) { g.fillStyle = "#8fd6ff"; g.strokeStyle = "rgba(10,30,60,.85)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 4.5, 0, 7); g.fill(); g.stroke(); }
+      }
       for (const r of remotes.values()) {
         if (!r.placed) continue;
         const dx = (r.x - me.x) * s, dz = (r.z - me.z) * s, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), mx = dx * c - dz * sn, my = dx * sn + dz * c;
@@ -439,7 +551,9 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); const mt = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mt) ? mt : mt ? [mt] : []).forEach((x) => x.dispose()); });
       composer.dispose(); target.dispose(); env.dispose(); renderer.dispose();
     },
+    peek: () => ({ scene, camera }),
     pose: (x, z, yaw, pitch, dist, heading) => {
+      calmFrom = clock + 4;
       if (insideBox(x, z)) return;
       me.x = x; me.z = z; me.y = heightAt(x, z); vx = vz = 0; speedNow = 0; cam.yaw = yaw; cam.pitch = pitch; cam.dist = dist; cam.lastDrag = clock + 9999; cam.tx = x; cam.tz = z; cam.ty = me.y + 1.5;
       if (heading !== undefined) me.heading = heading;
@@ -455,6 +569,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     setLamps: (on) => lamps.setOn(on),
     freeze: (on) => { frozen = on; },
     teleport: (x, z) => {
+      calmFrom = clock + 4;
+      if (ride) { const f = ride.ferry; f.x = f.dock.berth.x; f.z = f.dock.berth.z; f.ry = f.dock.berth.ry; ride = null; }
       const p = pushOut(x, z), ok = walkable(p.x, p.z) && !insideBox(p.x, p.z), at = ok ? p : pushOut(SPAWN.x, SPAWN.z);
       me.x = at.x; me.z = at.z; me.y = heightAt(at.x, at.z); vx = vz = vy = speedNow = 0; grounded = true; cam.tx = at.x; cam.tz = at.z; cam.ty = me.y + 1.5; cam.actual = cam.dist;
       updatePrompt(); stream();
@@ -466,6 +582,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       put();
     },
     mapImage: () => mapImg,
+    destinations: (dockId) => { const d = DOCKS.find((x) => x.id === dockId); return d ? destinations(d).map((x) => ({ id: x.id, name: x.name })) : []; },
+    sail: (fromId, toId) => { const ok = sail(fromId, toId); if (ok) updatePrompt(); return ok; },
     addPlayer: (p) => {
       if (remotes.has(p.id) || loadingRemote.has(p.id) || remotes.size + loadingRemote.size >= MAX_REMOTE || p.pet.id === opts.me.id) return;
       loadingRemote.add(p.id);
@@ -483,6 +601,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     removePlayer: (id) => {
       loadingRemote.delete(id); earlyPose.delete(id);
       const r = remotes.get(id); if (!r) return;
+      const rb = rideBoats.get(id); if (rb) { scene.remove(rb); rideBoats.delete(id); }
       scene.remove(r.root, r.blob); r.tag.material.map?.dispose(); r.tag.material.dispose(); r.talk.material.dispose();
       r.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !(o as THREE.Sprite).isSprite) m.dispose(); });
       remotes.delete(id); liveNpc.delete(r.player.pet.id);
@@ -514,6 +633,11 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: me.x, z: me.z, heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };
   updatePrompt(); stream(); life.tick(0, me.x, me.z);
+  // every material built now, behind the loading screen, rather than in the first seconds of walking
+  await renderer.compileAsync(scene, camera).catch(() => undefined);
+  // the ferry's sea chart is worked out once, when the browser has a moment, so the first trip starts at once
+  const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
+  idle(() => { if (alive) destinations(DOCKS[0]); });
   opts.onProgress(1);
   raf = requestAnimationFrame(frame);
   return api;

@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { Kit } from "./buildings";
 import { LAMPS, SOLIDS, TREES, WORLD_BOUNDS as B, heightAt, pathMask, type TreeKind } from "./layout";
 import type { Look } from "./looks";
+import { clay } from "./clay";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /* Everything there is a lot of: trees, lamps, flowers, tufts and clouds. Each is one instanced mesh per patch of the
    map, so what is behind the camera costs nothing. */
@@ -10,23 +12,57 @@ function rnd(a: number) { return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.
 
 export type Patch = { obj: THREE.Object3D; x: number; z: number };
 const blob = (r: number, d = 1) => new THREE.IcosahedronGeometry(r, d);
+/** A ball of clay pressed by hand: lumps at two sizes, smooth-shaded, never a faceted gem. */
+let lumpSeed = 1;
+function lumpy(r: number, d: number, amt = 0.13) {
+  const g = mergeVertices(new THREE.IcosahedronGeometry(r, d).deleteAttribute("normal").deleteAttribute("uv"));
+  const p = g.attributes.position as THREE.BufferAttribute, sd = lumpSeed++ * 1.7, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    const n = Math.sin(v.x * 3.1 + sd) * Math.sin(v.y * 2.7 + sd * 1.3) * Math.sin(v.z * 3.3 + sd * 0.7) + 0.45 * Math.sin(v.x * 7.3 - sd) * Math.sin(v.y * 6.1 + sd) * Math.sin(v.z * 6.7 + sd * 2.1);
+    // a little flatter underneath, as a crown of leaves is
+    const k = 1 + n * amt; p.setXYZ(i, v.x * r * k, v.y * r * k * (v.y < 0 ? 0.82 : 1), v.z * r * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/** Lit from above: leaves darker low in the crown and in its shade, lighter where the sun lands. */
+function shadeByHeight(g: THREE.BufferGeometry, lo: number, hi: number) {
+  const p = g.attributes.position as THREE.BufferAttribute, c = g.attributes.color as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const t = Math.min(1, Math.max(0, (p.getY(i) - lo) / (hi - lo))), leaf = c.getY(i) > c.getX(i) * 1.15, f = leaf ? 0.72 + 0.42 * t : 0.82 + 0.25 * t;
+    c.setXYZ(i, Math.min(1, c.getX(i) * f), Math.min(1, c.getY(i) * f), Math.min(1, c.getZ(i) * f * (leaf ? 0.94 + 0.1 * t : 1)));
+  }
+  return g;
+}
+/** A cone of pine boughs with a wavy hem, drooping between the branches. */
+function bough(r: number, h: number, seg: number) {
+  const g = mergeVertices(new THREE.ConeGeometry(r, h, seg, 3).deleteAttribute("normal").deleteAttribute("uv")), p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), low = (h / 2 - y) / h; // 0 at the tip, 1 at the hem
+    const w = 1 + Math.sin(a * 7) * 0.09 * low; p.setXYZ(i, x * w, y - Math.max(0, Math.cos(a * 7)) * 0.22 * low * low, z * w);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 function treeGeo(kind: TreeKind, d = 2) {
-  const big = (r: number) => blob(r, 1), small = (r: number) => blob(r, d >= 2 ? 1 : 0);
+  const big = (r: number) => (d >= 2 ? lumpy(r, 2) : lumpy(r, 1, 0.1)), small = (r: number) => lumpy(r, 1, 0.1);
   const k = new Kit(), at = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz));
   if (kind === "round") {
     k.cyl(0.26, 0.42, 2.6, 0x8b5e3c, 0, 0, 0, 7);
     k.add(big(1.9), 0x5fae4e, at(0, 3.9, 0, 1, 0.95, 1)); k.add(big(1.3), 0x74c05a, at(1.05, 3.2, 0.4)); k.add(big(1.25), 0x549e48, at(-0.95, 3.4, -0.45)); k.add(small(1), 0x86cf63, at(0.3, 5, 0.35)); k.add(small(0.9), 0x4c9142, at(-0.3, 2.9, 1));
   } else if (kind === "willow") {
     k.cyl(0.3, 0.55, 3, 0x6e5a42, 0, 0, 0, 7);
-    k.add(big(2.1), 0x6d9c5a, at(0, 4.1, 0, 1.15, 0.72, 1.15));
+    k.add(big(2.1), 0x6d9c5a, at(0, 4.1, 0, 1.15, 0.72, 1.15)); k.add(small(1.1), 0x7aab62, at(0.6, 5, 0.3));
     for (let a = 0; a < 6.28; a += 0.55) { const r = 1.9 + (a % 1) * 0.4; k.add(new THREE.ConeGeometry(0.34, 3.4, 4), 0x7fae62, new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(a) * r, 2.6, Math.sin(a) * r), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0)), new THREE.Vector3(1, 1, 1))); }
   } else if (kind === "apple") {
     k.cyl(0.2, 0.32, 1.9, 0x7f5a3d, 0, 0, 0, 7);
-    k.add(big(1.65), 0x6aad4e, at(0, 3, 0, 1.1, 0.9, 1.1));
+    k.add(big(1.65), 0x6aad4e, at(0, 3, 0, 1.1, 0.9, 1.1)); k.add(small(0.8), 0x7cbd5c, at(-0.5, 4.2, 0.2));
     for (let i = 0; i < 11; i++) { const a = i * 2.4, y = 2.3 + (i % 4) * 0.42, r = Math.sqrt(1 - ((y - 3) / 1.6) ** 2) * 1.74; k.add(blob(0.17, 0), 0xd8483f, at(Math.cos(a) * r, y, Math.sin(a) * r)); }
   } else if (kind === "pine") {
     k.cyl(0.22, 0.36, 1.8, 0x7a5236, 0, 0, 0, 7);
-    k.cone(2, 2.9, 0x3f8a5a, 0, 1.4, 0, 8); k.cone(1.55, 2.5, 0x4a9a63, 0, 3, 0, 8); k.cone(1.05, 2.1, 0x57aa6c, 0, 4.6, 0, 8);
+    const seg = d >= 2 ? 21 : 14;
+    k.add(bough(2, 2.9, seg), 0x3f8a5a, at(0, 1.4 + 1.45, 0)); k.add(bough(1.55, 2.5, seg), 0x4a9a63, at(0, 3 + 1.25, 0)); k.add(bough(1.05, 2.1, seg), 0x57aa6c, at(0, 4.6 + 1.05, 0));
   } else if (kind === "palm") {
     for (let i = 0; i < 5; i++) k.add(new THREE.CylinderGeometry(0.2 - i * 0.015, 0.26 - i * 0.015, 1.3, 7), i % 2 ? 0xa67c52 : 0x8f6a45, at(i * i * 0.05, 0.65 + i * 1.22, 0));
     for (let a = 0; a < 6.28; a += 0.9) {
@@ -39,7 +75,8 @@ function treeGeo(kind: TreeKind, d = 2) {
     const c = new THREE.SphereGeometry(1.5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2); k.add(c, 0xd65a5a, at(0, 1.9, 0, 1, 0.85, 1));
     for (let i = 0; i < 6; i++) { const a = i * 1.05; k.add(blob(0.2, 0), 0xfff4e0, at(Math.cos(a) * 1.05, 2.72, Math.sin(a) * 1.05, 1, 0.5, 1)); }
   }
-  return k.merged("base")!;
+  const top = kind === "pine" ? 6.7 : kind === "palm" ? 7 : kind === "mushroom" ? 3.3 : kind === "willow" ? 5.6 : 5.6;
+  return shadeByHeight(k.merged("base")!, kind === "willow" ? 0.8 : 1.6, top);
 }
 
 export function makeForest(look: Look, shadows: boolean) {
@@ -55,6 +92,7 @@ export function makeForest(look: Look, shadows: boolean) {
       transformed.x += sin(uT * 1.25 + swayP) * 0.018 * swayK * swayK; transformed.z += cos(uT * 0.9 + swayP) * 0.012 * swayK * swayK;
       #endif`);
   };
+  clay(mat, { bump: 0.7, freq: 3.4, mottle: 0.1, rim: 0.08 });
   const cells = new Map<string, Record<TreeKind, typeof TREES>>();
   for (const t of TREES) {
     const key = `${Math.floor(t.x / 70)},${Math.floor(t.z / 70)}`;
@@ -76,7 +114,7 @@ export function makeForest(look: Look, shadows: boolean) {
 export function makeLamps(look: Look) {
   const group = new THREE.Group(), n = LAMPS.length, o = new THREE.Object3D();
   const k = new Kit(); k.cyl(0.09, 0.14, 4, 0x3c4656, 0, 0, 0, 8); k.box(0.9, 0.09, 0.14, 0x3c4656, 0, 4, 0); k.cone(0.46, 0.34, 0x3c4656, 0, 4.42, 0, 8);
-  const posts = new THREE.InstancedMesh(k.merged("base")!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), n); posts.castShadow = true;
+  const posts = new THREE.InstancedMesh(k.merged("base")!, clay(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2 }), { bump: 0.6, freq: 4 }), n); posts.castShadow = true;
   const bright = new THREE.Color(0xffd98f).multiplyScalar(0.7 + look.glow * 1.3), dark = new THREE.Color(0x5a5650), bulbMat = new THREE.MeshBasicMaterial({ color: dark });
   let poolMesh: THREE.Object3D | null = null;
   const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.32, 12, 8), bulbMat, n);
@@ -100,12 +138,14 @@ export function makeGrowth(look: Look, density: number) {
   const group = new THREE.Group(), r = rnd(4242), o = new THREE.Object3D(), c = new THREE.Color(), patches: Patch[] = [];
   const dim = look.id === "lantern" ? 0.55 : 1;
   const tuft = new Kit(); for (let i = 0; i < 3; i++) { const g = new THREE.ConeGeometry(0.1, 0.72, 3); g.translate(0, 0.36, 0); g.rotateZ((i - 1) * 0.38); g.rotateY(i * 2.1); tuft.add(g, 0x7fc05a); }
-  const flower = new Kit(); flower.cyl(0.025, 0.035, 0.5, 0x5a9a48, 0, 0, 0, 4); flower.add(new THREE.IcosahedronGeometry(0.17, 0), 0xffffff, new THREE.Matrix4().makeTranslation(0, 0.58, 0));
-  const rock = new THREE.IcosahedronGeometry(0.7, 1);
+  const flower = new Kit(); flower.cyl(0.025, 0.035, 0.5, 0x5a9a48, 0, 0, 0, 4); // a soft, open bloom with a pale heart, not a cut gem
+  flower.add(lumpy(0.17, 1, 0.18), 0xffffff, new THREE.Matrix4().compose(new THREE.Vector3(0, 0.58, 0), new THREE.Quaternion(), new THREE.Vector3(1, 0.55, 1)));
+  flower.add(new THREE.IcosahedronGeometry(0.075, 1), 0xfff0b0, new THREE.Matrix4().makeTranslation(0, 0.66, 0));
+  const rock = lumpy(0.7, 2, 0.2);
   const sets: Array<{ geo: THREE.BufferGeometry; per: number; scale: [number, number]; colors: number[]; mat: THREE.Material }> = [
     { geo: tuft.merged("base")!, per: 0.2 * density, scale: [0.8, 1.7], colors: [0xffffff, 0xd8e8a8, 0xbfe0a0], mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }) },
     { geo: flower.merged("base")!, per: 0.05 * density, scale: [0.9, 1.5], colors: [0xffffff, 0xff9fb8, 0xffd75e, 0xb6a3ff, 0xff8a66], mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }) },
-    { geo: rock, per: 0.006 * density, scale: [0.5, 1.7], colors: [0xffffff, 0xd8d4cc], mat: new THREE.MeshStandardMaterial({ color: look.rock, roughness: 0.92, flatShading: true }) },
+    { geo: rock, per: 0.006 * density, scale: [0.5, 1.7], colors: [0xffffff, 0xd8d4cc], mat: clay(new THREE.MeshStandardMaterial({ color: look.rock, roughness: 0.92 }), { bump: 1.6, freq: 1.8, mottle: 0.12 }) },
   ];
   for (const s of sets) (s.mat as THREE.MeshStandardMaterial).color.multiplyScalar(dim);
   const PATCH = 60;
@@ -130,9 +170,15 @@ export function makeGrowth(look: Look, density: number) {
 export function makeClouds(look: Look) {
   const k = new Kit();
   const at = (x: number, y: number, z: number, s: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(s, s * 0.62, s));
-  for (const [x, y, z, s] of [[0, 0, 0, 10], [9, -1, 2, 7], [-9, -1, -1, 7.5], [4, 2.4, -3, 6], [-14, -2, 3, 4.6], [14, -2.2, -2, 4.4]]) k.add(new THREE.IcosahedronGeometry(1, 2), 0xffffff, at(x, y, z, s));
-  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: look.clouds, fog: false, depthWrite: false });
-  mat.color.set(look.id === "lantern" ? 0x56628f : look.id === "golden" ? 0xffe4cc : 0xffffff);
+  // puffs of clay: a big one in the middle, smaller ones heaped round it, the bottom pressed flat
+  for (const [x, y, z, s] of [[0, 0, 0, 10], [9, -1, 2, 7], [-9, -1, -1, 7.5], [4, 2.4, -3, 6], [-4, 3, 2.5, 5.2], [-14, -2, 3, 4.6], [14, -2.2, -2, 4.4], [7, 1.2, 4, 4.8], [-7, 0.8, -4.5, 5]]) {
+    const g = lumpy(1, 2, 0.08), p = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) < -0.15) p.setY(i, -0.15 + (p.getY(i) + 0.15) * 0.3);
+    g.computeVertexNormals(); k.add(g, 0xffffff, at(x, y, z, s));
+  }
+  // lit by the sun like everything else, so they have a bright top and a soft grey belly, but never darker than the sky allows
+  const tint = look.id === "lantern" ? 0x56628f : look.id === "golden" ? 0xffe4cc : 0xffffff;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: Math.min(1, look.clouds + 0.08), fog: false, depthWrite: false, roughness: 1, color: tint, emissive: new THREE.Color(tint).multiplyScalar(look.id === "lantern" ? 0.25 : 0.42) });
   const r = rnd(31), n = 26, clouds = new THREE.InstancedMesh(k.merged("base")!, mat, n), o = new THREE.Object3D();
   for (let i = 0; i < n; i++) { const a = r() * 6.28, d = 170 + r() * 560; o.position.set(Math.cos(a) * d, 120 + r() * 60, Math.sin(a) * d); o.rotation.y = r() * 6.28; o.scale.setScalar(1.4 + r() * 2.2); o.updateMatrix(); clouds.setMatrixAt(i, o.matrix); }
   clouds.frustumCulled = false;

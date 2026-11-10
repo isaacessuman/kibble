@@ -99,3 +99,5 @@
 
 /* phones: the top bar has to clear the map with the song buttons in it */
 @media (max-width: 480px) { .wd-kb-word { display: none; } .wd-area { max-width: 90px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+.wd-dests { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.wd-dests .wd-btn { width: 100%; justify-content: center; }

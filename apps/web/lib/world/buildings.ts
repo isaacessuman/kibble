@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { BOXES, BRIDGES, DOORS, FOUNTAIN, HOUSES, LANDMARKS, NOTICE, TOWN_Y, heightAt, type House, type Landmark, type WorldPlaceId } from "./layout";
 import type { Look } from "./looks";
+import { clay, clayLevel } from "./clay";
 
 /* The town, built in code from a small kit of chunky pieces so it reads as one toy-like place, and costs a few
    hundred KB less than modelled buildings would. Each building is built with its front towards +z, then turned
@@ -30,7 +31,11 @@ export class Kit {
     this.parts[bucket].push(geo);
   }
   /** Boxes, cylinders and the rest stand on `y`. */
-  box(w: number, h: number, d: number, c: number, x: number, y: number, z: number, ry = 0, b: Bucket = "base") { this.add(new THREE.BoxGeometry(w, h, d), c, this.at(x, y + h / 2, z, ry), b); }
+  /** Big boxes (walls, slabs, benches) get softly rounded edges, as if pressed from clay; small trim stays crisp. */
+  box(w: number, h: number, d: number, c: number, x: number, y: number, z: number, ry = 0, b: Bucket = "base") {
+    const lo = Math.min(w, h, d), hi = Math.max(w, h, d), soft = clayLevel() >= 1 && b === "base" && lo >= 0.45 && hi >= 2.2;
+    this.add(soft ? new RoundedBoxGeometry(w, h, d, 1, Math.min(0.18, lo * 0.24)) : new THREE.BoxGeometry(w, h, d), c, this.at(x, y + h / 2, z, ry), b);
+  }
   rbox(w: number, h: number, d: number, c: number, x: number, y: number, z: number, r = 0.35, ry = 0) { this.add(new RoundedBoxGeometry(w, h, d, 2, r), c, this.at(x, y + h / 2, z, ry)); }
   cyl(rTop: number, rBot: number, h: number, c: number, x: number, y: number, z: number, seg = 20, b: Bucket = "base") { this.add(new THREE.CylinderGeometry(rTop, rBot, h, seg), c, this.at(x, y + h / 2, z), b); }
   ell(rx: number, rz: number, h: number, c: number, x: number, y: number, z: number, open = false, seg = 48) { this.add(new THREE.CylinderGeometry(1, 1, h, seg, 1, open), c, this.at(x, y + h / 2, z, 0, rx, 1, rz)); }
@@ -379,7 +384,7 @@ function signTexture(text: string) {
 }
 
 export function makeTown(look: Look) {
-  const base = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0, side: THREE.DoubleSide });
+  const base = clay(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, side: THREE.DoubleSide }), { bump: 1, freq: 2.1, mottle: 0.07 });
   const shiny = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.85 });
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true }); glow.color.setScalar(0.5 + look.glow * 0.85);
   const group = new THREE.Group();

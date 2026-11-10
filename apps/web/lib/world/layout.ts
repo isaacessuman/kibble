@@ -93,6 +93,29 @@ const spanDist = (s: Span, x: number, z: number) => {
   const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * dx + (z - s.a.z) * dz) / (dx * dx + dz * dz));
   return Math.hypot(x - (s.a.x + dx * t), z - (s.a.z + dz * t));
 };
+// ------------------------------------------------------------------ ferry piers
+/* One pier for each island that has none, reaching out to open water, so the ferry can call there (lib/world/ferry.ts).
+   Each is found the same way on every load: the coast in the direction away from the middle of the map, or the
+   nearest direction to it where the pier is clear of the bridges and ends in deep water. */
+// the harbour's own pier faces north into a bay the bridges close off, so the ferry calls at its west shore
+const PIER_FOR: IslandId[] = ["harbour", "wood", "lantern", "shell", "peak", "fen", "coral", "orchard"];
+const dirAway = (i: { cx: number; cz: number }) => Math.atan2(i.cz - 0, i.cx - 40);
+export const FERRY_PIERS: Array<Span & { island: IslandId }> = PIER_FOR.flatMap((id) => {
+  const i = id === "harbour" ? { cx: MAIN.cx, cz: MAIN.cz } : ISLANDS.find((x) => x.id === id)!, base = dirAway(i);
+  for (let k = 0; k < 48; k++) {
+    const a = base + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 24), ux = Math.cos(a), uz = Math.sin(a);
+    let t = 0; while (t < 200 && landSd(i.cx + ux * t, i.cz + uz * t) < 0) t += 0.5;
+    if (t >= 200) continue;
+    const at = (d: number) => ({ x: i.cx + ux * (t + d), z: i.cz + uz * (t + d) }), a0 = at(-5), b0 = at(17);
+    const clear = (p: { x: number; z: number }, m: number) => BRIDGES.every((s) => spanDist(s, p.x, p.z) > s.hw + m);
+    let ok = landSd(a0.x, a0.z) < -2 && landSd(b0.x, b0.z) > 9 && clear(a0, 10);
+    for (let d = 2; ok && d <= 34; d += 2) { const p = at(d); ok = landSd(p.x, p.z) > (d < 6 ? 0 : 3.5) && clear(p, 9) && p.x > WORLD_BOUNDS.x0 + 14 && p.x < WORLD_BOUNDS.x1 - 14 && p.z > WORLD_BOUNDS.z0 + 14 && p.z < WORLD_BOUNDS.z1 - 14; }
+    if (ok) return [{ a: a0, b: b0, hw: 2, island: id }];
+  }
+  return [];
+});
+BRIDGES.push(...FERRY_PIERS.map(({ a, b, hw }) => ({ a, b, hw })));
+
 /** The one real mountain: the lookout stands on top of it. */
 const mountain = (x: number, z: number) => 21 * Math.exp(-((x - 150) ** 2 + (z + 175) ** 2) / 1800);
 const hillsAt = (x: number, z: number) => {
@@ -294,13 +317,30 @@ export type Circle = { x: number; z: number; r: number };
 const CELL = 10;
 const circles = new Map<string, Circle[]>();
 const addCircle = (c: Circle) => {
-  const k0 = Math.floor((c.x - c.r) / CELL), k1 = Math.floor((c.x + c.r) / CELL), m0 = Math.floor((c.z - c.r) / CELL), m1 = Math.floor((c.z + c.r) / CELL);
+  const R = c.r + 1.2, k0 = Math.floor((c.x - R) / CELL), k1 = Math.floor((c.x + R) / CELL), m0 = Math.floor((c.z - R) / CELL), m1 = Math.floor((c.z + R) / CELL); // a margin: a body near a cell's edge still finds what it's touching
   for (let k = k0; k <= k1; k++) for (let m = m0; m <= m1; m++) { const key = `${k},${m}`; const list = circles.get(key); if (list) list.push(c); else circles.set(key, [c]); }
 };
-for (const t of TREES) addCircle({ x: t.x, z: t.z, r: 0.55 * t.s });
-for (const l of LANDMARKS) addCircle({ x: l.x, z: l.z, r: l.r });
-addCircle({ x: FOUNTAIN.x, z: FOUNTAIN.z, r: 3.6 });
-addCircle({ x: NOTICE.x, z: NOTICE.z, r: 1.1 });
+// a tree's trunk, or as far out as its lowest branches come down to a pet's height
+const TREE_R: Record<TreeKind, number> = { round: 0.6, pine: 0.95, palm: 0.5, mushroom: 0.62, willow: 1.7, apple: 0.5 };
+for (const t of TREES) addCircle({ x: t.x, z: t.z, r: TREE_R[t.kind] * t.s });
+/** What each landmark is made of where a pet would bump into it (lib/world/buildings.ts draws them), in its own frame. */
+const LANDMARK_PARTS: Record<Landmark["id"], Array<[number, number, number]>> = {
+  lighthouse: [[0, 0, 5.6]],
+  stones: [[0, 0, 1.9], ...Array.from({ length: 7 }, (_, i) => [Math.sin((i / 7) * 6.28) * 8, Math.cos((i / 7) * 6.28) * 8, 1.25] as [number, number, number])],
+  beacon: [[0, 0, 3.4]],
+  // the shell's arches: their feet, and the stone in the middle; a pet can walk in under them
+  shrine: [[0, 0, 1.4], ...Array.from({ length: 9 }, (_, i) => -1.2 + (i / 8) * 2.4).flatMap((a) => [[Math.cos(a) * 5.4, -Math.sin(a) * 5.4, 0.75], [-Math.cos(a) * 5.4, Math.sin(a) * 5.4, 0.75]] as Array<[number, number, number]>)],
+  summit: [[0, 0, 5.3]],
+  willow: [[0, 0, 3.2]],
+  // the galleon's hull lies turned half a radian, with rocks, a crate and a barrel beside it
+  wreck: [...[-5, -3, -1, 1, 3, 5].map((t) => [Math.sin(0.5) * t, Math.cos(0.5) * t, 3.3 - Math.abs(t) * 0.16] as [number, number, number]), [5.6, 3.2, 1.5], [-5.8, -2.4, 1.1], [3.4, -6.6, 1.25], [-4.6, 4, 1], [6.1, -1, 0.7]],
+  mill: [[0, 0, 5.1], [-7, 2, 1.1], [7, 3, 1.1], [-6.4, -5, 1.1]],
+};
+for (const l of LANDMARKS) for (const [x, z, r] of LANDMARK_PARTS[l.id]) addCircle({ x: l.x + x, z: l.z + z, r });
+// the fountain's basin, not just its column
+addCircle({ x: FOUNTAIN.x, z: FOUNTAIN.z, r: 5.4 });
+// the notice board is wide: a circle at each post and one in the middle, along the way it faces
+{ const ry = Math.atan2(FOUNTAIN.x - NOTICE.x, FOUNTAIN.z - NOTICE.z), ax = Math.cos(ry), az = -Math.sin(ry); for (const t of [-1.7, 0, 1.7]) addCircle({ x: NOTICE.x + ax * t, z: NOTICE.z + az * t, r: 0.6 }); }
 for (const l of LAMPS) addCircle({ x: l.x, z: l.z, r: 0.25 });
 for (const p of PROPS) addCircle({ x: p.x, z: p.z, r: p.kind === "cart" ? 1 : p.kind === "bench" ? 0.8 : 0.5 });
 
@@ -327,7 +367,9 @@ export function placeNear(x: number, z: number) {
 }
 export const walkable = (x: number, z: number) => heightAt(x, z) > 0.12;
 export const insideBox = (x: number, z: number) => SOLIDS.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
-export const islandName = (x: number, z: number) => { const id = islandOf(x, z); return id === "harbour" ? "Kibble Harbour" : ISLANDS.find((i) => i.id === id)!.name; };
+/** On a pier you're still on the island it leaves from. */
+const pierRoot = (x: number, z: number) => { for (const p of [...PIERS, ...FERRY_PIERS]) if (spanDist(p, x, z) < p.hw + 1.5) return p.a; return null; };
+export const islandName = (x: number, z: number) => { const root = pierRoot(x, z); const id = root ? islandOf(root.x, root.z) : islandOf(x, z); return id === "harbour" ? "Kibble Harbour" : ISLANDS.find((i) => i.id === id)!.name; };
 
 // ------------------------------------------------------------------ boats
 const clearOfBridges = (x: number, z: number, m: number) => BRIDGES.every((s) => { const ex = s.b.x - s.a.x, ez = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * ex + (z - s.a.z) * ez) / (ex * ex + ez * ez)); return Math.hypot(x - s.a.x - ex * t, z - s.a.z - ez * t) > s.hw + m; });

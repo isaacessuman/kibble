@@ -134,14 +134,14 @@ export function makeSea(look: Look) {
   }
   const shore = new THREE.DataTexture(data, nx, nz); shore.magFilter = shore.minFilter = THREE.LinearFilter; shore.needsUpdate = true;
   const uniforms = {
-    uT: { value: 0 }, uShore: { value: shore }, uDeep: { value: c3(look.deep) }, uShallow: { value: c3(look.shallow) }, uFoam: { value: c3(look.foam) }, uSky: { value: c3(look.horizon) },
+    uT: { value: 0 }, uShore: { value: shore }, uDeep: { value: c3(look.deep) }, uShallow: { value: c3(look.shallow) }, uFoam: { value: c3(look.foam) }, uSky: { value: c3(look.horizon) }, uZen: { value: c3(look.zenith) },
     uSun: { value: c3(look.sun) }, uFog: { value: c3(look.fog) }, uFogD: { value: look.fogD }, uSunDir: { value: new THREE.Vector3(...look.sunDir).normalize() }, uB: { value: new THREE.Vector4(B.x0, B.z0, B.x1, B.z1) },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      uniform float uT, uFogD; uniform sampler2D uShore; uniform vec3 uDeep, uShallow, uFoam, uSky, uSun, uFog, uSunDir; uniform vec4 uB; varying vec3 vW;
+      uniform float uT, uFogD; uniform sampler2D uShore; uniform vec3 uDeep, uShallow, uFoam, uSky, uZen, uSun, uFog, uSunDir; uniform vec4 uB; varying vec3 vW;
       vec2 wave(vec2 p, vec2 d, float f, float s, float a){ float ph = dot(p, d) * f + uT * s; return d * cos(ph) * a * f; }
       float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
       float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
@@ -158,8 +158,13 @@ export function makeSea(look: Look) {
         vec3 c = mix(uShallow, uDeep * (0.82 + patchy * 0.36), smoothstep(0.0, 22.0, sd));
         c = mix(c, uShallow * 1.25, smoothstep(5.0, 0.2, sd) * 0.45);
         vec3 R = reflect(-V, N);
-        vec3 sky = mix(uSky, uSky * vec3(0.62, 0.78, 1.05), smoothstep(0.0, 0.7, R.y));
-        c = mix(c, sky, 0.12 + fres * 0.68);
+        // the real sky in the reflection: its gradient, and the glow round the sun
+        vec3 sky = mix(uSky, uZen, pow(clamp(R.y, 0.0, 1.0), 0.55)); float sr = max(dot(R, uSunDir), 0.0); sky += uSun * (pow(sr, 24.0) * 0.3 + pow(sr, 5.0) * 0.08);
+        c = mix(c, sky, 0.1 + fres * 0.72);
+        // sunlight rippling over the sandy bottom in the shallows
+        vec2 cq = p * 0.55 + vec2(vnoise(p * 0.21 + uT * 0.12), vnoise(p * 0.19 - uT * 0.1 + 7.0)) * 3.0;
+        float caus = pow(abs(sin(cq.x + uT * 0.8) + sin(cq.y * 1.13 - uT * 0.65) + sin((cq.x + cq.y) * 0.71 + uT * 0.5)) / 3.0, 3.0);
+        c += uSun * caus * smoothstep(12.0, 1.5, sd) * near * 0.32;
         vec3 H = normalize(V + uSunDir); float spec = max(dot(N, H), 0.0);
         c += uSun * (pow(spec, 340.0) * 2.4 + pow(spec, 40.0) * 0.16);
         float wob = sin(p.x * 0.31 + uT * 0.4) * 0.7 + sin(p.y * 0.27 - uT * 0.3) * 0.7;

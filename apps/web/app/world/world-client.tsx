@@ -255,6 +255,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     })).then((x) => {
       if (!on) { x.dispose(); return; }
       w = x; api.current = x; setReady(true);
+      // a handle for checking the world from the browser console: /town?debug only
+      if (new URLSearchParams(window.location.search).has("debug")) (window as unknown as { kibbleWorld?: WorldApi }).kibbleWorld = x;
       const back = takeSpot(); if (back) x.resume(back);
       const d = loadDone(me.id); doneRef.current = d; setDone(d); applyStory(d, true);
       const ch = current(d)?.chapter; if (ch) void loadBeat(ch);
@@ -532,6 +534,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     if (p.kind === "board") return "Read the notice board";
     if (p.kind === "visitor") return `Meet ${p.visitor.title}`;
     if (p.kind === "door") return p.door.place.id === "lawn" ? "The fountain" : `Enter ${p.door.place.name}`;
+    if (p.kind === "dock") return p.ready ? "Take the ferry" : "The ferry is on its way back";
     const t = step?.trigger;
     if (t && "landmark" in t && t.landmark === p.landmark.id) return t.kind === "relight" ? `Relight ${p.landmark.name}` : t.kind === "riddles" ? "Answer the stones" : "Sing with the shell";
     return `Look at ${p.landmark.name}`;
@@ -581,7 +584,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
             <button className={`wd-chip wd-chip--btn${musicOn ? " on" : ""}`} onClick={toggleMusic} aria-pressed={musicOn} aria-label="Music">♪</button>
             {nowPlaying && <button className="wd-chip wd-chip--btn" onClick={() => music.skip()} aria-label="Next song" title="Next song">{"⏭\uFE0E"}</button>}
           </div>
-          {!narrating && arcade ? (
+          {state.sailing ? (
+            <div className="wd-goal"><small>The ferry</small>Sailing to {state.sailing.to} · {state.sailing.left}s<span className="wd-goal-note">{phone ? "Hold Run to go faster." : "Hold Shift to go faster."}</span></div>
+          ) : !narrating && arcade ? (
             <div className="wd-goal"><small>{arcade.kind === "dash" ? "Kibble Dash" : "Harbour Lap"}</small>{arcade.kind === "dash" ? `${arcade.score} kibble · ${Math.ceil(arcade.left)}s left` : `${arcade.time.toFixed(1)}s · next: ${LAP[arcade.at].name}`}<button className="wd-link wd-link--on" onClick={() => endGame(null)}>Stop</button></div>
           ) : !narrating && (goal ? (
             <div className="wd-goal"><small>Chapter {step!.chapter} · {chapterOf(step!.chapter).title}</small>{goal}{askMemory && <button className="wd-link wd-link--on" onClick={() => void loadBeat(step!.chapter, true)}>Let {mine?.name} tell it in its own words (one wallet signature)</button>}</div>
@@ -612,6 +617,16 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           )}
           {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "diner" && <Diner me={me as Pet | null} mine={!!mine} cast={pets} postcard={postcardFor("diner")} onFeed={setFeeding} onClose={() => setPanel(null)} />}
           {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "lawn" && <Fountain board={board} mine={!!mine} wallet={!!wallet.account} wishing={wishing} err={wishErr} me={me as Pet | null} postcard={postcardFor("lawn")} onCoin={() => void dropCoin()} onClose={() => setPanel(null)} />}
+          {panel?.kind === "dock" && !narrating && !game && (
+            <aside className="wd-panel" aria-label="The ferry">
+              <h2>⛵ The ferry at {panel.dock.name}</h2>
+              {panel.ready ? (<>
+                <p>Step aboard and the boat sails you round the coast to another island&apos;s pier. It&apos;s free.</p>
+                <div className="wd-dests">{(api.current?.destinations(panel.dock.id) ?? []).map((d) => <button key={d.id} className="wd-btn wd-btn--2" onClick={() => { if (api.current?.sail(panel.dock.id, d.id)) setPanel(null); }}>{d.name}</button>)}</div>
+              </>) : <p>The boat is sailing home from its last trip. It will tie up here in a moment.</p>}
+              <button className="wd-link" onClick={() => setPanel(null)}>Stay ashore</button>
+            </aside>
+          )}
           {panel?.kind === "board" && !narrating && !game && <NoticeBoard board={board} names={names} me={me as Pet | null} myPets={myPets} found={found.length} total={LANDMARKS.length} onGame={startGame} onCall={callPet} onBring={() => void openBring()} onClose={() => setPanel(null)} />}
           {bring && wallet.account && <BringNft account={wallet.account} nfts={bring.nfts} busy={bring.busy} err={bring.err} onBring={(n) => void bringIn(n)} onClose={() => setBring(null)} />}
           {panel?.kind === "visitor" && !narrating && !game && <VisitorPanel v={panel.visitor} mine={panel.visitor.account === wallet.account} canReport={!!wallet.account} note={vnote} onLeave={() => void visitorAct({ action: "leave" })} onReport={() => void visitorAct({ action: "report", account: panel.visitor.account })} onClose={() => setPanel(null)} />}
