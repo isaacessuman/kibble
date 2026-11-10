@@ -8,7 +8,7 @@
 export const STAGE: Record<string, number> = { open: 0, locking: 0, accepting: 1, accepted: 2, settled: 3, cancelled: 3 };
 
 /** Said when an accept went through but the arena couldn't lock the stake (the pets contract's lock_stake_for). */
-export const ACCEPT_NOT_LOCKED = "The stake wasn't locked, so the duel didn't start and the challenge is still open. The pet may be listed for sale, asleep, short of food it can stake (food from a sponsor or Telegram Stars is for eating only), or over its level's stake limit counting its other duels.";
+export const ACCEPT_NOT_LOCKED = "The stake wasn't locked, so the duel didn't start and the challenge is still open. The pet may be listed for sale, asleep, short of food for the stake, or over its level's stake limit counting its other duels.";
 
 /** After this long with the chain saying "open", an accept the page sent is taken as one that didn't lock. */
 export const ACCEPT_GRACE_MS = 8_000;

@@ -28,7 +28,7 @@ const STAKES = [{ label: "0.01", yocto: "10000000000000000000000" }, { label: "0
 const stakeCapNear = (level: number) => Math.min(1000, 40 + 20 * Math.max(0, level - 1)) / 2000;
 const nearOf = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
 const record = (p: Pet) => (p.duelWins + p.duelLosses ? `${p.duelWins}–${p.duelLosses}` : "no duels yet");
-const NOT_LOCKED = "The stake wasn't locked, so the duel didn't start. The pet may be listed for sale, asleep, short of kibble it can stake (food from a sponsor or Telegram Stars is for eating only), or over its level's stake limit counting its other open duels.";
+const NOT_LOCKED = "The stake wasn't locked, so the duel didn't start. The pet may be listed for sale, asleep, short of food for the stake, or over its level's stake limit counting its other open duels.";
 
 export function ArenaClient({ open, pets, recent, ladder = [], featured = null, stage = [], poolFull = false }: { open: Duel[]; pets: Pet[]; recent: DuelTranscript[]; ladder?: Pet[]; featured?: Featured | null; stage?: Featured[]; poolFull?: boolean }) {
   const router = useRouter();

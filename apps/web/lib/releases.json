@@ -1,8 +1,8 @@
 {
   "pets.kibble.near": {
-    "release": "pets 8 Nov scan: a stake answer too long to read counts as staked (deploy tx CyEB85eNU35wW1YaKhZepvgxW5vimS9ag6Jvfk5ccfCu), reproducible build",
-    "code_hash": "GMraj9EFBBg2RkTVLMZEjqpUoWU4f3s3FQfGepKW9SWF",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at be247d7157647898b3db6592521bb8b277a1c6d6"
+    "release": "pets 10 Nov: sponsored and Stars food can be staked in a duel; a stake spends the owner's own food first, a draw brings the lock home, and locked food lost to a winner stays locked until its own day; view stakeable (deploy tx BrrzUrKL1S78HzpDoukhdpaFQHEpoKskgUTcSqAsv3W3), reproducible build",
+    "code_hash": "AG58HLapUKn3yKgZDjqx7F79ZJaYWGetyErSVPWpAHgw",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6b3955b910b92fe673fa81acdcd9b090ac2efcdd"
   },
   "arena.kibble.near": {
     "release": "arena 8 Nov scan: combat duels closed until set_combat_open, auto_accept refuses combat; the estimate round reads the last answer: with a number; a market's hold reaches at most two days (deploy tx 7FPcmta4s3VVqKeocAbhwdhBEeXtowUux4axfLrojeHF), reproducible build",

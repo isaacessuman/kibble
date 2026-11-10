@@ -951,8 +951,8 @@ export async function challengeNewcomer(petId: string): Promise<number | null> {
   const judge = await getPetView(JUDGE);
   if (!judge || judge.mood === "asleep" || BigInt(judge.balance) < BigInt(WELCOME_STAKE) * 2n) return null;
   if (!(await isOwner(JUDGE, players))) return null;
-  // and a newcomer that could accept it: a free adoption's food is sponsored, for eating only, so its accept
-  // could never lock a stake and the challenge would sit open for two days (10 Nov: Paa Kofi, duel #111).
+  // and a newcomer that could accept it: before the 10 Nov pets contract a free adoption's sponsored food
+  // couldn't be staked, so its accept could never lock a stake and the challenge would sit open for two days (10 Nov: Paa Kofi, duel #111).
   // Not claimed, so a pet whose owner feeds it their own NEAR can still be welcomed on a later ask
   const pet = await getPetView(petId);
   if (!pet || pet.mood === "asleep") return null;

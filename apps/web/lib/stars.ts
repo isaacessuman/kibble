@@ -13,8 +13,8 @@ import { validPetName } from "./name-rule";
    chain with its own NEAR. What Stars buy: a guest pet, food for any pet's bowl, and looks for a pet you
    own. Never a bet, a market share or the liquidity pool, and never XP or levels: the shop stays
    cosmetics only. Food bought with Stars is locked in the bowl for 30 days (pets.gift_food): it is
-   eaten first, and can't be staked, saved or withdrawn while locked, so Stars can't be flipped
-   straight into NEAR.
+   eaten first, and can't be saved or withdrawn while locked; staked in a duel it stays locked, and
+   a winner gets it locked to the same day (pets, 10 Nov), so Stars can't be flipped straight into NEAR.
 
    An order (`stars-order-<id>`) is made when the invoice is: the product, the price in Stars fixed
    then, and the Telegram user who may pay it. Telegram asks before taking the Stars (pre_checkout_query,
@@ -52,7 +52,7 @@ const onSale = (l: LookDef) => !notSold(l) && Number(l.price) > 0 && (!l.until |
 export function productOf(id: string): StarsProduct | null {
   if (id === "adopt") return { id, kind: "adopt", near: ADOPT_NEAR, title: "Adopt a Kibble pet", description: "A pet of your own on NEAR, with its first food in the bowl. It writes to you here every morning." };
   const pack = FOOD_PACKS.find((p) => p.id === id);
-  if (pack) return { id, kind: "food", near: pack.near, title: `${pack.title}: ${pack.near} NEAR of food`, description: "Food for the pet's bowl. Food bought with Stars is eaten first and stays locked in the bowl for 30 days: it can't be staked, saved or withdrawn." };
+  if (pack) return { id, kind: "food", near: pack.near, title: `${pack.title}: ${pack.near} NEAR of food`, description: "Food for the pet's bowl. Food bought with Stars is eaten first and stays locked in the bowl for 30 days: it can't be saved or withdrawn, and if the pet stakes it in a duel and loses, it stays locked for the winner too." };
   const look = id.startsWith("look-") ? LOOKS.find((l) => `look-${l.sku}` === id) : null;
   if (look && onSale(look)) return { id, kind: "look", near: Number(look.price), title: look.name, description: look.blurb, sku: look.sku };
   return null;
