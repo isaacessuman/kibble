@@ -248,6 +248,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   }, [emit, me?.name]);
   const actRef = useRef(onAct); actRef.current = onAct;
 
+  // a fresh canvas and world each time the browser takes the old one's graphics away (see onLost)
+  const [gen, setGen] = useState(0), lostAt = useRef<ReturnType<WorldApi["view"]> | null>(null);
   useEffect(() => {
     if (!me || !canvas.current) return;
     let on = true, w: WorldApi | null = null;
@@ -258,12 +260,18 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
         const ar = arcadeRef.current;
         if (ar?.kind === "dash") { tone(660 + (DASH.length - left) * 14, 0.14); setArcade({ ...ar, score: DASH.length - left }); return; }
         tone(740 - left * 60, 0.25); embersRef.current = EMBERS.length - left; setEmbers(embersRef.current); if (left === 0) emit({ kind: "embers", got: EMBERS.length }); },
+      onLost: () => {
+        if (!on) return;
+        lostAt.current = api.current?.view() ?? null;
+        if (session.current) setLiveNote("The town had to redraw itself, so you're offline. Go online again to rejoin.");
+        setReady(false); setProgress(0); setLive("off"); setPeople(false); setGen((g) => g + 1);
+      },
     })).then((x) => {
       if (!on) { x.dispose(); return; }
       w = x; api.current = x; setReady(true);
       // a handle for checking the world from the browser console: /town?debug only
       if (new URLSearchParams(window.location.search).has("debug")) (window as unknown as { kibbleWorld?: WorldApi }).kibbleWorld = x;
-      const back = takeSpot(); if (back) x.resume(back);
+      const back = takeSpot() ?? lostAt.current; lostAt.current = null; if (back) x.resume(back);
       const d = loadDone(me.id); doneRef.current = d; setDone(d); applyStory(d, true);
       const ch = current(d)?.chapter; if (ch) void loadBeat(ch);
       try { if (localStorage.getItem(`kibble.isles.reward.${me.id}`)) setReward({ state: "done" }); if (localStorage.getItem("kibble.isles.music") === "off") setMusicOn(false); } catch { /* no saved settings */ }
@@ -273,7 +281,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     return () => { on = false; session.current?.leave(); session.current = null; w?.dispose(); api.current = null; };
     // one world per load: changing look or pet reloads the page
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me?.id, look.id]);
+  }, [me?.id, look.id, gen]);
 
   useEffect(() => { markSeen("town"); }, []);
   useEffect(() => { if (failed) router.replace(`/town/painted${window.location.search}`); }, [failed, router]);
@@ -580,11 +588,15 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
 
   return (
     <main className={`wd${live === "on" ? " wd--live" : ""}`} onClickCapture={leaving}>
-      <canvas ref={canvas} className="wd-canvas" aria-label="Kibble Town, a 3D world you walk around as your pet" />
+      <canvas key={gen} ref={canvas} className="wd-canvas" aria-label="Kibble Town, a 3D world you walk around as your pet" />
       {!ready && !failed && (
         <div className="wd-load">
-          {/* eslint-disable-next-line @next/next/no-img-element -- the same responsive hero as the home page, and it must show before anything else has loaded */}
-          <img className="wd-load-art" src="/brand/family-hero.webp" srcSet="/brand/family-hero-sm.webp 720w, /brand/family-hero.webp 1200w, /brand/family-hero@2x.webp 2048w" sizes="100vw" alt="" />
+          {/* the town itself from above, a render of this world; a taller crop on phones */}
+          <picture>
+            <source media="(max-aspect-ratio: 4/5)" srcSet="/brand/town-aerial-tall-720.webp 720w, /brand/town-aerial-tall-1169.webp 1169w" sizes="100vw" />
+            {/* eslint-disable-next-line @next/next/no-img-element -- a responsive picture that must show before anything else has loaded */}
+            <img className="wd-load-art" src="/brand/town-aerial-1600.webp" srcSet="/brand/town-aerial-960.webp 960w, /brand/town-aerial-1600.webp 1600w, /brand/town-aerial-2560.webp 2560w" sizes="100vw" alt="" />
+          </picture>
           <div className="wd-load-text">
             <strong>Kibble Town</strong>
             <div className="wd-bar" role="progressbar" aria-label="Loading the town" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}><i style={{ width: `${Math.round(progress * 100)}%` }} /></div>

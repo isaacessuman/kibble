@@ -236,7 +236,7 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
       renderer.domElement.removeEventListener("pointerup", pu);
       controls.dispose();
       pmrem.dispose();
-      renderer.dispose();
+      renderer.dispose(); renderer.forceContextLoss(); // hand the context back now: browsers allow only a few at once, and drop the oldest
       el.removeChild(renderer.domElement);
     };
   }, [species, src, autoRotate]);

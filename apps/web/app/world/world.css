@@ -1,16 +1,19 @@
 .wd, .wd * { box-sizing: border-box; }
 .wd { position: fixed; inset: 0; overflow: hidden; background: #0e1638; color: #fff; font-family: var(--font-body, system-ui, sans-serif); user-select: none; -webkit-user-select: none; }
 .wd-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
-/* The loading screen, in the site's own look: the family on warm cream whatever the system theme, because the art is light. */
+/* The loading screen: the town from above under its warm haze, in light colours whatever the system theme, because the picture is light. */
 .wd-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #f2dfc9; color: #1f1a2e; text-align: center; padding: 24px; overflow: hidden; }
 .wd-load strong { font-family: var(--font-display, system-ui, sans-serif); font-size: clamp(34px, min(6vw, 11vh), 72px); line-height: 1; font-weight: 600; letter-spacing: -.015em; }
 .wd-load span { font-family: var(--font-hand, cursive); font-size: 21px; line-height: 1.2; color: #5b5470; max-width: 34ch; text-wrap: balance; }
-/* full width along the bottom so all six pets stay in, faded at the top into the cream above it */
-.wd-load-art { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; max-width: none; display: block; -webkit-mask-image: linear-gradient(transparent, #000 14%); mask-image: linear-gradient(transparent, #000 14%); }
-.wd-load-text { position: absolute; left: 0; right: 0; top: clamp(14px, 9vh, 110px); display: grid; justify-items: center; gap: 12px; padding: 0 24px; }
+/* the whole screen, kept to the bottom so the near island stays in; the hazy sky at the top holds the words, softened a touch more so they read on any crop, and the camera drifts slowly in */
+.wd-load-art { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; display: block; object-fit: cover; object-position: 50% 70%; transform-origin: 50% 60%; animation: wd-drift 24s ease-out both; }
+.wd-load::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(242,223,201,.82), rgba(242,223,201,.45) 26%, rgba(242,223,201,0) 46%); pointer-events: none; }
+@keyframes wd-drift { from { transform: scale(1.06); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .wd-load-art { animation: none; } }
+.wd-load-text { text-shadow: 0 0 10px rgba(242,223,201,.95), 0 0 3px rgba(242,223,201,.9); position: absolute; z-index: 1; left: 0; right: 0; top: clamp(14px, 9vh, 110px); display: grid; justify-items: center; gap: 12px; padding: 0 24px; }
 .wd-bar { width: min(360px, 70vw); height: 14px; border-radius: 99px; background: rgba(31,26,46,.12); overflow: hidden; }
 .wd-bar i { display: block; height: 100%; background: #ff7a1a; border-radius: inherit; transition: width .2s; }
-@media (max-aspect-ratio: 1/1) { .wd-load-text { top: 30%; } }
+@media (max-aspect-ratio: 1/1) { .wd-load-text { top: clamp(28px, 9vh, 110px); } }
 @media (max-height: 480px) { .wd-load-text { top: 10px; gap: 6px; } .wd-load strong { font-size: 30px; } .wd-load span { font-size: 16px; } .wd-bar { height: 10px; } }
 .wd-top { position: absolute; top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); display: flex; gap: 10px; align-items: center; }
 .wd-chip { background: rgba(20,24,44,.62); color: #fff; padding: 8px 14px; border-radius: 99px; font-size: 14px; font-weight: 700; text-decoration: none; backdrop-filter: blur(6px); }

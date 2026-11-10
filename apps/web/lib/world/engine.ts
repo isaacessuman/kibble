@@ -48,7 +48,7 @@ export type WorldApi = {
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
 };
-type Opts = { look: Look; cast: WorldPet[]; me: WorldPet; phone: boolean; onState: (s: WorldState) => void; onAct: (p: Prompt) => void; onProgress: (n: number) => void; onPickup?: (left: number) => void };
+type Opts = { look: Look; cast: WorldPet[]; me: WorldPet; phone: boolean; onState: (s: WorldState) => void; onAct: (p: Prompt) => void; onProgress: (n: number) => void; onPickup?: (left: number) => void; onLost?: () => void };
 
 const SPECIES = new Set(["blob", "bot", "cat", "frog", "owl", "pup"]);
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -321,6 +321,11 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
   resize();
   const ro = new ResizeObserver(resize); ro.observe(canvas);
+  // the browser can take the graphics context away (a laptop waking, a phone back from another app, the graphics card
+  // resetting, too many 3D pages open): the canvas then shows nothing, only the blue behind it, and never comes back by
+  // itself. The page builds the town again on a fresh canvas, where you stood.
+  const lost = (e: Event) => { e.preventDefault(); if (!alive) return; alive = false; cancelAnimationFrame(raf); opts.onLost?.(); };
+  canvas.addEventListener("webglcontextlost", lost);
 
   // ------------------------------------------------------------------ input
   const keys = new Set<string>();
@@ -711,7 +716,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       g.save(); g.translate(w / 2, h / 2); g.rotate(cam.yaw - me.heading + Math.PI); g.fillStyle = "#fff"; g.strokeStyle = "rgba(30,30,50,.7)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 7); g.lineTo(0, 3.5); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
     },
     dispose: () => {
-      alive = false; cancelAnimationFrame(raf); ro.disconnect();
+      alive = false; cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener("webglcontextlost", lost);
       window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("pointerdown", down); canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); canvas.removeEventListener("pointercancel", up); canvas.removeEventListener("wheel", wheel);
       const gone = new Set<THREE.Texture>();
