@@ -179,8 +179,8 @@ async function pings(now: number, budgetMs = 40_000): Promise<number> {
 }
 
 /* The signers that pay gas for scheduled work. Spendable is the balance less the storage it must keep;
-   under the floor, the step says so (the control room shows it) and, when KIBBLE_ALERT_CHAT names a
-   Telegram chat, a warning goes there at most twice a day. */
+   under the floor, the step says so (the control room shows it) and a warning goes to the operator's
+   Telegram chat at most twice a day (lib/alert.ts). */
 const GAS_FLOOR_NEAR = 0.3;
 const GAS_ACCOUNTS = ["brain.kibble.near", "oddsbrain.kibble.near", "relayer.kibble.near", "players.kibble.near", "guests.kibble.near"];
 async function lowGas(now: number): Promise<{ low: Array<{ account: string; spendable: number }> }> {
@@ -192,13 +192,9 @@ async function lowGas(now: number): Promise<{ low: Array<{ account: string; spen
     const spendable = Number(BigInt(r.result.amount) / 10n ** 18n) / 1e6 - r.result.storage_usage / 100_000;
     if (spendable < GAS_FLOOR_NEAR) low.push({ account, spendable: Math.round(spendable * 1000) / 1000 });
   }
-  const chat = process.env.KIBBLE_ALERT_CHAT;
-  if (low.length && chat) {
-    const last = await getDoc<{ at: number }>("misc-gas-alert").catch(() => null);
-    if (!last || now - last.at > 12 * 3_600_000) {
-      const { sendTelegram } = await import("./telegram");
-      if (await sendTelegram(chat, `Kibble gas is low: ${low.map((l) => `${l.account} ${l.spendable} NEAR spendable`).join(", ")}. Top up before duels, diary uploads and orders stop.`).catch(() => false)) await putDoc("misc-gas-alert", "misc", { at: now }).catch(() => undefined);
-    }
+  if (low.length) {
+    const { alertOperator } = await import("./alert");
+    await alertOperator("gas", `gas is low: ${low.map((l) => `${l.account} ${l.spendable} NEAR spendable`).join(", ")}. Top up before duels, diary uploads and orders stop.`, 12 * 3_600_000, now).catch(() => false);
   }
   return { low };
 }

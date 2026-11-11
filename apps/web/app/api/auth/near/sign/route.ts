@@ -85,8 +85,11 @@ export async function POST(req: Request) {
   if (!(await insertDoc(`misc-nearauth-sign-${Buffer.from(hash).toString("hex")}`, "misc", { by: w.signerId, at: Date.now() }))) return NextResponse.json({ error: "That transaction was already sent" }, { status: 409 });
   try {
     await rateLimit("nearauth", w.signerId, 30, 60 * 60 * 1000, "That is a lot of Google-signed calls for one hour.");
-    await rateLimit("nearauth-day", w.signerId, 100, 24 * 60 * 60 * 1000, "That is this account's Google-signed calls for today. Try again tomorrow, or connect a NEAR wallet.");
-    await rateLimit("nearauth-all", "site", 1000, 24 * 60 * 60 * 1000, "The site has signed a lot today; try again later.");
+    // each call can cost the relayer up to 300 Tgas, and the relayer also pays every guest's gas: the daily
+    // budget stays well inside what it holds (11 Nov scan: 100 a day per account and 1000 for the site could
+    // drain it to its floor and stop every guest)
+    await rateLimit("nearauth-day", w.signerId, 40, 24 * 60 * 60 * 1000, "That is this account's Google-signed calls for today. Try again tomorrow, or connect a NEAR wallet.");
+    await rateLimit("nearauth-all", "site", 200, 24 * 60 * 60 * 1000, "The site has signed a lot today; try again later.");
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }

@@ -98,6 +98,13 @@ async function signedCall<T>(body: { model: string }, accept: (responseText: str
   throw new Error(last);
 }
 
+/** A reply signed by an enclave other than the pinned one: the contract would refuse it, so nothing settles until
+    the new key is registered on chain (it counts a day later). The operator is told at once (11 Nov scan). */
+function pinMismatch(message: string, signer: PinnedSigner): Error {
+  void import("./alert").then(({ alertOperator }) => alertOperator(`pin-${signer.model}`, `NEAR AI's ${signer.model} enclave is signing with a key other than the one pinned on chain (${signer.address.slice(0, 10)}…): ${message}. Duels and markets pinned to it can't settle until the new key is registered.`, 6 * 3_600_000)).catch(() => undefined);
+  return new Error(message);
+}
+
 /** The pinned signer must be the enclave this app's prompt was registered for: otherwise the contract
     would refuse the call, so it isn't made. */
 function checkPinned(signer: PinnedSigner, prompt: string, what: string) {
@@ -115,7 +122,7 @@ export async function signedPetAnswer(signer: PinnedSigner, market: string, pet:
   const prompt = [want, PET_ANSWER_PROMPT, PET_DUEL_PROMPT, PET_MOOD_PROMPT].find((p) => sha256hex(p) === signer.prompt_sha256);
   if (!prompt) checkPinned(signer, want, "pet-answer");
   const { value, proof } = await signedCall(petAnswerRequest(signer.model, market, pet, riddle, personality, mood, prompt), readContent, "the pet");
-  if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the pet's answer was signed by another enclave than the one pinned for this market");
+  if (proof.signing_address !== signer.address.toLowerCase()) throw pinMismatch("the pet's answer was signed by another enclave than the one pinned for this market", signer);
   return { ...proof, market, pet, answer: value };
 }
 
@@ -124,7 +131,7 @@ export async function signedMatchVerdict(signer: PinnedSigner, slot: string, pet
   checkPinned(signer, MATCH_REFEREE_PROMPT, "match-referee");
   let reason = "";
   const { value, proof } = await signedCall(matchRequest(signer.model, slot, petA, petB, riddle, replyA, replyB), (t) => { const v = readWinner(t); reason = v.reason; return v.winner; }, "the match referee");
-  if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the match verdict was signed by another enclave than the one pinned for this market");
+  if (proof.signing_address !== signer.address.toLowerCase()) throw pinMismatch("the match verdict was signed by another enclave than the one pinned for this market", signer);
   return { winner: value, reason, proof: { ...proof, slot } };
 }
 
@@ -134,7 +141,7 @@ export async function signedDuelJudgement(signer: PinnedSigner, duel: string, ri
   checkPinned(signer, DUEL_JUDGE_PROMPT, "duel judge");
   let got: { correct1?: boolean; correct2?: boolean; reason: string } = { reason: "" };
   const { proof } = await signedCall(judgeRequest(signer.model, duel, riddle, pet1, reply1, pet2, reply2), (t) => { got = readJudge(t); return got.correct1 !== undefined && got.correct2 !== undefined ? true : undefined; }, "the duel judge");
-  if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the duel judgement was signed by another enclave than the one pinned for this duel");
+  if (proof.signing_address !== signer.address.toLowerCase()) throw pinMismatch("the duel judgement was signed by another enclave than the one pinned for this duel", signer);
   return { correct1: got.correct1!, correct2: got.correct2!, reason: got.reason, proof: { ...proof, slot: duel } };
 }
 
@@ -149,6 +156,6 @@ export async function signedRiddleVerdict(market: string, riddle: Pick<Riddle, "
   const body = riddleRefereeRequest(judge?.model ?? REFEREE_MODEL, MARKET_REFEREE_PROMPT, market, riddle, exact ? reply : reply.slice(0, 600));
   let reason = "";
   const { value, proof } = await signedCall(body, (t) => { const v = readCracked(t); reason = v.reason; return v.cracked; }, judge ? "the riddle judge" : "the referee");
-  if (judge && proof.signing_address !== judge.address.toLowerCase()) throw new Error("the riddle verdict was signed by another enclave than the judge pinned for this market");
+  if (judge && proof.signing_address !== judge.address.toLowerCase()) throw pinMismatch("the riddle verdict was signed by another enclave than the judge pinned for this market", judge);
   return { cracked: value, reason, proof: { ...proof, market } };
 }

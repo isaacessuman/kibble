@@ -11,3 +11,5 @@ ignoredBuiltDependencies:
   - utf-8-validate
   - secp256k1
 strictDepBuilds: false
+overrides:
+  body-parser: ">=2.4.0"

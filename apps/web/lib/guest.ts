@@ -58,6 +58,7 @@ export async function sponsorRefill(petId: string, near_: string = "0.1 NEAR") {
 /** Where the Kibble accounts made for a NEAR Auth key are listed (app/api/auth/near/account reads it). */
 export const nearAuthKeyDoc = (publicKey: string) => `misc-nearauth-key-${publicKey}`;
 export type NearAuthAccounts = { accounts: string[] };
+export const ONE_PER_SIGNIN = "This Google or email sign-in already has its free pet. To adopt another, sign out and play as a guest, or adopt with a NEAR wallet.";
 async function recordNearAuthAccount(publicKey: string, accountId: string) {
   const doc = await getDoc<NearAuthAccounts>(nearAuthKeyDoc(publicKey)).catch(() => null);
   const accounts = [...(doc?.accounts ?? []).filter((a) => a !== accountId), accountId].slice(-20);
@@ -117,9 +118,20 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     await deleteDoc(`misc-codereview-${accountId}`).catch(() => undefined);
   }
 
+  // one code adoption per Google or email sign-in (11 Nov scan): its key becomes the account's full-access key, so
+  // without this one sign-in could turn free code after free code into the 0.1 NEAR each account is funded with.
+  // The gate is an atomic insert, so parallel presses can't each pass; it is given back if the adoption fails.
+  let gate: string | undefined;
+  if (ownerKey) {
+    const owned = await getDoc<NearAuthAccounts>(nearAuthKeyDoc(ownerKey)).catch(() => null);
+    gate = `misc-nearauth-adopt-${ownerKey}`;
+    if (owned?.accounts?.length || !(await insertDoc(gate, "misc", { at: Date.now(), accountId }))) throw new Error(ONE_PER_SIGNIN);
+  }
+  const ungate = async () => { if (gate) await deleteDoc(gate).catch(() => undefined); };
+
   // the code is the limit (the admin issues them, lib/codes.ts): spent in one atomic insert before
   // anything is created, given back if the adoption fails. The count is kept for the stats.
-  const claim = await claimCode(opts.code);
+  const claim = await claimCode(opts.code).catch(async (e) => { await ungate(); throw e; });
   const finish = async (result: GuestResult) => {
     await putDoc(codePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
     if (ownerKey) await recordNearAuthAccount(ownerKey, result.accountId);
@@ -136,12 +148,14 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     const state = await accountState(accountId);
     if (state === "no") {
       await claim.release();
+      await ungate();
       throw e;
     }
     // the account is this adoption's only if it holds this adoption's key (8 Nov scan): two adoptions racing for one
     // nickname otherwise handed the loser the winner's pet, with keys that don't work, and spent their code
     if (state === "yes" && (await accessKeyState(accountId, opts.petsKey)) === "no") {
       await claim.release();
+      await ungate();
       throw new Error("That nickname was just taken. Your code wasn't used: pick another nickname.");
     }
     const pets = state === "yes" ? ((await near().view(PETS, "pets_of", { account_id: accountId }).catch(() => [])) as PetView[]) : [];
@@ -154,12 +168,30 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
 
 /** One free code for "Play as guest", while the shelter can pay for it and for every free code still waiting. */
 export async function freeGuestCode(): Promise<string> {
-  const [price, balance, codes] = await Promise.all([adoptionPrice(), near().getBalance(SPONSOR), listCodes()]);
-  const cost = 0.1 + Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + 0.05;
-  if (freePetsLeft(Number(balance), cost, waitingFreeCodes(codes, Date.now())) < 1) throw new Error("All the free pets are spoken for right now. Check back soon, or adopt with a wallet.");
-  const [made] = await issueCodes(1, FREE_NOTE);
-  return made.code;
+  // one at a time (11 Nov scan): parallel requests each read the same balance and waiting count, so a burst could
+  // issue more codes than the shelter can pay for and eat into the reserve kept for judges' codes
+  const lease = "misc-freecode-lease";
+  if (!(await insertDoc(lease, "misc", { at: Date.now() }))) {
+    const held = await getDoc<{ at?: number }>(lease).catch(() => null);
+    if (held?.at && Date.now() - held.at < 30_000) throw new Error("Free codes are busy for a moment. Try again in a few seconds.");
+    await deleteDoc(lease).catch(() => undefined);
+    if (!(await insertDoc(lease, "misc", { at: Date.now() }))) throw new Error("Free codes are busy for a moment. Try again in a few seconds.");
+  }
+  try {
+    const [price, balance, codes] = await Promise.all([adoptionPrice(), near().getBalance(SPONSOR), listCodes()]);
+    const cost = 0.1 + Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + 0.05;
+    if (freePetsLeft(Number(balance), cost, waitingFreeCodes(codes, Date.now())) < 1) throw new Error("All the free pets are spoken for right now. Check back soon, or adopt with a wallet.");
+    // and at most FREE_CODES_PER_DAY across the whole site, whatever the shelter holds
+    const day = new Date().toISOString().slice(0, 10);
+    if ((await bumpDoc(`misc-freecodes-${day}`, "misc", "n", 1, { max: FREE_CODES_PER_DAY })) === null) throw new Error("That's all the free pets for today. Check back tomorrow, or adopt with a wallet.");
+    const [made] = await issueCodes(1, FREE_NOTE);
+    return made.code;
+  } finally {
+    await deleteDoc(lease).catch(() => undefined);
+  }
 }
+/** The most free "Play as guest" codes handed out in one UTC day, across the whole site. */
+const FREE_CODES_PER_DAY = 40;
 
 /** The mint alone, for an account already made (a resumed adoption, or a paid adoption to the buyer's own
     NEAR account: owner_id is that account, the sponsor pays the deposit it was paid for). */

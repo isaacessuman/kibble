@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ code: await freeGuestCode() });
   } catch (e) {
     const message = e instanceof Error ? e.message : "";
-    const known = /free pets|free codes|busy for a moment/.test(message);
+    const known = /free pets|free codes|busy for a moment|Free codes are busy/.test(message);
     if (!known) console.error("free code", message);
     return NextResponse.json({ error: known ? message : "Something went wrong on our side. Try again in a minute." }, { status: known ? 429 : 500 });
   }
