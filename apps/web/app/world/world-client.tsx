@@ -10,10 +10,11 @@ import { loadSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
 import { lookOf, LOOKS, type LookId } from "@/lib/world/looks";
 import { ownModel } from "@/lib/world/models";
-import type { Prompt, WorldApi, WorldState, WorldVisitor } from "@/lib/world/engine";
+import type { Prompt, WorldApi, WorldPet, WorldState, WorldVisitor } from "@/lib/world/engine";
 import { rememberSpot, takeSpot } from "@/lib/world/town-return";
 import { reactionFor } from "@/lib/town-map";
 import { DOORS, ISLANDS, LANDMARKS, WORLD_BOUNDS, placeNear, type WorldPlaceId } from "@/lib/world/layout";
+import { PADDOCK } from "@/lib/world/track";
 import { DASH, DASH_SECONDS, LAP, LAP_RADIUS, saveBest } from "@/lib/world/arcade";
 import { createMusic, type Track } from "@/lib/world/music";
 import { accountToken, cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
@@ -26,6 +27,10 @@ import { ArenaStage } from "./town-arena";
 import { RoomStage } from "./town-room";
 import { ROOMS, isRoomPlace } from "@/lib/world/rooms";
 import { PhotoMode } from "./town-photo";
+import { RaceAsk, RaceCard, RaceHud, loadSetup, type Guest, type RaceSetup } from "./town-race";
+import { decodeGp, encodeGp, idHash, type Slot } from "@/lib/world/race-net";
+import type { RaceEvent } from "@/lib/world/race";
+import type { RaceMsg } from "@/lib/world/live";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 import { BringNft, Diner, Fountain, NoticeBoard, Postcard, VisitorPanel } from "./town-panels";
 import type { LivePlayer, LiveSession } from "@/lib/world/live-client";
@@ -147,10 +152,11 @@ function WorldMap({ api, onGo, onClose }: { api: WorldApi; onGo: (x: number, z: 
         {DOORS.map((d) => <button key={d.place.id} className="wd-pin" title={d.place.name} aria-label={`Go to ${d.place.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.place.icon}</button>)}
         {LANDMARKS.map((l) => <button key={l.id} className="wd-pin" title={l.name} aria-label={`Go to ${l.name}`} style={at(l.x, l.z)} onClick={() => onGo(l.x, l.z + l.r + 3)}>⭐</button>)}
         {ways.docks.map((d) => <button key={d.id} className="wd-pin wd-pin--way" title={d.plane ? `Ferry and seaplane, ${d.name}` : `Ferry pier, ${d.name}`} aria-label={`Go to the ${d.plane ? "ferry and seaplane" : "ferry"} pier on ${d.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.plane ? "✈️" : "⛵"}</button>)}
-        {ways.karts.map((k, i) => <button key={i} className="wd-pin wd-pin--kart" title="Go-kart" aria-label="Go to this go-kart" style={at(k.x, k.z)} onClick={() => onGo(k.x + 2, k.z + 2)}>🏎️</button>)}
+        {ways.karts.map((k, i) => <button key={i} className="wd-pin wd-pin--kart" title="Go-kart" aria-label="Go to this go-kart" style={at(k.x, k.z)} onClick={() => onGo(k.sx, k.sz)}>🏎️</button>)}
+        <button className="wd-pin wd-pin--race" title="The Kibble Grand Prix: go-kart racing" aria-label="Go to the go-kart race on Kartwheel Cay" style={at(PADDOCK.x, PADDOCK.z)} onClick={() => onGo(PADDOCK.x, PADDOCK.z + 2)}>🏁</button>
         <i className="wd-pin wd-pin--me" style={at(s.x, s.z)} aria-label="You are here" />
       </div>
-      <div className="wd-bigmap__foot"><span>⛵ ferry · ✈️ seaplane<i className="wd-legend-kart"> · 🏎️ go-kart</i> · ⭐ landmark. Tap any to go there.</span><button className="wd-chip wd-chip--btn" onClick={onClose}>Close</button></div>
+      <div className="wd-bigmap__foot"><span>⛵ ferry · ✈️ seaplane<i className="wd-legend-kart"> · 🏎️ go-kart</i> · ⭐ landmark · 🏁 kart race. Tap any to go there.</span><button className="wd-chip wd-chip--btn" onClick={onClose}>Close</button></div>
     </div>
   );
 }
@@ -209,7 +215,7 @@ function Wayfinder({ api }: { api: RefObject<WorldApi | null> }) {
 }
 
 /* The quick ways round the islands, in one place, each with a button that points the way to the nearest. */
-function Travel({ phone, guiding, onShow, onStop, onMap, onClose }: { phone: boolean; guiding: boolean; onShow: (what: "kart" | "ferry" | "plane") => void; onStop: () => void; onMap: () => void; onClose: () => void }) {
+function Travel({ phone, guiding, onShow, onStop, onMap, onRace, onClose }: { phone: boolean; guiding: boolean; onShow: (what: "kart" | "ferry" | "plane") => void; onStop: () => void; onMap: () => void; onRace: () => void; onClose: () => void }) {
   return (
     <aside className="wd-panel wd-travel">
       <h2>🧭 Getting around</h2>
@@ -217,6 +223,7 @@ function Travel({ phone, guiding, onShow, onStop, onMap, onClose }: { phone: boo
         <li><b>🏎️ Go-karts</b><span>Parked beside the paths, under an orange sign. {phone ? "Tap the button" : "Press E"} beside one to hop in, then drive it the way you walk. Faster than running, fastest on a road.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("kart")}>Show me the nearest</button></li>
         <li><b>⛵ Ferries</b><span>At every pier with a blue sign. Choose an island and the boat takes you there.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("ferry")}>Show me the nearest pier</button></li>
         <li><b>✈️ Seaplanes</b><span>At the piers signed Seaplane. Fly one yourself, or let it take you to another pier.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("plane")}>Show me the nearest</button></li>
+        <li><b>🏁 The Kibble Grand Prix</b><span>Go-kart racing on Kartwheel Cay: against the house pets, or another player&apos;s pet if they say yes. Free, just for fun.</span><button className="wd-btn wd-btn--2" onClick={onRace}>Take me to the track</button></li>
         <li><b>🗺️ The map</b><span>Tap the round map, then any place on it, to go straight there.</span><button className="wd-btn wd-btn--2" onClick={onMap}>Open the map</button></li>
       </ul>
       {guiding && <button className="wd-link" onClick={onStop}>Stop showing the way</button>}
@@ -242,6 +249,8 @@ const keyOf = (p: Prompt) => p.kind === "dock" ? `dock:${p.dock.id}` : p.kind ==
 export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boolean }) {
   const router = useRouter();
   const q = useSearchParams(), look = lookOf(q.get("look")), debug = q.get("debug") === "1", showFps = q.has("fps");
+  // for testing only: two tabs of one browser standing in for two players, with no sign-in and no voice server (lib/world/live-fake.ts)
+  const fake = q.has("debug") && q.has("fakelive");
   const canvas = useRef<HTMLCanvasElement>(null), map = useRef<HTMLCanvasElement>(null), api = useRef<WorldApi | null>(null), lostTotal = useRef(0);
   const wallet = useWallet();
   const [progress, setProgress] = useState(0), [failed, setFailed] = useState(false), [ready, setReady] = useState(false), [state, setState] = useState<WorldState>({ area: "Kibble Harbour", prompt: null });
@@ -249,7 +258,15 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   const [done, setDone] = useState<string[]>([]), [say, setSay] = useState<Say[]>([]), [game, setGame] = useState<"riddles" | "song" | null>(null), [embers, setEmbers] = useState(0);
   const [feeding, setFeeding] = useState<Pet | null>(null), [board, setBoard] = useState<Board | null>(null), [wishing, setWishing] = useState<string | null>(null), [wishErr, setWishErr] = useState<string | null>(null), [chat, setChat] = useState<string | null>(null), [arcade, setArcade] = useState<Arcade | null>(null), [musicOn, setMusicOn] = useState(true), [reward, setReward] = useState<{ state: "idle" | "busy" | "done"; note?: string }>({ state: "idle" }), [askMemory, setAskMemory] = useState(false);
   const [live, setLive] = useState<"off" | "asking" | "joining" | "on">("off"), [livePlayers, setLivePlayers] = useState<LivePlayer[]>([]), [liveNote, setLiveNote] = useState<string | null>(null), [micOn, setMicOn] = useState(false), [people, setPeople] = useState(false), [reported, setReported] = useState<string[]>([]);
-  const session = useRef<LiveSession | null>(null);
+  const session = useRef<LiveSession | null>(null), joinNo = useRef(0);
+  // the go-kart race on Kartwheel Cay: who is in the one being run, and where the engine's news of it is sent
+  const [race, setRace] = useState<{ setup: RaceSetup; rivals: WorldPet[]; guests: Guest[]; no: number; /** other players are driving in it, and whether this player called it */ live: boolean; host: boolean; /** each pet's kart in the race, and who drives each kart */ ids: Record<string, string>; kinds: Record<string, "house" | "player" | "proxy"> } | null>(null), raceSink = useRef<((e: RaceEvent) => void) | null>(null), [asks, setAsks] = useState<Record<string, "asking" | "yes" | "live" | "no" | "quiet">>({});
+  // a live race: its number, who called it, who drives each grid slot (null: the computer, on the host's machine) and the other players in it
+  const liveRace = useRef<{ nonce: number; host: boolean; hostId: string; ids: Array<string | null>; others: string[] } | null>(null), calling = useRef<{ waiting: Set<string>; ready: Set<string>; go: () => void } | null>(null), called = useRef<{ from: string; at: number } | null>(null), [gathering, setGathering] = useState(false);
+  const raceData = useRef<(topic: "kart" | "gp", from: string, data: Uint8Array) => void>(() => undefined), raceTell = useRef<(e: RaceEvent) => void>(() => undefined);
+  // asking another player to race their pet: what I've asked (by player), who has asked me, and whom I've said yes to
+  const asked = useRef(new Map<string, { nonce: number; pet: string }>()), [invite, setInvite] = useState<{ from: string; name: string; nonce: number; until: number } | null>(null), inviteRef = useRef(invite), lastAsk = useRef(new Map<string, number>()), granted = useRef(new Map<string, { nonce: number; drive: boolean }>()), raceMsg = useRef<(from: string, m: RaceMsg) => void>(() => undefined);
+  inviteRef.current = invite;
   const [myPets, setMyPets] = useState<Pet[]>([]), [bring, setBring] = useState<null | { nfts: Nft[] | null; busy: string | null; err: string | null }>(null), [vnote, setVnote] = useState<string | null>(null), [showMap, setShowMap] = useState(false), [found, setFound] = useState<string[]>([]);
   const readVisitors = useRef<() => void>(() => undefined);
   const doneRef = useRef(done), sayRef = useRef(say), gameRef = useRef(game), embersRef = useRef(0), feedingRef = useRef(feeding), arcadeRef = useRef(arcade), walletRef = useRef(wallet), beats = useRef(new Map<number, string>()), beatsLoading = useRef(new Set<number>()); doneRef.current = done; sayRef.current = say; gameRef.current = game; feedingRef.current = feeding; arcadeRef.current = arcade; walletRef.current = wallet;
@@ -259,14 +276,22 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     const accounts = [wallet.account, loadSession()?.accountId].filter(Boolean) as string[];
     // no account yet: only "you have no pet" once the wallet has said who you are (it restores a moment after the page
     // loads, and an owner was being handed a neighbour's pet for the whole visit); it gets 2.5 s to say
+    if (fake) { setMine((c) => c ?? pets[Number(q.get("fakelive")) % Math.max(1, pets.length)] ?? null); return; } // (testing: a pet to stand in as this tab's own)
     if (!accounts.length) { if (wallet.ready) { setMine(null); return; } const t = window.setTimeout(() => setMine((c) => (c === undefined ? null : c)), 2500); return () => window.clearTimeout(t); }
-    let on = true;
+    let on = true, late = 0;
     Promise.all(accounts.map((a) => fetch(`/api/pets/of?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets ?? []).catch(() => [] as Pet[])))
-      .then((l) => { if (!on) return; const all = l.flat(), want = q.get("as"); setMyPets(all); const pick = all.find((p) => p.id === want) ?? all[0] ?? null; setMine((c) => (c === undefined ? pick : c)); });
-    return () => { on = false; };
+      .then((l) => {
+        if (!on) return; const all = l.flat(), want = q.get("as"); setMyPets(all); const pick = all.find((p) => p.id === want) ?? all[0] ?? null;
+        // no pet found, and the wallet still restoring: it may name the account that has one, so it gets its 2.5 s too
+        if (!pick && !wallet.ready) { late = window.setTimeout(() => setMine((c) => (c === undefined ? null : c)), 2500); return; }
+        setMine((c) => (c === undefined ? pick : c));
+      });
+    return () => { on = false; window.clearTimeout(late); };
   }, [wallet.account, wallet.ready, q]);
   const me = useMemo(() => (mine === undefined ? null : mine ?? pets[0] ?? null), [mine, pets]);
   const borrowed = mine === null;
+  // nobody to walk as (no pet of your own, and the town's own pets couldn't be read): the painted town, not a loader that never ends
+  useEffect(() => { if (mine === null && !pets.length) setFailed(true); }, [mine, pets]);
   const voice = useCallback((l: Line) => speak(l, me?.personality), [me?.personality]);
   const names = useMemo(() => new Map(pets.map((p) => [p.id, p.name])), [pets]);
 
@@ -337,7 +362,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     let on = true, w: WorldApi | null = null;
     import("@/lib/world/engine").then(({ createWorld }) => createWorld(canvas.current!, {
       look, cast: pets, me, phone: window.matchMedia("(pointer: coarse)").matches, onProgress: (n) => on && setProgress(n),
-      onState: (s) => on && setState(s), onAct: (p) => on && actRef.current(p),
+      onState: (s) => on && setState(s), onAct: (p) => on && actRef.current(p), onRace: (e) => { if (on) { raceTell.current(e); raceSink.current?.(e); } },
       onPickup: (left) => { if (!on) return;
         const ar = arcadeRef.current;
         if (ar?.kind === "dash") { tone(660 + (DASH.length - left) * 14, 0.14); setArcade({ ...ar, score: DASH.length - left }); return; }
@@ -349,13 +374,17 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
         if (losses.current.length >= 3) { setFailed(true); return; }
         lostAt.current = api.current?.view() ?? null;
         if (session.current) setLiveNote("The town had to redraw itself, so you're offline. Go online again to rejoin.");
-        setReady(false); setProgress(0); setLive("off"); setPeople(false); setPhoto(false); setShowFeed(false); setGen((g) => g + 1);
+        joinNo.current++; // a join still on its way is for a town that is gone
+        if (arcadeRef.current) { arcadeRef.current = null; setArcade(null); } // a race can't be picked up half-way in a rebuilt town
+        { const lr = liveRace.current, sn = session.current; if (lr && sn) sn.send("gp", lr.others, encodeGp({ k: "left", nonce: lr.nonce, slot: lr.ids.indexOf(sn.id) })); liveRace.current = null; }
+        setRace(null);
+        setReady(false); setProgress(0); setLive("off"); setPeople(false); setPhoto(false); setShowFeed(false); setShowTravel(false); setGuiding(false); setGen((g) => g + 1);
       },
     })).then((x) => {
       if (!on) { x.dispose(); return; }
       w = x; api.current = x; setReady(true);
       // a handle for checking the world from the browser console: /town?debug only
-      if (new URLSearchParams(window.location.search).has("debug")) (window as unknown as { kibbleWorld?: WorldApi }).kibbleWorld = x;
+      if (new URLSearchParams(window.location.search).has("debug")) { (window as unknown as { kibbleWorld?: WorldApi }).kibbleWorld = x; void import("@/lib/world/track").then((t) => { (window as unknown as { kibbleTrack?: unknown }).kibbleTrack = t; }); } // (the track's shape too, so a test can drive a lap)
       const back = takeSpot() ?? lostAt.current; lostAt.current = null; if (back) x.resume(back);
       const d = loadDone(me.id); doneRef.current = d; setDone(d); applyStory(d, true);
       const ch = current(d)?.chapter; if (ch) void loadBeat(ch);
@@ -363,7 +392,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
       if (!d.length && !back) setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined })));
       if (debug) (window as unknown as { __world: WorldApi }).__world = x;
     }).catch((e) => { console.error(e); if (on) setFailed(true); });
-    return () => { on = false; session.current?.leave(); session.current = null; w?.dispose(); api.current = null; };
+    return () => { on = false; joinNo.current++; session.current?.leave(); session.current = null; w?.dispose(); api.current = null; };
     // one world per load: changing look or pet reloads the page
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.id, look.id, gen]);
@@ -401,10 +430,14 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     }, 90);
     return () => clearInterval(t);
   }, [ready, emit]);
-  useEffect(() => { if (panel && (!state.prompt || keyOf(state.prompt) !== keyOf(panel))) setPanel(null); }, [state.prompt, panel]);
+  useEffect(() => {
+    const p = state.prompt; if (!panel) return;
+    if (!p || keyOf(p) !== keyOf(panel)) setPanel(null);
+    else if (p.kind === "dock" && panel.kind === "dock" && (p.ready !== panel.ready || p.plane !== panel.plane)) setPanel(p); // the boat or the plane came home while the card was open
+  }, [state.prompt, panel]);
   // Escape closes whatever is open
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key !== "Escape") return; setPanel(null); setShowMap(false); setPeople(false); setBring(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key !== "Escape") return; setPanel(null); setShowMap(false); setPeople(false); setBring(null); setShowTravel(false); setShowFeed(false); };
     window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc);
   }, []);
 
@@ -526,32 +559,46 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   // other people online, and their voices
   const joinLive = async () => {
     if (!mine) return;
+    const my = ++joinNo.current, off = () => joinNo.current !== my; // "Not now", or leaving the page, calls a join off wherever it has got to
     setLive("joining"); setLiveNote(null);
     try {
       const token = await tokenFor(mine.id, true);
+      if (off()) return;
       if (!token) throw new Error("Connect the wallet that owns this pet first");
       const r = await fetch("/api/world/live", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "join", token, petId: mine.id }) });
       const d = (await r.json()) as { url?: string; token?: string; error?: string };
+      if (off()) return;
       if (!r.ok || !d.url || !d.token) throw new Error(d.error ?? "Couldn't go online. Try again in a moment.");
-      const a = api.current; if (!a) return;
+      const a = api.current; if (!a) { setLive("off"); return; }
       const { goLive } = await import("@/lib/world/live-client");
-      session.current = await goLive(d.url, d.token, a, {
-        onPlayers: setLivePlayers, onMic: setMicOn, onNote: setLiveNote,
-        onEnded: (why) => { session.current = null; setLive("off"); setPeople(false); setLiveNote(why); },
+      const joined = await goLive(d.url, d.token, a, {
+        onPlayers: setLivePlayers, onMic: setMicOn, onNote: setLiveNote, onRace: (from, m) => raceMsg.current(from, m), onData: (topic, from, data) => raceData.current(topic, from, data),
+        onEnded: (why) => { if (off()) return; session.current = null; setLive("off"); setPeople(false); setLiveNote(why); },
       });
-      setLive("on");
+      if (off()) { joined.leave(); return; }
+      session.current = joined; setLive("on");
       try { localStorage.setItem("kibble.isles.live-ok", "1"); } catch { /* it asks again next visit */ }
-    } catch (e) { setLive("off"); setLiveNote(e instanceof Error && !/^(could not|failed|websocket)/i.test(e.message) ? e.message : "Couldn't reach voice. Try again in a moment."); }
+    } catch (e) { if (off()) return; setLive("off"); setLiveNote(e instanceof Error && !/^(could not|failed|websocket)/i.test(e.message) ? e.message : "Couldn't reach voice. Try again in a moment."); }
   };
   const openLive = () => {
-    if (live === "on") { setPeople((v) => !v); return; }
+    if (live === "on") { setShowTravel(false); setShowFeed(false); setPeople((v) => !v); return; }
     if (live !== "off") return;
-    setPanel(null);
+    setPanel(null); setShowTravel(false); setShowFeed(false);
     if (!mine) { setLiveNote("Only pet owners can go online. Adopt a pet to join in."); return; }
     let ok = false; try { ok = !!localStorage.getItem("kibble.isles.live-ok"); } catch { /* asks */ }
     if (ok) void joinLive(); else setLive("asking");
   };
   const leaveLive = () => { session.current?.leave(); session.current = null; setLive("off"); setPeople(false); };
+  // testing only: this tab goes "online" to the other tabs of this browser as soon as the town is up
+  useEffect(() => {
+    if (!fake || !ready || !mine || session.current) return; let on = true;
+    void import("@/lib/world/live-fake").then(({ goFake }) => {
+      const a = api.current; if (!on || !a || session.current) return;
+      session.current = goFake(a, { onPlayers: setLivePlayers, onMic: setMicOn, onNote: setLiveNote, onEnded: () => undefined, onRace: (from, m) => raceMsg.current(from, m), onData: (topic, from, data) => raceData.current(topic, from, data) }, mine);
+      setLive("on");
+    });
+    return () => { on = false; };
+  }, [fake, ready, mine]);
   const talk = useCallback((on: boolean) => session.current?.talk(on), []);
   const muteLive = (id: string, on: boolean) => session.current?.setMuted(id, on);
   const reportLive = async (id: string) => {
@@ -571,8 +618,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     const down = (e: KeyboardEvent) => { if (e.code === "KeyT" && !e.repeat && !inField(e) && !sayRef.current.length && !gameRef.current && !feedingRef.current) talk(true); };
     const up = (e: KeyboardEvent) => { if (e.code === "KeyT") talk(false); };
     const blur = () => talk(false), hidden = () => { if (document.hidden) talk(false); };
-    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur); window.addEventListener("pointerup", blur); document.addEventListener("visibilitychange", hidden);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); window.removeEventListener("pointerup", blur); document.removeEventListener("visibilitychange", hidden); talk(false); };
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur); document.addEventListener("visibilitychange", hidden);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); document.removeEventListener("visibilitychange", hidden); talk(false); };
   }, [live, talk]);
   useEffect(() => { if (!liveNote) return; const t = setTimeout(() => setLiveNote(null), 7000); return () => clearTimeout(t); }, [liveNote]);
 
@@ -582,8 +629,10 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     setPanel(null); embersRef.current = 0; setEmbers(0);
     a.setKarts(false); a.guideTo(null); setGuiding(false); // the races are run on foot
     a.setObjective(null); a.setPickups([]);
-    if (kind === "dash") { a.setPickups(DASH); setArcade({ kind: "dash", score: 0, left: DASH_SECONDS }); }
-    else { a.setObjective(LAP[0]); setArcade({ kind: "lap", at: 0, time: 0 }); }
+    setRound((r) => r + 1); // a fresh clock, also when the same game is started again half-way through
+    const next: Arcade = kind === "dash" ? { kind: "dash", score: 0, left: DASH_SECONDS } : { kind: "lap", at: 0, time: 0 };
+    if (kind === "dash") a.setPickups(DASH); else a.setObjective(LAP[0]);
+    arcadeRef.current = next; setArcade(next);
   };
   const endGame = useCallback((result: Say | null) => {
     setArcade(null); arcadeRef.current = null;
@@ -591,7 +640,148 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     api.current?.setPickups([]); applyStory(doneRef.current, true);
     if (result) { NOTES.forEach((f, i) => setTimeout(() => tone(f, 0.3), i * 80)); setSay([result]); }
   }, [applyStory]);
-  const playing = arcade?.kind ?? null;
+  const playing = arcade?.kind ?? null, [round, setRound] = useState(0);
+  // the house pets (the town's own, driven by the computer) are who a race can be run against straight away
+  const raceRef = useRef(race); raceRef.current = race;
+  const housePets = useMemo(() => pets.filter((p) => p.owner === "players.kibble.near" && p.id !== me?.id), [pets, me?.id]);
+  // ---- racing another player's pet: only with its owner's yes, asked over the live connection, good for 15 minutes.
+  // The owner chooses: drive it themselves (they are called to the grid when the race starts, and everyone races
+  // live, each on their own machine), or leave it to the computer.
+  const online: Guest[] | null = live === "on" ? livePlayers.filter((p) => p.pet && !p.muted && p.pet.id !== me?.id).map((p) => ({ pet: p.pet as WorldPet, owner: p.id, drives: asks[(p.pet as WorldPet).id] === "live" })) : null;
+  // every house pet, in an order every machine agrees on (a grid names them by their place in it)
+  const house = useMemo(() => pets.filter((p) => p.owner === "players.kibble.near").sort((a, b) => (a.id < b.id ? -1 : 1)), [pets]);
+  const askRace = (g: Guest) => {
+    const nonce = Math.floor(Math.random() * 2 ** 32); asked.current.set(g.owner, { nonce, pet: g.pet.id }); setAsks((c) => ({ ...c, [g.pet.id]: "asking" }));
+    session.current?.race(g.owner, { kind: "ask", nonce, a: 0, b: 0 });
+    window.setTimeout(() => { if (asked.current.get(g.owner)?.nonce === nonce) setAsks((c) => (c[g.pet.id] === "asking" ? { ...c, [g.pet.id]: "quiet" } : c)); }, 21_000);
+  };
+  raceMsg.current = (from, m) => {
+    const who = livePlayers.find((p) => p.id === from), now = Date.now();
+    if (m.kind === "ask") {
+      // one question at a time, none while busy, and not the same player again within 45 seconds; silence reads as "didn't answer"
+      if (!mine || !who?.pet || inviteRef.current || state.racing || narrating || game || (lastAsk.current.get(from) ?? 0) > now - 45_000) return;
+      lastAsk.current.set(from, now); setInvite({ from, name: who.pet.name, nonce: m.nonce, until: now + 20_000 }); tone(660, 0.14); window.setTimeout(() => tone(880, 0.2), 120);
+    } else if (m.kind === "yes" || m.kind === "no") {
+      const q = asked.current.get(from); if (!q || q.nonce !== m.nonce) return;
+      setAsks((c) => ({ ...c, [q.pet]: m.kind === "no" ? "no" : m.a === 1 ? "live" : "yes" }));
+      if (m.kind === "yes") window.setTimeout(() => { if (asked.current.get(from)?.nonce === q.nonce) { asked.current.delete(from); setAsks((c) => { const n = { ...c }; delete n[q.pet]; return n; }); } }, 15 * 60_000);
+    } else if (m.kind === "result") {
+      if (mine && who?.pet && granted.current.get(from)?.nonce === m.nonce) setLiveNote(`🏁 ${mine.name} came ${m.a}${m.a === 1 ? "st" : m.a === 2 ? "nd" : m.a === 3 ? "rd" : "th"} of ${m.b} in ${who.pet.name}'s race on Kartwheel Cay.`);
+    } else if (m.kind === "call") {
+      // the race I said I would drive in is about to start: ready if I can drop what I'm doing, busy if not
+      const g = granted.current.get(from); if (!g || g.nonce !== m.nonce || !g.drive || !mine) return;
+      // (still looking at the result of their last race: that one is put away, and this one joined)
+      if (state.racing && liveRace.current?.hostId === from && api.current?.race.view()?.state === "done") { api.current.race.stop(); liveRace.current = null; setRace(null); }
+      const free = ready && !api.current?.race.view() && !narrating && !game && !arcade && !state.sailing && !state.flying && !photo && !feeding;
+      session.current?.race(from, { kind: free ? "ready" : "busy", nonce: m.nonce, a: 0, b: 0 });
+      if (free) { called.current = { from, at: now }; setPanel(null); setLiveNote(`🏁 ${who?.pet?.name ?? "Their"}'s race is about to start. Taking you to the grid…`); }
+    } else if (m.kind === "ready" || m.kind === "busy") {
+      const c = calling.current; if (!c || !c.waiting.has(from) || asked.current.get(from)?.nonce !== m.nonce) return;
+      c.waiting.delete(from); if (m.kind === "ready") c.ready.add(from); if (!c.waiting.size) c.go();
+    }
+  };
+  const answerInvite = useCallback((say: "drive" | "computer" | "no" | null) => {
+    const q = inviteRef.current; if (!q) return; setInvite(null);
+    if (say === null) return; // (no answer in time: the asker's own clock says so)
+    if (say !== "no") {
+      granted.current.set(q.from, { nonce: q.nonce, drive: say === "drive" }); window.setTimeout(() => { if (granted.current.get(q.from)?.nonce === q.nonce) granted.current.delete(q.from); }, 16 * 60_000);
+      if (say === "drive") setLiveNote("🏁 You're on the list. Stay in town: you'll be taken to the grid when the race starts.");
+    }
+    session.current?.race(q.from, { kind: say === "no" ? "no" : "yes", nonce: q.nonce, a: say === "drive" ? 1 : 0, b: 0 });
+  }, []);
+  const raceOver = useCallback((order: Array<{ id: string; place: number }>) => {
+    const r = raceRef.current; if (!r || (r.live && !r.host)) return;
+    // a pet that raced with its owner's leave, the computer driving: its owner is told where it came
+    for (const g of r.guests) { const row = order.find((o) => o.id === r.ids[g.pet.id]), q = asked.current.get(g.owner); if (!g.drives && row && q) session.current?.race(g.owner, { kind: "result", nonce: q.nonce, a: row.place, b: order.length }); }
+  }, []);
+  const tidyForRace = () => { setPanel(null); setShowTravel(false); setShowFeed(false); setPeople(false); api.current?.guideTo(null); setGuiding(false); };
+  /** Lines the race up and starts it. `drivers` are the players who are at the grid to drive their own pets (none: a race against the computer alone). */
+  const beginRace = (setup: RaceSetup, rivals: WorldPet[], guests: Guest[], drivers: Guest[]) => {
+    const a = api.current, sn = session.current; if (!a || !me) return;
+    if (!drivers.length || !sn) {
+      if (!a.race.start({ rivals, laps: setup.laps, level: setup.level, assist: setup.assist })) { setLiveNote("Step off the ferry or out of the plane first, then race."); return; }
+      liveRace.current = null; tidyForRace();
+      setRace((c) => ({ setup, rivals, guests: guests.filter((g) => rivals.some((p) => p.id === g.pet.id)), no: (c?.no ?? 0) + 1, live: false, host: true, ids: Object.fromEntries(rivals.map((p, i) => [p.id, `race:${i}`])), kinds: {} }));
+      return;
+    }
+    // a live race. The grid, the same on every machine: half the computer's karts, the players, then the rest.
+    const cpu = rivals.filter((p) => !drivers.some((g) => g.pet.id === p.id)), mid = Math.floor(cpu.length / 2), kindOf = (p: WorldPet) => { const g = guests.find((x) => x.pet.id === p.id); return g ? ({ kind: "proxy", ref: idHash(g.owner) } as Slot) : ({ kind: "house", ref: house.findIndex((h) => h.id === p.id) } as Slot); };
+    const row: Array<{ pet: WorldPet; who: "you" | "house" | "remote"; id: string | null; slot: Slot }> = [
+      ...cpu.slice(0, mid).map((pet) => ({ pet, who: "house" as const, id: null, slot: kindOf(pet) })), { pet: me, who: "you" as const, id: sn.id, slot: { kind: "player" as const, ref: idHash(sn.id) } },
+      ...drivers.map((g) => ({ pet: g.pet, who: "remote" as const, id: g.owner, slot: { kind: "player" as const, ref: idHash(g.owner) } })), ...cpu.slice(mid).map((pet) => ({ pet, who: "house" as const, id: null, slot: kindOf(pet) })),
+    ];
+    const nonce = Math.floor(Math.random() * 2 ** 32), seed = Math.floor(Math.random() * 2 ** 31), others = drivers.map((g) => g.owner);
+    if (!a.race.start({ rivals: [], laps: setup.laps, level: setup.level, assist: setup.assist, live: { grid: row.map(({ pet, who }) => ({ pet, who })), host: true, seed, hide: others } })) { setLiveNote("Step off the ferry or out of the plane first, then race."); return; }
+    liveRace.current = { nonce, host: true, hostId: sn.id, ids: row.map((r) => r.id), others };
+    sn.send("gp", others, encodeGp({ k: "start", nonce, laps: setup.laps, level: setup.level, seed, grid: row.map((r) => r.slot) }));
+    tidyForRace();
+    setRace((c) => ({ setup, rivals, guests, no: (c?.no ?? 0) + 1, live: true, host: true, ids: Object.fromEntries(row.map((r, i) => [r.pet.id, r.who === "you" ? "me" : `race:${i}`])), kinds: Object.fromEntries(row.map((r, i) => [r.who === "you" ? "me" : `race:${i}`, r.slot.kind])) }));
+  };
+  const startRace = (setup: RaceSetup, rivals: WorldPet[], guests: Guest[]) => {
+    if (!api.current || arcadeRef.current || calling.current) return;
+    const drivers = guests.filter((g) => g.drives && asked.current.has(g.owner) && rivals.some((p) => p.id === g.pet.id)), sn = session.current;
+    if (!drivers.length || !sn) { beginRace(setup, rivals.filter((p) => !guests.some((g) => g.drives && g.pet.id === p.id)), guests.filter((g) => !g.drives), []); return; }
+    // those who said they would drive are called to the grid, and given a moment to say they are ready
+    const c = { waiting: new Set(drivers.map((g) => g.owner)), ready: new Set<string>(), go: () => undefined as void }; let gone = false;
+    c.go = () => {
+      if (gone) return; gone = true; calling.current = null; setGathering(false);
+      const there = drivers.filter((g) => c.ready.has(g.owner)), field = rivals.filter((p) => !drivers.some((g) => g.pet.id === p.id && !c.ready.has(g.owner)));
+      if (!field.length) { setLiveNote("They couldn't come to the grid just now. Ask again, or race the house pets."); return; }
+      if (there.length < drivers.length) setLiveNote(there.length ? "Not everyone could come to the grid. Racing with those who did." : "They couldn't come to the grid just now, so it's you and the computer's karts.");
+      beginRace(setup, field, guests.filter((g) => !g.drives || c.ready.has(g.owner)), there);
+    };
+    calling.current = c; setGathering(true);
+    for (const g of drivers) sn.race(g.owner, { kind: "call", nonce: asked.current.get(g.owner)!.nonce, a: 0, b: 0 });
+    window.setTimeout(c.go, 2600);
+  };
+  /** Which grid slots a player in the live race drives: their own, and for the host (as a guest sees it) the computer's too. */
+  const mayDrive = (from: string) => { const lr = liveRace.current; return (slot: number) => !!lr && (lr.ids[slot] === from || (from === lr.hostId && !lr.host && lr.ids[slot] === null)); };
+  const endLive = (note: string | null) => { api.current?.race.stop(); liveRace.current = null; setRace(null); if (note) setLiveNote(note); };
+  raceData.current = (topic, from, data) => {
+    const a = api.current, lr = liveRace.current, sn = session.current;
+    if (topic === "kart") { if (a && lr && lr.others.includes(from)) a.race.net.in(data, mayDrive(from)); return; }
+    const m = decodeGp(data); if (!m) return;
+    if (m.k === "start") {
+      // the host's grid for the race I was called to a moment ago
+      const c = called.current; if (!c || c.from !== from || Date.now() - c.at > 12_000 || !a || !mine || !sn || a.race.view()) return; called.current = null;
+      const byHash = new Map(livePlayers.map((p) => [idHash(p.id), p] as const));
+      const row = m.grid.map((sl): { pet: WorldPet; who: "you" | "house" | "remote"; id: string | null } | null => {
+        if (sl.kind === "house") return house[sl.ref] ? { pet: house[sl.ref], who: "house", id: null } : null;
+        if (sl.kind === "player" && sl.ref === idHash(sn.id)) return { pet: mine, who: "you", id: sn.id };
+        const p = byHash.get(sl.ref); return p?.pet ? { pet: p.pet, who: sl.kind === "player" ? "remote" : "house", id: sl.kind === "player" ? p.id : null } : null;
+      });
+      const grid = row.filter((r): r is NonNullable<typeof r> => !!r), others = grid.filter((r) => r.who === "remote").map((r) => r.id as string);
+      if (grid.length !== row.length || grid.filter((r) => r.who === "you").length !== 1 || !others.includes(from)) { setLiveNote("Couldn't line up for that race. Ask them to call it again."); return; }
+      const setup: RaceSetup = { ...loadSetup(phone), laps: m.laps as 2 | 3, level: m.level, rivals: grid.length - 1 };
+      if (!a.race.start({ rivals: [], laps: m.laps, level: m.level, assist: setup.assist, live: { grid: grid.map(({ pet, who }) => ({ pet, who })), host: false, seed: m.seed, hide: others } })) { sn.send("gp", others, encodeGp({ k: "left", nonce: m.nonce, slot: grid.findIndex((r) => r.who === "you") })); setLiveNote("You couldn't be taken to the grid from where you were."); return; }
+      liveRace.current = { nonce: m.nonce, host: false, hostId: from, ids: grid.map((r) => r.id), others };
+      tidyForRace(); setLiveNote(null);
+      setRace((c0) => ({ setup, rivals: [], guests: [], no: (c0?.no ?? 0) + 1, live: true, host: false, ids: {}, kinds: Object.fromEntries(grid.map((r, i) => [r.who === "you" ? "me" : `race:${i}`, m.grid[i].kind])) }));
+      return;
+    }
+    if (!a || !lr || m.nonce !== lr.nonce || !lr.others.includes(from)) return;
+    if (m.k === "left" && from === lr.hostId && !lr.host) { if (a.race.view()?.state !== "done") endLive("The player who called the race left, so it's over."); return; }
+    a.race.net.got(m, mayDrive(from), from === lr.hostId && !lr.host);
+  };
+  // what happens here that the other machines must hear of (something left on the road, a finish, the host's result)
+  raceTell.current = (e) => { const lr = liveRace.current, a = api.current, sn = session.current; if (!lr || !a || !sn) return; const m = a.race.net.msg(lr.nonce, e); if (m) sn.send("gp", lr.others, encodeGp(m)); };
+  // (leaving a race that is still being run is said to the others; one that is over needs no goodbye)
+  const leaveRace = () => { const lr = liveRace.current, sn = session.current; if (lr && sn && api.current?.race.view()?.state !== "done") sn.send("gp", lr.others, encodeGp({ k: "left", nonce: lr.nonce, slot: lr.ids.indexOf(sn.id) })); endLive(null); };
+  const racingLive = !!race?.live && !!state.racing;
+  // a live race: this machine's karts, a dozen times a second, to the others in it; and a player who drops off the connection has left
+  useEffect(() => {
+    if (!racingLive) return;
+    const t = window.setInterval(() => { const lr = liveRace.current, u = api.current?.race.net.out(); if (lr && u) session.current?.send("kart", lr.others, u); }, 80);
+    return () => window.clearInterval(t);
+  }, [racingLive]);
+  useEffect(() => {
+    const lr = liveRace.current; if (!racingLive || !lr) return;
+    for (const id of lr.others) if (!livePlayers.some((p) => p.id === id)) {
+      if (id === lr.hostId && !lr.host) { if (api.current?.race.view()?.state !== "done") endLive("The player who called the race went offline, so it's over."); return; }
+      api.current?.race.net.got({ k: "left", nonce: lr.nonce, slot: lr.ids.indexOf(id) }, () => true, false); lr.others = lr.others.filter((x) => x !== id);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when who is online changes
+  }, [livePlayers, racingLive]);
   useEffect(() => {
     if (!playing || !me) return;
     const started = performance.now();
@@ -613,7 +803,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
       }
     }, 100);
     return () => clearInterval(t);
-  }, [playing, me, endGame]);
+  }, [playing, round, me, endGame]);
 
   // the music: on by default, and started by the first key or tap, as browsers require
   const [nowPlaying, setNowPlaying] = useState<Track | null>(null), [songCard, setSongCard] = useState<Track | null>(null);
@@ -657,6 +847,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     if (p.kind === "flight") return state.flying?.to ? "Change course or land" : "Fly to a pier or land";
     if (p.kind === "kart") return "Hop in the go-kart";
     if (p.kind === "driving") return "Hop out";
+    if (p.kind === "race") return "Race in the Kibble Grand Prix";
     const t = step?.trigger;
     if (t && "landmark" in t && t.landmark === p.landmark.id) return t.kind === "relight" ? `Relight ${p.landmark.name}` : t.kind === "riddles" ? "Answer the stones" : "Sing with the shell";
     return `Look at ${p.landmark.name}`;
@@ -679,7 +870,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   useEffect(() => { if (panel) setShowTravel(false); }, [panel]);
   // a kart starting up, and a way that was being shown ending when the pet gets there
   useEffect(() => { if (state.driving) { tone(147, 0.16, "sawtooth", 0.05); setTimeout(() => tone(196, 0.22, "sawtooth", 0.05), 110); } }, [state.driving]);
-  useEffect(() => { if (!guiding) return; const t = setInterval(() => { if (!api.current?.guide()?.name) setGuiding(false); }, 1000); return () => clearInterval(t); }, [guiding]);
+  useEffect(() => { if (!guiding) return; const t = setInterval(() => { if (!api.current?.guiding()) setGuiding(false); }, 1000); return () => clearInterval(t); }, [guiding]);
   // the first time anyone is let loose in the town, a word about the karts, boats and planes: once, and gone after a while
   const tipDone = useRef(false);
   useEffect(() => {
@@ -700,7 +891,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   };
 
   return (
-    <main className={`wd${live === "on" ? " wd--live" : ""}${photo ? " wd--photo" : ""}`} onClickCapture={leaving}>
+    <main className={`wd${live === "on" ? " wd--live" : ""}${photo ? " wd--photo" : ""}${state.racing ? " wd--race" : ""}`} onClickCapture={leaving}>
       <canvas key={gen} ref={canvas} className="wd-canvas" aria-label="Kibble Town, a 3D world you walk around as your pet" />
       {showFps && ready && <Readout api={api} canvas={canvas} lost={lostTotal} />}
       {!ready && !failed && (
@@ -729,8 +920,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
             <button className={`wd-chip wd-chip--btn${musicOn ? " on" : ""}`} onClick={toggleMusic} aria-pressed={musicOn} aria-label="Music">♪</button>
             {nowPlaying && <button className="wd-chip wd-chip--btn" onClick={() => music.skip()} aria-label="Next song" title="Next song">{"⏭\uFE0E"}</button>}
             {!narrating && !game && !arcade && !inArena && !inRoom && <button className="wd-chip wd-chip--btn" onClick={openPhoto} aria-label="Photo mode" title="Photo mode">📷</button>}
-            {!narrating && !game && !arcade && <button className="wd-chip wd-chip--btn" onClick={() => { setPanel(null); setShowFeed(true); }} aria-label="What just happened on NEAR" title="What just happened on NEAR">📡</button>}
-            {!narrating && !game && !arcade && !inArena && !inRoom && <button className={`wd-chip wd-chip--btn${showTravel ? " on" : ""}`} onClick={() => { setPanel(null); setTip(false); setShowTravel((v) => !v); }} aria-label="Ways to get around: go-karts, ferries, seaplanes" title="Ways to get around">🧭</button>}
+            {!narrating && !game && !arcade && <button className="wd-chip wd-chip--btn" onClick={() => { setPanel(null); setShowTravel(false); setPeople(false); setShowFeed(true); }} aria-label="What just happened on NEAR" title="What just happened on NEAR">📡</button>}
+            {!narrating && !game && !arcade && !inArena && !inRoom && !state.sailing && !state.flying && <button className={`wd-chip wd-chip--btn${showTravel ? " on" : ""}`} onClick={() => { setPanel(null); setTip(false); setShowFeed(false); setPeople(false); setShowTravel((v) => !v); }} aria-label="Ways to get around: go-karts, ferries, seaplanes" title="Ways to get around">🧭</button>}
           </div>
           {/* inside, the card stays mounted while the story speaks or a game runs (hidden, not closed), so a replay
               keeps its place and the room doesn't read the chain again */}
@@ -741,7 +932,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           ) : state.flying ? (
             <div className="wd-goal"><small>The seaplane · {state.flying.alt} m up</small>{state.flying.to ? <>Flying to {state.flying.to}{state.flying.left !== null ? ` · ${state.flying.left}s` : ""}</> : "You're flying it"}<span className="wd-goal-note">{state.flying.to ? (phone ? "Push the stick to take over." : "Press W, A, S or D to take over.") : phone ? "Steer with the stick: up to climb, down to dive. Push it right out to go faster." : "W and S climb and dive, A and D turn, Shift goes faster."}</span></div>
           ) : state.sailing ? (
-            <div className="wd-goal"><small>The ferry</small>Sailing to {state.sailing.to} · {state.sailing.left}s<span className="wd-goal-note">{phone ? "Hold Run to go faster." : "Hold Shift to go faster."}</span></div>
+            <div className="wd-goal"><small>The ferry</small>Sailing to {state.sailing.to} · {state.sailing.left}s<span className="wd-goal-note">{phone ? "Push the stick all the way to go faster." : "Hold Shift to go faster."}</span></div>
           ) : !narrating && arcade ? (
             <div className="wd-goal"><small>{arcade.kind === "dash" ? "Kibble Dash" : "Harbour Lap"}</small>{arcade.kind === "dash" ? `${arcade.score} kibble · ${Math.ceil(arcade.left)}s left` : `${arcade.time.toFixed(1)}s · next: ${LAP[arcade.at].name}`}<button className="wd-link wd-link--on" onClick={() => endGame(null)}>Stop</button></div>
           ) : !narrating && (goal ? (
@@ -752,7 +943,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
               {reward.note && <span className="wd-goal-note">{reward.note}</span>}
               <button className="wd-link wd-link--on" onClick={again}>Play the story again</button></div>
           ))}
-          <canvas ref={map} className="wd-map" width={208} height={208} role="button" tabIndex={0} aria-label="Open the map" onClick={() => { if (!arcade && !narrating && !game) setShowMap(true); }} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !arcade && !narrating && !game) { e.preventDefault(); setShowMap(true); } }} />
+          <canvas ref={map} className="wd-map" style={narrating ? { visibility: "hidden" } : undefined} width={208} height={208} role="button" tabIndex={0} aria-label="Open the map" onClick={() => { if (!arcade && !narrating && !game) setShowMap(true); }} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !arcade && !narrating && !game) { e.preventDefault(); setShowMap(true); } }} />
           {showMap && api.current && <WorldMap api={api.current} onClose={() => setShowMap(false)} onGo={(x, z) => { api.current?.teleport(x, z); setShowMap(false); setPanel(null); }} />}
           {liveVoice && !narrating && !game && <button className={`wd-chip wd-chip--btn wd-online${live === "on" ? " on" : ""}`} disabled={live === "joining"} onClick={openLive}>👥 {live === "on" ? `${livePlayers.length + 1} online` : live === "joining" ? "Joining…" : "Go online"}</button>}
           {chain.flash && !narrating && !game && <FeedCard e={chain.flash} onClose={chain.dismiss} />}
@@ -760,10 +951,10 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {songCard && !chain.flash && !narrating && !game && <div key={songCard.title} className="wd-now" role="status"><small>Now playing</small><b>{songCard.title}</b><span>Kibble Town Radio</span></div>}
           {liveNote && !narrating && <button className="wd-toast" onClick={() => setLiveNote(null)}>{liveNote}</button>}
           {!narrating && !game && !photo && !showMap && <Wayfinder api={api} />}
-          {showTravel && !narrating && !game && !panel && <Travel phone={phone} guiding={guiding} onShow={showWay} onStop={() => { api.current?.guideTo(null); setGuiding(false); setShowTravel(false); }} onMap={() => { setShowTravel(false); setShowMap(true); }} onClose={() => setShowTravel(false)} />}
-          {tip && !liveNote && !narrating && !game && !arcade && !panel && !showTravel && !inArena && !inRoom && <button className="wd-toast wd-toast--tip" onClick={() => setTip(false)}><b>Quick ways round the islands</b>🏎️ go-karts under the orange signs · ⛵ ferries and ✈️ seaplanes at the piers · 🧭 shows the way to the nearest</button>}
+          {showTravel && !narrating && !game && !panel && <Travel phone={phone} guiding={guiding} onShow={showWay} onStop={() => { api.current?.guideTo(null); setGuiding(false); setShowTravel(false); }} onMap={() => { setShowTravel(false); setShowMap(true); }} onRace={() => { setShowTravel(false); api.current?.guideTo(null); setGuiding(false); api.current?.teleport(PADDOCK.x, PADDOCK.z + 2); }} onClose={() => setShowTravel(false)} />}
+          {tip && !liveNote && !narrating && !game && !arcade && !panel && !showTravel && !inArena && !inRoom && <button className="wd-toast wd-toast--tip" onClick={() => setTip(false)}><b>Quick ways round the islands</b>🏎️ go-karts under the orange signs · ⛵ ferries and ✈️ seaplanes at the piers · 🏁 go-kart racing on Kartwheel Cay · 🧭 shows the way to any of them</button>}
           {live === "on" && !narrating && !game && !feeding && !people && !panel && <button className={`wd-talk${micOn ? " on" : ""}`} aria-pressed={micOn} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}><span aria-hidden>🎙️</span>{micOn ? "Talking" : phone ? "Hold to talk" : "Hold T to talk"}</button>}
-          {(live === "asking" || live === "joining") && !narrating && !game && <Consent busy={live === "joining"} onYes={() => void joinLive()} onNo={() => setLive("off")} />}
+          {(live === "asking" || live === "joining") && !narrating && !game && <Consent busy={live === "joining"} onYes={() => void joinLive()} onNo={() => { joinNo.current++; setLive("off"); }} />}
           {people && live === "on" && !narrating && !game && <People list={livePlayers} reported={reported} onMute={muteLive} onReport={(id) => void reportLive(id)} onLeave={leaveLive} onClose={() => setPeople(false)} />}
           {state.prompt && !panel && !narrating && !game && live !== "asking" && live !== "joining" && !bring && !people && (
             <button className="wd-prompt" onClick={() => api.current?.act()}><kbd>{phone ? "Tap" : "E"}</kbd>{promptLabel(state.prompt)}</button>
@@ -778,6 +969,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           )}
           {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "diner" && <Diner me={me as Pet | null} mine={!!mine} cast={pets} postcard={postcardFor("diner")} onFeed={setFeeding} onClose={() => setPanel(null)} />}
           {panel && !narrating && !game && panel.kind === "door" && panel.door.place.id === "lawn" && <Fountain board={board} mine={!!mine} wallet={!!wallet.account} wishing={wishing} err={wishErr} me={me as Pet | null} postcard={postcardFor("lawn")} onCoin={() => void dropCoin()} onClose={() => setPanel(null)} />}
+          {panel?.kind === "race" && !narrating && !game && !state.racing && <RaceCard house={housePets} phone={phone} online={online} canLive={liveVoice || fake} asks={asks} gathering={gathering} onAsk={askRace} onStart={startRace} onClose={() => setPanel(null)} />}
+          {invite && mine && !narrating && !game && !state.racing && <RaceAsk asker={invite.name} pet={mine.name} until={invite.until} onAnswer={answerInvite} />}
+          {state.racing && race && <RaceHud key={race.no} api={api} sink={raceSink} phone={phone} setup={race.setup} guests={race.guests} sound={tone} hum={musicOn} live={race.live} host={race.host} kinds={race.kinds} onOver={raceOver} onAgain={() => { leaveRace(); startRace(race.setup, race.rivals, race.guests); }} onSetup={() => { leaveRace(); setPanel({ kind: "race" }); }} onLeave={leaveRace} />}
           {panel?.kind === "dock" && !narrating && !game && (
             <aside className="wd-panel" aria-label="The ferry">
               <h2>⛵ The ferry at {panel.dock.name}</h2>

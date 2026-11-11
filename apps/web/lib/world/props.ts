@@ -3,6 +3,7 @@ import { Kit } from "./buildings";
 import { LAMPS, SOLIDS, TREES, WORLD_BOUNDS as B, heightAt, pathMask, type TreeKind, hyp3 } from "./layout";
 import type { Look } from "./looks";
 import { clay } from "./clay";
+import { PADDOCK, ROAD_HW, VERGE, trackDist } from "./track";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /* Everything there is a lot of: trees, lamps, flowers, tufts and clouds. Each is one instanced mesh per patch of the
@@ -133,7 +134,8 @@ export function makeLamps(look: Look) {
   return { group, setOn: (on: boolean) => { bulbMat.color.copy(on ? bright : dark); if (poolMesh) poolMesh.visible = on; } };
 }
 
-const okGround = (x: number, z: number) => heightAt(x, z) > 1 && pathMask(x, z) === 0 && !SOLIDS.some((b) => x > b.x0 - 1 && x < b.x1 + 1 && z > b.z0 - 1 && z < b.z1 + 1);
+// (nothing grows on the race track, its sand or the paddock: a rock on the racing line is no decoration)
+const okGround = (x: number, z: number) => heightAt(x, z) > 1 && pathMask(x, z) === 0 && trackDist(x, z) > ROAD_HW + VERGE + 1.6 && (x - PADDOCK.x) ** 2 + (z - PADDOCK.z) ** 2 > 49 && !SOLIDS.some((b) => x > b.x0 - 1 && x < b.x1 + 1 && z > b.z0 - 1 && z < b.z1 + 1);
 
 export function makeGrowth(look: Look, density: number) {
   const group = new THREE.Group(), r = rnd(4242), o = new THREE.Object3D(), c = new THREE.Color(), patches: Patch[] = [];
@@ -154,7 +156,7 @@ export function makeGrowth(look: Look, density: number) {
     const byPatch = new Map<string, Array<{ x: number; z: number; sc: number; col: number; ry: number }>>();
     const step = 1 / Math.sqrt(s.per);
     for (let x = B.x0 + 20; x < B.x1 - 20; x += step) for (let z = B.z0 + 15; z < B.z1 - 15; z += step) {
-      const px = x + r() * step, pz = z + r() * step; if (!okGround(px, pz)) continue;
+      const px = x + r() * step, pz = z + r() * step; if (!okGround(px, pz) || (s.geo === rock && trackDist(px, pz) < ROAD_HW + VERGE + 12)) continue; // (no rocks where a kart cutting a corner can reach)
       const key = `${Math.floor(px / PATCH)},${Math.floor(pz / PATCH)}`;
       if (!byPatch.has(key)) byPatch.set(key, []);
       byPatch.get(key)!.push({ x: px, z: pz, sc: s.scale[0] + r() * (s.scale[1] - s.scale[0]), col: s.colors[Math.floor(r() * s.colors.length)], ry: r() * 6.28 });

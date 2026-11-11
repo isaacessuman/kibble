@@ -28,7 +28,8 @@ describe("the way along the paths", () => {
   });
 
   it("finds the way to every ferry pier", () => {
-    for (const d of DOCKS) expect(routeFrom(routeTo(d.stand.x, d.stand.z), SPAWN.x, SPAWN.z).joined, d.name).toBe(true);
+    // (all but Kartwheel Cay's: the track's island has no bridge, so the way there says "take a ferry")
+    for (const d of DOCKS) expect(routeFrom(routeTo(d.stand.x, d.stand.z), SPAWN.x, SPAWN.z).joined, d.name).toBe(d.name !== "Kartwheel Cay");
   });
 
   it("gives the same answer from the far end back", () => {

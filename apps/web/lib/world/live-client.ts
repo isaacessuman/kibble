@@ -1,13 +1,22 @@
 import type { Participant, RemoteParticipant, RemoteTrack, RemoteTrackPublication, Room } from "livekit-client";
 import type { WorldApi } from "./engine";
-import { MAX_TALK_MS, UNSUBSCRIBE_AT, decodePose, encodePose, petFromMeta, volumeAt, wantVoice } from "./live";
+import { MAX_TALK_MS, UNSUBSCRIBE_AT, decodePose, decodeRaceMsg, encodePose, encodeRaceMsg, petFromMeta, volumeAt, wantVoice, type RaceMsg } from "./live";
+import type { WorldPet } from "./engine";
 
 /* The live connection, loaded only when someone presses Go online. Who a player is comes from what the server signed into their
    token, never from what their browser says. The microphone is captured only while Talk is held and is released in between. */
 
-export type LivePlayer = { id: string; name: string; talking: boolean; muted: boolean };
-export type LiveEvents = { onPlayers: (l: LivePlayer[]) => void; onEnded: (why: string) => void; onNote: (t: string) => void; onMic: (on: boolean) => void };
-export type LiveSession = { talk: (on: boolean) => void; setMuted: (id: string, on: boolean) => void; leave: () => void };
+export type LivePlayer = { id: string; name: string; talking: boolean; muted: boolean; /** the pet they walk as (from the token the server signed) */ pet: WorldPet | null };
+export type LiveEvents = {
+  onPlayers: (l: LivePlayer[]) => void; onEnded: (why: string) => void; onNote: (t: string) => void; onMic: (on: boolean) => void;
+  /** a question or an answer about racing a pet, from that player (never from one who is muted) */ onRace?: (from: string, m: RaceMsg) => void;
+  /** a live race's own talk (lib/world/race-net.ts): karts' positions, and the rest */ onData?: (topic: "kart" | "gp", from: string, data: Uint8Array) => void;
+};
+export type LiveSession = {
+  talk: (on: boolean) => void; setMuted: (id: string, on: boolean) => void; leave: () => void; /** who this player is to the others */ id: string;
+  /** to one player only */ race: (to: string, m: RaceMsg) => void;
+  /** a live race's talk, to the players in it only: positions unreliably and often, the rest reliably */ send: (topic: "kart" | "gp", to: string[], data: Uint8Array<ArrayBuffer>) => void;
+};
 
 const MUTED = "kibble.isles.muted", IDLE_MS = 15 * 60_000;
 const readMuted = () => { try { return new Set<string>(JSON.parse(localStorage.getItem(MUTED) ?? "[]")); } catch { return new Set<string>(); } };
@@ -18,14 +27,17 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
   const muted = readMuted(), audioEls = new Map<string, HTMLMediaElement[]>();
   let speaking = new Set<string>(), ended = false;
 
-  const players = () => ev.onPlayers([...room.remoteParticipants.values()].map((p) => ({ id: p.identity, name: petFromMeta(p.metadata)?.name ?? p.identity, talking: speaking.has(p.identity) && !muted.has(p.identity), muted: muted.has(p.identity) })));
+  const players = () => ev.onPlayers([...room.remoteParticipants.values()].map((p) => { const pet = petFromMeta(p.metadata); return { id: p.identity, name: pet?.name ?? p.identity, talking: speaking.has(p.identity) && !muted.has(p.identity), muted: muted.has(p.identity), pet }; }));
   const add = (p: RemoteParticipant) => { const pet = petFromMeta(p.metadata); if (pet) api.addPlayer({ id: p.identity, pet }); players(); };
   const dropAudio = (id: string) => { for (const el of audioEls.get(id) ?? []) el.remove(); audioEls.delete(id); };
 
   room.on(RoomEvent.ParticipantConnected, add);
   room.on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => { api.removePlayer(p.identity); dropAudio(p.identity); speaking.delete(p.identity); players(); });
   room.on(RoomEvent.DataReceived, (data: Uint8Array, p?: RemoteParticipant, _k?: unknown, topic?: string) => {
-    if (!p || topic !== "pose") return;
+    if (!p) return;
+    if (topic === "race") { const m = decodeRaceMsg(data); if (m && !muted.has(p.identity)) ev.onRace?.(p.identity, m); return; }
+    if (topic === "kart" || topic === "gp") { if (!muted.has(p.identity) && data.byteLength <= 96) ev.onData?.(topic, p.identity, data); return; }
+    if (topic !== "pose") return;
     const pose = decodePose(data);
     if (pose) api.movePlayer(p.identity, pose.x, pose.z, pose.heading, pose.moving, pose.air, pose.kart);
   });
@@ -100,11 +112,11 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
   let sent = "", sentAt = 0, lastX = NaN, lastZ = NaN;
   timers.push(window.setInterval(() => {
     if (room.state !== ConnectionState.Connected) return;
-    const s = api.stats(), key = `${s.x.toFixed(1)},${s.z.toFixed(1)},${s.heading.toFixed(2)},${s.moving},${s.flying ? s.y.toFixed(1) : ""},${s.driving}`, now = Date.now();
+    const s = api.stats(), key = `${s.x.toFixed(1)},${s.z.toFixed(1)},${s.heading.toFixed(2)},${s.moving},${s.flying ? s.y.toFixed(1) : ""},${s.driving || s.racing}`, now = Date.now();
     if (key === sent && now - sentAt < 1000) return;
     sent = key; sentAt = now;
     if (Math.hypot(s.x - lastX, s.z - lastZ) > 0.2 || Number.isNaN(lastX)) { lastX = s.x; lastZ = s.z; lastActive = now; }
-    void room.localParticipant.publishData(encodePose({ x: s.x, z: s.z, heading: s.heading, moving: s.moving, air: s.flying ? s.y : null, kart: s.driving }), { reliable: false, topic: "pose" }).catch(() => undefined);
+    void room.localParticipant.publishData(encodePose({ x: s.x, z: s.z, heading: s.heading, moving: s.moving, air: s.flying ? s.y : null, kart: s.driving || s.racing }), { reliable: false, topic: "pose" }).catch(() => undefined);
   }, 160));
 
   // who can be heard from here, and how loud; an unheard player costs no audio at all
@@ -130,7 +142,9 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
 
   players();
   return {
-    talk, leave,
+    talk, leave, id: room.localParticipant.identity,
+    send: (topic, to, data) => { const live = to.filter((id) => room.remoteParticipants.has(id)); if (!ended && live.length) void room.localParticipant.publishData(data, { reliable: topic === "gp", topic, destinationIdentities: live }).catch(() => undefined); },
+    race: (to, m) => { if (!ended && room.remoteParticipants.has(to)) void room.localParticipant.publishData(encodeRaceMsg(m), { reliable: true, topic: "race", destinationIdentities: [to] }).catch(() => undefined); },
     setMuted: (id, on) => {
       if (on) muted.add(id); else muted.delete(id);
       try { localStorage.setItem(MUTED, JSON.stringify([...muted])); } catch { /* muted for this visit */ }

@@ -1,4 +1,5 @@
 import { PLACES, NODES, EDGES, W, H, type Place, type PlaceId, type XY } from "../town-map";
+import { APRON, CAY, PADDOCK, ROAD_HW, VERGE, trackDist } from "./track";
 
 /* The 3D world's geometry (Kibble Town), with no three.js in it so a test can prove it: every door and
    landmark stands on land and can be walked to from the lawn. The harbour keeps the painted town's layout
@@ -11,7 +12,7 @@ export const TOWN_Y = 1.5;
 export const PLAYER_R = 0.6;
 export const toWorld = (p: XY) => ({ x: (p.x - W / 2) * S, z: (p.y - H / 2) * S });
 
-export type IslandId = "harbour" | "wood" | "lantern" | "cove" | "shell" | "quay" | "peak" | "fen" | "coral" | "orchard";
+export type IslandId = "harbour" | "wood" | "lantern" | "cove" | "shell" | "quay" | "peak" | "fen" | "coral" | "orchard" | "cay";
 export type Island = { id: IslandId; name: string; cx: number; cz: number; rx: number; rz: number; hills: number };
 /** The harbour is a rounded box, the rest are ellipses. */
 const MAIN = { cx: 0, cz: -9, hx: 103, hz: 51, r: 14 };
@@ -25,6 +26,9 @@ export const ISLANDS: Island[] = [
   { id: "fen", name: "Mistfen Marsh", cx: -185, cz: -85, rx: 62, rz: 58, hills: 1 },
   { id: "coral", name: "Coral Reach", cx: -90, cz: 215, rx: 80, rz: 48, hills: 2 },
   { id: "orchard", name: "Orchard Downs", cx: 290, cz: 40, rx: 70, rz: 60, hills: 6 },
+  // the go-kart track's island (lib/world/track.ts), flat. No bridge: one from Orchard Downs would close the channel
+  // the ferries use and send them the long way round. The ferry, the seaplane and the map all go there.
+  { id: "cay", name: "Kartwheel Cay", cx: CAY.cx, cz: CAY.cz, rx: CAY.rx, rz: CAY.rz, hills: 0 },
 ];
 
 export type Landmark = { id: "lighthouse" | "stones" | "beacon" | "shrine" | "summit" | "willow" | "wreck" | "mill"; name: string; island: IslandId; x: number; z: number; r: number };
@@ -93,7 +97,8 @@ const islandSd = (i: Island, x: number, z: number) => (hyp((x - i.cx) / i.rx, (z
 export function landSd(x: number, z: number) {
   let sd = mainSd(x, z);
   for (const i of ISLANDS) sd = Math.min(sd, islandSd(i, x, z));
-  return sd + (fbm(x * 0.05, z * 0.05) - 0.5) * 7;
+  // the track has firm ground under it and a wide apron round it wherever the coast's wobble would have nibbled it
+  return Math.min(sd + (fbm(x * 0.05, z * 0.05) - 0.5) * 7, trackDist(x, z) - APRON);
 }
 const spanDist = (s: Span, x: number, z: number) => {
   const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * dx + (z - s.a.z) * dz) / (dx * dx + dz * dz));
@@ -104,8 +109,9 @@ const spanDist = (s: Span, x: number, z: number) => {
    Each is found the same way on every load: the coast in the direction away from the middle of the map, or the
    nearest direction to it where the pier is clear of the bridges and ends in deep water. */
 // the harbour's own pier faces north into a bay the bridges close off, so the ferry calls at its west shore
-const PIER_FOR: IslandId[] = ["harbour", "wood", "lantern", "shell", "peak", "fen", "coral", "orchard"];
-const dirAway = (i: { cx: number; cz: number }) => Math.atan2(i.cz - 0, i.cx - 40);
+const PIER_FOR: IslandId[] = ["harbour", "wood", "lantern", "shell", "peak", "fen", "coral", "orchard", "cay"];
+// (the cay's pier is on its north-west shore, the paddock's side: from the far side the walk in would cross the track)
+const dirAway = (i: { cx: number; cz: number; id?: IslandId }) => (i.id === "cay" ? Math.atan2(-0.86, -0.5) : Math.atan2(i.cz - 0, i.cx - 40));
 export const FERRY_PIERS: Array<Span & { island: IslandId }> = PIER_FOR.flatMap((id) => {
   const i = id === "harbour" ? { cx: MAIN.cx, cz: MAIN.cz } : ISLANDS.find((x) => x.id === id)!, base = dirAway(i);
   for (let k = 0; k < 48; k++) {
@@ -180,7 +186,13 @@ const villagePaths: Array<Path & { style: IslandId }> = [
   { a: BRIDGES[8].b, b: { x: lm("wreck").x, z: lm("wreck").z }, hw: 1.8, style: "coral" }, { a: { x: -150, z: 205 }, b: { x: -30, z: 205 }, hw: 2.2, style: "coral" },
   { a: BRIDGES[9].b, b: { x: lm("mill").x, z: lm("mill").z }, hw: 1.8, style: "orchard" }, { a: { x: 262, z: 0 }, b: { x: 318, z: 80 }, hw: 2, style: "orchard" },
 ];
-export const PATHS: Path[] = [...townPaths, ...toBridges, ...BRIDGES.map((b) => ({ a: b.a, b: b.b, hw: 2.4 })), ...trailEnds.map(([a, l]) => ({ a, b: { x: l.x, z: l.z }, hw: 1.7 })), ...quayPaths, ...outerLinks, ...villagePaths];
+/** On Kartwheel Cay: from the ferry pier along the shore, over the road just past the start line, down the side of
+    the grandstand and round to the paddock behind it. Last in the list, so nothing that was already placed along the
+    older paths (houses, lamps, benches) moves. */
+const cayPier = FERRY_PIERS.find((p) => p.island === "cay");
+const cayWay = [{ x: CAY.cx + 13, z: CAY.cz - 55 }, { x: CAY.cx + 14.5, z: CAY.cz - 27 }, { x: CAY.cx + 15, z: CAY.cz - 11 }, PADDOCK];
+const cayPaths: Path[] = cayPier ? cayWay.map((b, i) => ({ a: i ? cayWay[i - 1] : cayPier.a, b, hw: 1.8 })) : [];
+export const PATHS: Path[] = [...townPaths, ...toBridges, ...BRIDGES.map((b) => ({ a: b.a, b: b.b, hw: 2.4 })), ...trailEnds.map(([a, l]) => ({ a, b: { x: l.x, z: l.z }, hw: 1.7 })), ...quayPaths, ...outerLinks, ...villagePaths, ...cayPaths];
 /** 1 on a path's centre line, 0.5 at its edge, 0 beyond twice its width. */
 export function pathMask(x: number, z: number) {
   let best = 0;
@@ -264,11 +276,11 @@ const inBox = (x: number, z: number, m: number) => SOLIDS.some((b) => x > b.x0 -
 export type TreeKind = "round" | "pine" | "palm" | "mushroom" | "willow" | "apple";
 export type Tree = { x: number; z: number; s: number; kind: TreeKind; hue: number };
 const islandOf = (x: number, z: number): IslandId => { for (const i of ISLANDS) if (hyp((x - i.cx) / i.rx, (z - i.cz) / i.rz) < 1.15) return i.id; return "harbour"; };
-const DENSITY: Record<IslandId, number> = { harbour: 0.16, wood: 0.62, lantern: 0.22, cove: 0.3, shell: 0.3, quay: 0.09, peak: 0.34, fen: 0.42, coral: 0.17, orchard: 0.3 };
+const DENSITY: Record<IslandId, number> = { harbour: 0.16, wood: 0.62, lantern: 0.22, cove: 0.3, shell: 0.3, quay: 0.09, peak: 0.34, fen: 0.42, coral: 0.17, orchard: 0.3, cay: 0.2 };
 const KIND: Record<IslandId, (r: number) => TreeKind> = {
   harbour: (r) => (r < 0.75 ? "round" : "pine"), wood: (r) => (r < 0.5 ? "pine" : r < 0.88 ? "round" : "mushroom"),
   lantern: (r) => (r < 0.7 ? "pine" : "round"), cove: () => "palm", shell: (r) => (r < 0.6 ? "palm" : "mushroom"), quay: () => "palm",
-  peak: (r) => (r < 0.85 ? "pine" : "round"), fen: (r) => (r < 0.62 ? "willow" : r < 0.85 ? "mushroom" : "round"), coral: (r) => (r < 0.9 ? "palm" : "round"), orchard: (r) => (r < 0.7 ? "apple" : "round"),
+  peak: (r) => (r < 0.85 ? "pine" : "round"), fen: (r) => (r < 0.62 ? "willow" : r < 0.85 ? "mushroom" : "round"), coral: (r) => (r < 0.9 ? "palm" : "round"), orchard: (r) => (r < 0.7 ? "apple" : "round"), cay: (r) => (r < 0.8 ? "palm" : "round"),
 };
 /** Trees, planted the same way on every load, kept off the paths, the buildings and the doors. */
 export const TREES: Tree[] = (() => {
@@ -277,6 +289,7 @@ export const TREES: Tree[] = (() => {
     const px = x + rnd() * step, pz = z + rnd() * step, roll = rnd(), kindRoll = rnd(), s = 0.8 + rnd() * 0.75, hue = rnd();
     const island = islandOf(px, pz);
     if (roll > DENSITY[island] || heightAt(px, pz) < 0.9 || pathMask(px, pz) > 0.02 || inBox(px, pz, 2.5)) continue;
+    if (island === "cay" && (trackDist(px, pz) < ROAD_HW + VERGE + 12 || hyp(px - PADDOCK.x, pz - PADDOCK.z) < 16)) continue; // none on the track, its run-off or the paddock
     if (DOORS.some((d) => hyp(px - d.x, pz - d.z) < 6) || hyp(px - FOUNTAIN.x, pz - FOUNTAIN.z) < 9) continue;
     if (LANDMARKS.some((l) => hyp(px - l.x, pz - l.z) < l.r + 6) || hyp(px - NOTICE.x, pz - NOTICE.z) < 4 || VISITOR_SPOTS.some((v) => hyp(px - v.x, pz - v.z) < 3)) continue;
     out.push({ x: px, z: pz, s, kind: KIND[island](kindRoll), hue });

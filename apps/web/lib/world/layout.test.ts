@@ -60,7 +60,7 @@ describe("the world's map", () => {
   });
   it("is about twice the land it was before the four outer islands", () => {
     let land = 0, outer = 0;
-    for (let x = WORLD_BOUNDS.x0; x < WORLD_BOUNDS.x1; x += 4) for (let z = WORLD_BOUNDS.z0; z < WORLD_BOUNDS.z1; z += 4) if (walkable(x, z)) { land++; if (["Sunpeak Highlands", "Mistfen Marsh", "Coral Reach", "Orchard Downs"].includes(islandName(x, z))) outer++; }
+    for (let x = WORLD_BOUNDS.x0; x < WORLD_BOUNDS.x1; x += 4) for (let z = WORLD_BOUNDS.z0; z < WORLD_BOUNDS.z1; z += 4) if (walkable(x, z) && islandName(x, z) !== "Kartwheel Cay") { land++; if (["Sunpeak Highlands", "Mistfen Marsh", "Coral Reach", "Orchard Downs"].includes(islandName(x, z))) outer++; }
     expect(outer / (land - outer)).toBeGreaterThan(0.75); expect(outer / (land - outer)).toBeLessThan(1.3);
   });
   it("gives every island its name inside the map", () => { for (const i of ISLANDS) { expect(i.cx - i.rx).toBeGreaterThan(WORLD_BOUNDS.x0 + 5); expect(i.cx + i.rx).toBeLessThan(WORLD_BOUNDS.x1 - 5); expect(i.cz - i.rz).toBeGreaterThan(WORLD_BOUNDS.z0 + 5); expect(i.cz + i.rz).toBeLessThan(WORLD_BOUNDS.z1 - 5); } });

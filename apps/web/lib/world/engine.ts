@@ -22,6 +22,10 @@ import { LOOKS, type Look } from "./looks";
 import { makeBoard, makeFireworks, type ArenaShow, type Palette } from "./show";
 import { DOCKS, along, destinations, route, smooth, type Dock } from "./ferry";
 import { alongRoute, routeFrom, routeTo, type Route } from "./route";
+import { makeCircuit } from "./circuit";
+import { TOP, STAGES, createRace, stepRace, type ItemId, type Level, type Race, type RaceEvent } from "./race";
+import { PADDOCK } from "./track";
+import { gpIn, gpOut, netIn, netOut, type GpMsg } from "./race-net";
 import { BOAT_LEN, BOAT_PAINT, DECK, boatGeometry, makeBoat } from "./boat";
 import { clay, setClayLevel } from "./clay";
 import { BOOST, HANGARS, PLANE_PAINT, SEAT, eta, nearestHangar, parked, planeGeometry, setAuto, step as flyStep, takeOff, visit, type Flight, type Hangar } from "./plane";
@@ -36,8 +40,20 @@ import { modelSpecies as species, ownModel, townModel } from "./models";
 export type WorldPet = { id: string; name: string; species: string; palette?: string | null; mood?: string; personality?: string; owner?: string | null; looks?: Worn; outfit?: string[]; form?: string | null; trait?: string | null };
 export type WorldVisitor = { account: string; title: string; collection: string; media: string | null; line: string | null; contract?: string; tokenId?: string };
 export type WorldPlayer = { id: string; pet: WorldPet };
-export type Prompt = { kind: "dock"; dock: Dock; ready: boolean; plane: boolean | null } | { kind: "flight" } | { kind: "player"; player: WorldPlayer } | { kind: "door"; door: Doorway } | { kind: "pet"; pet: WorldPet } | { kind: "landmark"; landmark: Landmark } | { kind: "board" } | { kind: "visitor"; visitor: WorldVisitor } | { kind: "kart"; kart: number } | { kind: "driving" };
-export type WorldState = { area: string; prompt: Prompt | null; sailing?: { to: string; left: number } | null; flying?: { to: string | null; left: number | null; alt: number } | null; inArena?: boolean; inRoom?: RoomPlace | null; /** in a go-kart */ driving?: boolean };
+export type Prompt = { kind: "dock"; dock: Dock; ready: boolean; plane: boolean | null } | { kind: "flight" } | { kind: "player"; player: WorldPlayer } | { kind: "door"; door: Doorway } | { kind: "pet"; pet: WorldPet } | { kind: "landmark"; landmark: Landmark } | { kind: "board" } | { kind: "visitor"; visitor: WorldVisitor } | { kind: "kart"; kart: number } | { kind: "driving" } | { kind: "race" };
+/** How a race stands, for the page's dials: read a dozen times a second while one is on. */
+export type RaceView = {
+  state: "count" | "run" | "done"; /** seconds since the green light (negative while the lights count down) */ t: number; lap: number; laps: number; place: number; of: number;
+  item: ItemId | null; rolling: boolean; /** the drift: on or not, the stage reached (0 to 3) and how far towards the next (0 to 1) */ drifting: boolean; stage: number; charge: number;
+  boost: number; /** speed as a share of top speed */ speed: number; wrong: boolean; rescue: boolean; lastLap: number | null; bestLap: number | null; time: number | null;
+  order: Array<{ id: string; name: string; you: boolean; place: number; time: number | null; lap: number; gap: number; /** its place on the grid */ slot: number; /** a player who went away before the end */ left: boolean }>;
+  /** other players are driving in it */ live: boolean;
+};
+/** A race with other players at the wheel: the grid in the order every machine lines it up (who drives each kart:
+    this player, the computer, or another player), whether this machine called the race (the host drives the house
+    pets for everyone), the number the race draws its luck from, and the players in it (hidden as walkers meanwhile). */
+export type LiveGrid = { grid: Array<{ pet: WorldPet; who: "you" | "house" | "remote" }>; host: boolean; seed: number; hide: string[] };
+export type WorldState = { area: string; prompt: Prompt | null; sailing?: { to: string; left: number } | null; flying?: { to: string | null; left: number | null; alt: number } | null; inArena?: boolean; inRoom?: RoomPlace | null; /** in a go-kart */ driving?: boolean; /** in a race on Kartwheel Cay */ racing?: boolean };
 export type WorldApi = {
   setJoy: (x: number, y: number) => void; jump: () => void; setSprint: (on: boolean) => void; act: () => void;
   drawMap: (g: CanvasRenderingContext2D, w: number, h: number) => void; dispose: () => void; pose: (x: number, z: number, yaw: number, pitch: number, dist: number, heading?: number) => void;
@@ -48,6 +64,15 @@ export type WorldApi = {
   teleport: (x: number, z: number) => void;
   /** Go-karts: hop out of the one being driven, and switch them off or on (off for a race on foot). */
   park: () => void; setKarts: (on: boolean) => void;
+  /** The Kibble Grand Prix on Kartwheel Cay (lib/world/race.ts): line up against these pets; hold the drift; use what
+      is in hand; read how it stands; leave (back to the paddock). */
+  race: {
+    start: (o: { rivals: WorldPet[]; laps: number; level: Level; assist: boolean; live?: LiveGrid }) => boolean; stop: () => void; view: () => RaceView | null; drift: (on: boolean) => void; item: () => void;
+    /** A live race's talk with the other machines (lib/world/race-net.ts): this machine's karts to send; another's
+        karts arriving (`may`: the slots that sender drives); a happening here as a message for the others; one of
+        theirs arriving. */
+    net: { out: () => Uint8Array<ArrayBuffer> | null; in: (u: Uint8Array, may: (slot: number) => boolean) => void; msg: (nonce: number, e: RaceEvent) => GpMsg | null; got: (m: GpMsg, may: (slot: number) => boolean, fromHost: boolean) => void };
+  };
   /** The way to wherever the story (or `guideTo`) points: how far along the paths, and which way to turn from where the
       camera is looking (radians, left positive). `name` is set when the way was asked for with `guideTo`; `joined` is
       false when no path leads there (an island reached by boat or plane). */
@@ -55,12 +80,15 @@ export type WorldApi = {
   /** Point the way to the nearest go-kart, ferry pier or seaplane; null stops pointing. */
   guideTo: (what: "kart" | "ferry" | "plane" | null) => { name: string; dist: number } | null;
   /** Every ferry pier (and whether a seaplane lives there) and every go-kart, for the map. */
-  travel: () => { docks: Array<{ id: string; name: string; x: number; z: number; plane: boolean }>; karts: Array<{ x: number; z: number }> };
+  /** Whether a way asked for with `guideTo` is still being shown (it ends by itself on arriving). */
+  guiding: () => boolean;
+  /** The piers and the karts, for the map. A kart's `sx`, `sz` is a spot to stand beside it. */
+  travel: () => { docks: Array<{ id: string; name: string; x: number; z: number; plane: boolean }>; karts: Array<{ x: number; z: number; sx: number; sz: number }> };
   /** The ferry: where a boat from this dock can sail, and setting off with the player aboard. */
   destinations: (dockId: string) => Array<{ id: string; name: string }>; sail: (fromId: string, toId: string) => boolean;
   /** The seaplane: take off from this pier (flying it yourself, or to a pier on its own), steer to a pier mid-air or take back the stick, land at the nearest. */
   fly: (dockId: string, toId: string | null) => boolean; flyTo: (dockId: string | null) => void; land: () => void; airports: () => Array<{ id: string; name: string }>; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
-  stats: () => { fps: number; calls: number; tris: number; tier: number; /** drawn the phone's way: one level, straight to the screen */ phone: boolean; /** the rung of the quality ladder (0 best), the picture's pixel ratio, and what a frame costs in ms */ rung: number; ratio: number; cost: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; driving: boolean; heading: number; moving: boolean };
+  stats: () => { fps: number; calls: number; tris: number; tier: number; /** drawn the phone's way: one level, straight to the screen */ phone: boolean; /** the rung of the quality ladder (0 best), the picture's pixel ratio, and what a frame costs in ms */ rung: number; ratio: number; cost: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; driving: boolean; /** in a race on Kartwheel Cay */ racing: boolean; heading: number; moving: boolean };
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
   /** Fireworks over a place in town (something just happened there on chain). */
@@ -86,7 +114,7 @@ export type WorldApi = {
   roomMood: (i: number, mood: "cheer" | "sad" | null) => void;
 };
 export type CelebrateAt = "arena" | "shelter" | "fountain" | "diner" | "market" | "workshop" | "trophy";
-type Opts = { look: Look; cast: WorldPet[]; me: WorldPet; phone: boolean; onState: (s: WorldState) => void; onAct: (p: Prompt) => void; onProgress: (n: number) => void; onPickup?: (left: number) => void; onLost?: () => void };
+type Opts = { look: Look; cast: WorldPet[]; me: WorldPet; phone: boolean; onState: (s: WorldState) => void; onAct: (p: Prompt) => void; onProgress: (n: number) => void; onPickup?: (left: number) => void; onLost?: () => void; onRace?: (e: RaceEvent) => void };
 
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -327,6 +355,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const signs: Array<{ sp: THREE.Sprite; x: number; z: number; y: number; far: number; kart: number; w: number }> = [];
   for (const d of DOCKS) { const plane = HANGARS.some((q) => q.dock.id === d.id), sp = signOf(plane ? "⛵✈️" : "⛵", plane ? "Ferry · Seaplane" : "Ferry", "#1565a8"); signs.push({ sp, x: d.stand.x, z: d.stand.z, y: heightAt(d.stand.x, d.stand.z) + 4.6, far: phone ? 150 : 210, kart: -1, w: 14 }); }
   karts.forEach((k, i) => { const sp = signOf("🏎️", "Go-kart", "#b8430f"); signs.push({ sp, x: k.x, z: k.z, y: k.y + 2.7, far: phone ? 70 : 110, kart: i, w: 10 }); });
+  signs.push({ sp: signOf("🏁", "Grand Prix", "#7a2bb8"), x: PADDOCK.x, z: PADDOCK.z - 1.2, y: heightAt(PADDOCK.x, PADDOCK.z) + 7.2, far: phone ? 150 : 210, kart: -1, w: 14 });
   const mapImg = paintMap(look, ground.userData.base as HTMLCanvasElement);
   // far things are only drawn once you are near enough to see them
   const streams: Array<[Patch[], number]> = [[growth.patches, phone ? 90 : 140], [forest.patches, phone ? 300 : 440], [town.userData.stream as Patch[], phone ? 320 : 520], [life.patches, phone ? 100 : 150]];
@@ -428,7 +457,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const remotes = new Map<string, Remote>(), loadingRemote = new Map<string, number>(), MAX_REMOTE = phone ? 12 : 24;
   // each load has its own number: an id removed and added again (a room re-dressed, the next duel) drops the older load
   let loadSeq = 0;
-  const staged = (id: string) => id.startsWith("duel:") || id.startsWith("room:"); // pets a show puts out, not people online
+  const staged = (id: string) => id.startsWith("duel:") || id.startsWith("room:") || id.startsWith("race:"); // pets a show puts out, not people online
   const earlyPose = new Map<string, { x: number; z: number; h: number; m: boolean; air?: number | null; kart?: boolean }>();
   const liveNpc = new Map<string, number>(); // a neighbour who is online in person (or on the sand) is shown once: how many copies stand in for it
   const nameTag = (text: string) => {
@@ -761,7 +790,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   let ride: Ride | null = null;
   const sail = (fromId: string, toId: string) => {
     const f = ferries.find((q) => q.dock.id === fromId), to = DOCKS.find((d) => d.id === toId);
-    if (!f || !to || f.away || ride || flight) return false;
+    if (!f || !to || f.away || ride || flight || drive || run) return false;
     const r = route(f.dock, to); if (!r) return false;
     r[r.length - 1] = dropOf(to);
     const path = smooth(r, 1.2);
@@ -823,13 +852,19 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     drive = { i }; karts[i].v = 0; vx = vz = vy = speedNow = 0; grounded = true; landed = 1; cam.lastDrag = -10;
     return true;
   };
+  // Where a pet can stand next to a kart: whichever side has room, else behind it or in front (a pier is narrow).
+  const beside = (k: { x: number; z: number; h: number }, off = 2.5) => {
+    const sx = Math.cos(k.h), sz = -Math.sin(k.h), fx = Math.sin(k.h), fz = Math.cos(k.h);
+    for (const [a, b] of [[off, 0], [-off, 0], [0, -off - 0.5], [0, off + 0.5]]) { const q = pushOut(k.x + sx * a + fx * b, k.z + sz * a + fz * b); if (walkable(q.x, q.z) && !insideBox(q.x, q.z)) return q; }
+    return null;
+  };
   const leaveKart = () => {
     if (!drive) return;
     const k = karts[drive.i]; k.v = 0; k.pitch = k.roll = 0; k.y = heightAt(k.x, k.z); placeKart(drive.i, k); drive = null;
-    // out on whichever side has room to stand
-    for (const side of [1, -1]) { const q = pushOut(k.x + Math.cos(k.h) * 2.1 * side, k.z - Math.sin(k.h) * 2.1 * side); if (walkable(q.x, q.z) && !insideBox(q.x, q.z)) { me.x = q.x; me.z = q.z; break; } }
+    const q = beside(k); if (q) { me.x = q.x; me.z = q.z; }
     me.y = heightAt(me.x, me.z); vx = vz = vy = speedNow = leanNow = 0; grounded = true; landed = 1; me.root.rotation.x = me.root.rotation.z = 0;
   };
+  let kartPinned = 0; // how long the kart has pushed on something without getting anywhere
   const stepDrive = (dt: number) => {
     if (!drive) return;
     const k = karts[drive.i];
@@ -843,6 +878,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     k.h = angle(k.h - turn * 2.5 * Math.min(1, Math.abs(k.v) / 5) / (1 + Math.abs(k.v) / 34) * Math.sign(k.v || 1) * dt);
     // (it squeezes through what a pet squeezes through: the lanes between buildings and lamp posts are that narrow)
     const moved = (nx: number, nz: number) => { const q = others(pushOut(nx, nz, 0.9)); return walkable(q.x, q.z) && !insideBox(q.x, q.z) ? q : null; };
+    let slip = 0; // which way it is being turned aside by what it touches (+1 the heading going up)
     const s0 = Math.sin(k.h), c0 = Math.cos(k.h), px = k.x, pz = k.z, fx = px + s0 * k.v * dt, fz = pz + c0 * k.v * dt, q = moved(fx, fz) ?? moved(fx, pz) ?? moved(px, fz);
     if (q) {
       k.x = THREE.MathUtils.clamp(q.x, B.x0, B.x1); k.z = THREE.MathUtils.clamp(q.z, B.z0, B.z1);
@@ -850,10 +886,23 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       // round to run beside whatever it touched. (Losing all its speed at a touch made every lamp post a dead stop.)
       if (hyp(q.x - fx, q.z - fz) > 0.02 && dt > 0) {
         const mx = k.x - px, mz = k.z - pz, dir = Math.sign(k.v) || 1, on = (mx * s0 + mz * c0) / dt;
-        if (hyp(mx, mz) > 0.02) k.h = angle(dampAngle(k.h, Math.atan2(mx * dir, mz * dir), 7, dt));
+        // (any movement at all counts: held to a crawl by what it touches, it covers a few millimetres a frame, and
+        // when this waited for two centimetres a kart nose-on to the fountain's rim crept round it for ten seconds)
+        if (hyp(mx, mz) > 0.003) k.h = angle(dampAngle(k.h, Math.atan2(mx * dir, mz * dir), 7, dt));
         k.v = dir * Math.min(Math.abs(k.v), Math.max(0, on * dir) + 1.2);
-      }
-    } else k.v *= -0.2; // nowhere to go: it bounces back a little
+        kartPinned = hyp(mx, mz) < Math.abs(k.v) * dt * 0.2 ? kartPinned + dt : 0;
+        slip = hyp(mx, mz) > 0.002 ? Math.sign(angle(Math.atan2(mx * dir, mz * dir) - k.h)) : 0;
+      } else kartPinned = 0;
+    } else { k.v *= -0.2; kartPinned += dt; } // nowhere to go: it bounces back a little
+    // Pinned (pushing on and getting nowhere): the nose comes round to the nearest side with open ground ahead (the
+    // side it is already slipping to first, else the driver's own), and it drives out. A bench a metre off the Library's wall makes a pocket at a road's
+    // corner, and a kart that slid into it sat there for five seconds with no steering to speak of. (More steering
+    // at a touch is not the cure: it fights the slide along a wall, and the kart crept round the fountain.)
+    if (kartPinned > 0.3 && go > 0.05) {
+      const open = (h: number) => [1.4, 2.8].every((d) => { const x = k.x + Math.sin(h) * d, z = k.z + Math.cos(h) * d, o = pushOut(x, z, 0.9); return walkable(x, z) && !insideBox(x, z) && hyp(o.x - x, o.z - z) < 0.05; });
+      const first = slip || (turn > 0.05 ? -1 : 1); // D steers to the right, which is the heading going down
+      for (const a of [0.5, 0.9, 1.3, 1.7, 2.2]) { const side = open(k.h + first * a) ? first : open(k.h - first * a) ? -first : 0; if (side) { k.h = angle(k.h + side * Math.min(a, 2.6 * dt)); break; } }
+    }
     // it sits on the ground under it, nose up on a rise (a bridge's edge counts as level: no tipping towards the water)
     const sn = Math.sin(k.h), cs = Math.cos(k.h), c = heightAt(k.x, k.z), at = (x: number, z: number) => Math.max(heightAt(x, z), c - 0.4);
     const hf = at(k.x + sn * 1.3, k.z + cs * 1.3), hb = at(k.x - sn * 1.3, k.z - cs * 1.3), hl = at(k.x + cs * 0.95, k.z - sn * 0.95), hr = at(k.x - cs * 0.95, k.z + sn * 0.95);
@@ -863,6 +912,111 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     leanNow = damp(leanNow, turn * 0.2 * Math.min(1, Math.abs(k.v) / 10), 8, dt);
     // the camera swings round behind a kart on the move, unless the player has just turned it
     if (clock - cam.lastDrag > 1.1 && k.v > 1.5) cam.yaw = dampAngle(cam.yaw, k.h + Math.PI, 2.6 * Math.min(1, k.v / 9), dt);
+  };
+
+  // ------------------------------------------------------------------ the Kibble Grand Prix
+  // A race round Kartwheel Cay. lib/world/race.ts does the driving and keeps the score; this draws it. The player's
+  // pet and each rival get one of the spare karts; the rivals are pets put out for the race, like the arena's duellists.
+  const circuit = makeCircuit(phone); scene.add(outside(circuit.group));
+  type Run = { R: Race; mine: { slot: number }; use: boolean; slide: Map<string, number>; lit: number; /** players in a live race, not drawn as walkers while it is on */ hide: Set<string> };
+  let run: Run | null = null, raceDrift = false;
+  // sparks off a drifting kart's back wheels (blue, then orange, then pink), flame from a boost, dust off the sand
+  const FX = phone ? 150 : 340, fxPos = new Float32Array(FX * 3).fill(-99), fxCol = new Float32Array(FX * 3), fxVel = new Float32Array(FX * 3), fxLife = new Float32Array(FX); let fxNext = 0;
+  const fxGeo = new THREE.BufferGeometry(); fxGeo.setAttribute("position", new THREE.BufferAttribute(fxPos, 3)); fxGeo.setAttribute("color", new THREE.BufferAttribute(fxCol, 3));
+  const fx = new THREE.Points(fxGeo, new THREE.PointsMaterial({ size: 0.62, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false }));
+  fx.frustumCulled = false; fx.layers.set(FLAT); fx.visible = false; scene.add(fx);
+  const fxC = new THREE.Color(), SPARK = [0xffffff, 0x5fc8ff, 0xffa23c, 0xff5fd0];
+  const puff = (x: number, y: number, z: number, ux: number, uy: number, uz: number, hex: number, life: number) => {
+    const i = fxNext * 3; fxPos[i] = x; fxPos[i + 1] = y; fxPos[i + 2] = z; fxVel[i] = ux; fxVel[i + 1] = uy; fxVel[i + 2] = uz; fxC.setHex(hex); fxCol[i] = fxC.r; fxCol[i + 1] = fxC.g; fxCol[i + 2] = fxC.b; fxLife[fxNext] = life; fxNext = (fxNext + 1) % FX;
+  };
+  const stepFx = (dt: number) => {
+    let any = false; const fade = Math.exp(-dt * 3.2);
+    for (let k = 0; k < FX; k++) { if (fxLife[k] <= 0) continue; const i = k * 3; fxLife[k] -= dt; if (fxLife[k] <= 0) { fxPos[i + 1] = -99; continue; } any = true; fxPos[i] += fxVel[i] * dt; fxPos[i + 1] += fxVel[i + 1] * dt; fxPos[i + 2] += fxVel[i + 2] * dt; fxVel[i + 1] -= 7 * dt; fxCol[i] *= fade; fxCol[i + 1] *= fade; fxCol[i + 2] *= fade; }
+    if (any || fx.visible) { fxGeo.attributes.position.needsUpdate = true; fxGeo.attributes.color.needsUpdate = true; } fx.visible = any;
+  };
+  const startRace = (o: { rivals: WorldPet[]; laps: number; level: Level; assist: boolean; live?: LiveGrid }) => {
+    if (run || ride || flight || inArena || room || photo) return false;
+    if (drive) leaveKart();
+    kartsOn = false; guideTo = null; aim();
+    let R: Race;
+    if (o.live) {
+      // a live race: the grid is the host's, the same on every machine; a guest's machine drives only its own kart
+      const g = o.live.grid.slice(0, 8); if (g.filter((q) => q.who === "you").length !== 1) return false;
+      R = createRace({ entrants: g.map((q, i) => (q.who === "you" ? { id: "me", name: opts.me.name, you: true } : { id: `race:${i}`, name: q.pet.name, remote: q.who === "remote" || !o.live!.host })), laps: o.laps, level: o.level, assist: o.assist, seed: o.live.seed, grid: true, guest: !o.live.host });
+      g.forEach((q, i) => { if (q.who !== "you") api.addPlayer({ id: `race:${i}`, pet: q.pet }); });
+    } else {
+      const rivals = o.rivals.slice(0, 7); R = createRace({ entrants: [...rivals.map((q, i) => ({ id: `race:${i}`, name: q.name })), { id: "me", name: opts.me.name, you: true }], laps: o.laps, level: o.level, assist: o.assist, seed: (Math.random() * 2 ** 31) | 0 });
+      rivals.forEach((pet, i) => api.addPlayer({ id: `race:${i}`, pet }));
+    }
+    const mine = { slot: -1 }; lendKart(mine, true);
+    run = { R, mine, use: false, slide: new Map(), lit: 0, hide: new Set(o.live?.hide ?? []) }; raceDrift = false; circuit.setLights(0, false);
+    const q = R.racers.find((r) => r.you)!; me.x = q.x; me.z = q.z; me.heading = q.h; vx = vz = vy = speedNow = 0; grounded = true; keys.clear();
+    cam.yaw = q.h + Math.PI + 2.3; cam.pitch = 0.24; cam.dist = 8; cam.actual = 11; cam.tx = q.x; cam.tz = q.z; cam.ty = TOWN_Y + 1.9; cam.lastDrag = -9;
+    calmFrom = clock + 3; stepRun(0.0001); updatePrompt(); stream();
+    return true;
+  };
+  const endRace = () => {
+    if (!run) return;
+    for (let i = 0; i < 8; i++) api.removePlayer(`race:${i}`);
+    lendKart(run.mine, false); run = null; raceDrift = false; kartsOn = true;
+    circuit.setLights(0, false); circuit.setPuddles([]); circuit.setYarn([], 0); circuit.setBubbles([], 0);
+    me.x = PADDOCK.x; me.z = PADDOCK.z + 3; me.y = heightAt(me.x, me.z); me.heading = Math.PI; me.root.rotation.x = me.root.rotation.z = 0; vx = vz = vy = speedNow = leanNow = 0; grounded = true; keys.clear();
+    cam.yaw = 0; cam.pitch = 0.3; cam.dist = 8; cam.tx = me.x; cam.tz = me.z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
+    calmFrom = clock + 3; updatePrompt(); stream();
+  };
+  const bubbleAt: Array<{ x: number; y: number; z: number }> = [];
+  const stepRun = (dt: number) => {
+    const u = run!, R = u.R, down = (a: string, b: string) => keys.has(a) || keys.has(b);
+    const steer = THREE.MathUtils.clamp((down("KeyD", "ArrowRight") ? 1 : 0) - (down("KeyA", "ArrowLeft") ? 1 : 0) + joy.x, -1, 1), brake = down("KeyS", "ArrowDown") || joy.y < -0.55;
+    // a phone has no pedal: the kart goes by itself there, and the stick pulled back brakes
+    const gas = !brake && (phone || down("KeyW", "ArrowUp") || joy.y > 0.3);
+    const inp = { steer, gas, brake, drift: raceDrift || keys.has("Space") || down("ShiftLeft", "ShiftRight"), use: u.use }; u.use = false;
+    // (a long frame is run as two steps: the race is the same race at 30 frames a second as at 60)
+    if (dt > 0.024) { stepRace(R, dt / 2, inp); stepRace(R, dt / 2, { ...inp, use: false }); } else stepRace(R, dt, inp);
+    for (const e of R.events) {
+      if (e.k === "count") { u.lit = e.n === 3 ? 2 : e.n === 2 ? 4 : 5; circuit.setLights(u.lit, false); }
+      else if (e.k === "go") circuit.setLights(5, true);
+      else if (e.k === "finish" && e.who === "me") { const g = circuit.lights[2].position; fireworks.burst(g.x, TOWN_Y + 9, g.z, e.place === 1 ? "gold" : "mixed", e.place <= 3 ? 6 : 3); }
+      opts.onRace?.(e);
+    }
+    R.events.length = 0;
+    bubbleAt.length = 0;
+    for (const r of R.racers) {
+      const sl = damp(u.slide.get(r.id) ?? 0, r.drift * 0.44, 9, dt); u.slide.set(r.id, sl);
+      const lift = r.rescue > 0 ? Math.sin((1 - r.rescue / 1.3) * Math.PI) * 2.6 : 0, hop = r.hop > 0 ? Math.sin((1 - r.hop / 0.26) * Math.PI) * 0.42 : 0;
+      // the nose turned into the slide, and round and round after a hit: the look of it only, the race is run on r.h
+      const yaw = r.h - sl + (r.spin > 0 ? r.spin * 11 : 0), y = TOWN_Y + 0.06 + lift + hop, fx0 = Math.sin(yaw), fz0 = Math.cos(yaw);
+      const k = { x: r.x, z: r.z, y, h: yaw, pitch: r.boost > 0 ? -0.07 : 0, roll: sl * 0.16 };
+      if (r.you) {
+        placeKart(u.mine.slot, k); me.x = r.x - fx0 * 0.16; me.z = r.z - fz0 * 0.16; me.y = y + 0.52; me.heading = yaw; me.root.rotation.x = k.pitch; me.root.rotation.z = k.roll;
+        leanNow = damp(leanNow, steer * 0.2 * Math.min(1, r.v / 10), 8, dt);
+      } else {
+        const m = remotes.get(r.id);
+        if (m) { lendKart(m, true); if (m.slot >= 0) placeKart(m.slot, k); m.x = m.tx = r.x - fx0 * 0.16; m.z = m.tz = r.z - fz0 * 0.16; m.y = y + 0.52; m.heading = m.th = yaw; m.placed = true; m.root.visible = true; m.blob.visible = false; m.root.rotation.x = k.pitch; m.root.rotation.z = k.roll; animate(m, false, 0, dt); m.blob.visible = false;
+          // its name, small, and not at all when it is right in front of the camera
+          const far = hyp3(camera.position.x - r.x, camera.position.y - y, camera.position.z - r.z); m.tag.visible = far > 9; m.tag.scale.set(2.3, 0.52, 1); }
+      }
+      if (r.bubble > 0) bubbleAt.push({ x: r.x, y, z: r.z });
+      if (reduced || r.rescue > 0) continue;
+      // what comes off the back of it
+      const bx = r.x - fx0 * 1.25, bz = r.z - fz0 * 1.25, rx = fz0, rz = -fx0, back = -r.v * 0.22;
+      if (r.drift) for (const side of [-1, 1]) { if (Math.random() < (phone ? 0.5 : 0.9)) puff(bx + rx * side * 1.0, y + 0.22, bz + rz * side * 1.0, fx0 * back + (Math.random() - 0.5) * 3, 1.6 + Math.random() * 2.4, fz0 * back + (Math.random() - 0.5) * 3, SPARK[r.stage], r.stage ? 0.36 : 0.2); }
+      if (r.boost > 0) for (let n = phone ? 1 : 2; n > 0; n--) puff(bx + (Math.random() - 0.5) * 0.5, y + 0.55, bz + (Math.random() - 0.5) * 0.5, -fx0 * 7 + (Math.random() - 0.5) * 2, 0.6 + Math.random() * 1.6, -fz0 * 7 + (Math.random() - 0.5) * 2, Math.random() < 0.5 ? 0xffb347 : 0xff5a2a, 0.3);
+      if (r.surface && r.v > 6 && Math.random() < 0.5) puff(bx + (Math.random() - 0.5) * 1.4, y + 0.2, bz + (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 2, 1.2 + Math.random(), (Math.random() - 0.5) * 2, r.surface === 1 ? 0x8a7a55 : 0x4f8a3c, 0.45);
+      if (r.scrape && r.v > 4) puff(r.x + rx * (Math.random() < 0.5 ? 1 : -1), y + 0.4, r.z + rz * (Math.random() < 0.5 ? 1 : -1), (Math.random() - 0.5) * 5, 2 + Math.random() * 2, (Math.random() - 0.5) * 5, 0xffe08a, 0.25);
+    }
+    circuit.setPuddles(R.hazards.filter((h) => h.kind === "puddle")); circuit.setYarn(R.hazards.filter((h) => h.kind === "yarn"), clock); circuit.setBubbles(bubbleAt, clock);
+    speedNow = 0; grounded = true; vx = vz = vy = 0;
+  };
+  const raceView = (): RaceView | null => {
+    if (!run) return null;
+    const R = run.R, r = R.racers.find((q) => q.you)!, lead = Math.max(...R.racers.map((q) => q.total)), next = r.stage >= 3 ? 1 : (r.charge - (r.stage ? STAGES[r.stage - 1] : 0)) / (STAGES[Math.min(2, r.stage)] - (r.stage ? STAGES[r.stage - 1] : 0));
+    return {
+      state: R.state, t: R.t, lap: THREE.MathUtils.clamp(r.lap + 1, 1, R.laps), laps: R.laps, place: r.place, of: R.racers.length, item: r.item, rolling: r.rolling > 0, drifting: r.drift !== 0, stage: r.stage, charge: THREE.MathUtils.clamp(next, 0, 1),
+      boost: r.boost, speed: r.v / TOP, wrong: r.wrong > 1, rescue: r.rescue > 0, lastLap: r.lastLap, bestLap: r.bestLap, time: r.time,
+      order: [...R.racers].sort((a, b) => a.place - b.place).map((q) => ({ id: q.id, name: q.name, you: q.you, place: q.place, time: q.left ? null : q.time, lap: q.lap, gap: lead - q.total, slot: q.slot, left: q.left })),
+      live: R.guest || R.racers.some((q) => q.remote),
+    };
   };
 
   // ------------------------------------------------------------------ flying the seaplane
@@ -877,7 +1031,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
   let dt0 = 0;
   const fly = (dockId: string, toId: string | null) => {
-    const p = planeOf(dockId); if (!p || p.busy || p.at !== p.home || p.f.stage !== "park" || ride || flight) return false;
+    const p = planeOf(dockId); if (!p || p.busy || p.at !== p.home || p.f.stage !== "park" || ride || flight || drive || run) return false;
     const to = toId ? HANGARS.find((h) => h.dock.id === toId) ?? null : null;
     flight = { plane: p, stage: "board", t: 0, from: { x: me.x, z: me.z, y: me.y }, to }; p.busy = true;
     vx = vz = vy = speedNow = 0; grounded = true;
@@ -1006,6 +1160,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
   const stepRemotes = (dt: number) => {
     for (const r of remotes.values()) {
+      if (r.player.id.startsWith("race:")) { if (!run) r.root.visible = r.blob.visible = false; continue; } // a race places its own
+      if (run?.hide.has(r.player.id)) { r.root.visible = r.blob.visible = false; lendKart(r, false); r.x = r.tx; r.z = r.tz; continue; } // (and they are in it, in a kart on the grid: not also walking beside it)
       const roomPet = r.player.id.startsWith("room:"), near = r.placed && hyp(r.tx - me.x, r.tz - me.z) < 130 && (room ? roomPet : !roomPet);
       r.root.visible = r.blob.visible = near;
       if (!near) { const pl = ridePlanes.get(r.player.id), b = rideBoats.get(r.player.id); if (pl) pl.group.visible = false; if (b) b.visible = false; lendKart(r, false); continue; }
@@ -1016,7 +1172,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       if (pl) pl.group.visible = r.air !== null;
       if (r.air !== null && pl) {
         r.y = damp(r.y, r.air, 4, dt); pl.group.position.set(r.x, r.y - SEAT.y, r.z); pl.group.rotation.set(0, r.heading, 0); pl.prop.rotation.z += dt * 40; pl.disc.visible = true;
-        animate(r, false, 0, dt); r.blob.visible = false; continue;
+        animate(r, false, 0, dt); r.blob.visible = false; lendKart(r, false); continue;
       }
       // or driving a kart of their own
       lendKart(r, r.kart);
@@ -1053,7 +1209,22 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       sun.target.position.set(photo.x, photo.y, photo.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 170);
       return;
     }
-    chaseCam = flight?.stage === "air";
+    chaseCam = flight?.stage === "air" || !!run;
+    if (run) {
+      // racing: close behind the kart and low, looking a little up the road; wider and further back the faster it goes
+      const R = run.R, r = R.racers.find((q) => q.you)!, fast = Math.max(0, r.v / TOP), boosting = r.boost > 0, tall = camera.aspect < 1;
+      // (as the lights count down it swings round from the front of the grid to behind the kart)
+      const swing = R.state === "count" ? 2.3 * THREE.MathUtils.smoothstep(-R.t, 1.2, 3.4) : 0;
+      if (clock - cam.lastDrag > 0.9 || R.state === "count") { cam.yaw = dampAngle(cam.yaw, r.h + Math.PI + swing, R.state === "count" ? 4 : 6.5, dt); cam.pitch = damp(cam.pitch, tall ? 0.3 : 0.21, 3, dt); }
+      const ax = Math.sin(r.h) * 2.2, az = Math.cos(r.h) * 2.2;
+      cam.tx = damp(cam.tx, r.x + ax, 14, dt); cam.tz = damp(cam.tz, r.z + az, 14, dt); cam.ty = damp(cam.ty, TOWN_Y + 1.7, 8, dt);
+      cam.actual = damp(cam.actual, (tall ? 11.5 : 9.2) + (boosting ? 1.6 : 0) + Math.min(1.2, fast) * 0.9, 3, dt);
+      const cp = Math.cos(cam.pitch), x = cam.tx + Math.sin(cam.yaw) * cp * cam.actual, z = cam.tz + Math.cos(cam.yaw) * cp * cam.actual, y = Math.max(cam.ty + Math.sin(cam.pitch) * cam.actual, Math.max(heightAt(x, z), 0) + 1);
+      camera.position.set(x, y, z); camera.lookAt(cam.tx, cam.ty, cam.tz);
+      const fov = baseFov + (reduced ? 0 : THREE.MathUtils.clamp((fast - 0.7) / 0.3, 0, 1) * 8 + (boosting ? 6 : 0)); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3.5, dt); camera.updateProjectionMatrix(); }
+      sun.target.position.set(r.x, TOWN_Y, r.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 170);
+      return;
+    }
     if (chaseCam && flight) {
       // in the air: behind and a little above the plane, swinging round with it, pulling back and widening on a boost
       const f = flight.plane.f;
@@ -1128,7 +1299,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (hyp(me.x - wayAt.x, me.z - wayAt.z) > 1.2 || !wayNow) { wayAt.x = me.x; wayAt.z = me.z; wayNow = routeFrom(way!, me.x, me.z); }
     // there: a way that was asked for is finished with (the story's own goals end when the story says so)
     if (guideTo && hyp(me.x - guideTo.x, me.z - guideTo.z) < 5.5) { guideTo = null; aim(); trail.visible = false; return; }
-    const w = wayNow; trail.visible = w.total > 10;
+    const w = wayNow; trail.visible = w.total > 10 && w.joined; // no arrows across open water: the pill says to take a ferry
     if (!trail.visible) return;
     // the arrows drift forwards along the way, small where they start at the pet's feet and where they run out
     const flow = (clock * 2.4) % GAP;
@@ -1140,7 +1311,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
   // the signs: shown when near enough to read, over where each kart now stands (not the one being driven)
   const stepSigns = () => {
-    const inside = inArena || !!room, up = !!flight;
+    const inside = inArena || !!room || !!photo || !!run, up = !!flight; // (and a postcard is of the town, not of its signs; nor is a race)
     for (const g of signs) {
       const k = g.kart >= 0 ? karts[g.kart] : null; if (k) { g.x = k.x; g.z = k.z; g.y = k.y + 2.7; }
       // (a kart's sign steps aside once the pet is beside it: the button on the screen says the rest)
@@ -1157,7 +1328,6 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     for (const n of npcs) { const d = hyp(n.x - me.x, n.z - me.z); if (d < 3.3 && d < best && !liveNpc.has(n.pet.id)) { best = d; p = { kind: "pet", pet: n.pet }; } }
     for (const r of remotes.values()) { const d = hyp(r.x - me.x, r.z - me.z); if (r.placed && !r.player.id.startsWith("duel:") && d < 3.6 && d < best) { best = d; p = r.player.id.startsWith("called:") ? { kind: "pet", pet: r.player.pet } : { kind: "player", player: r.player }; } }
     for (const v of guests) { const d = hyp(v.x - me.x, v.z - me.z); if (d < 3.6 && d < best) { best = d; p = { kind: "visitor", visitor: v.visitor }; } }
-    if (!drive && kartsOn) for (let i = 0; i < karts.length; i++) { const d = hyp(karts[i].x - me.x, karts[i].z - me.z); if (d < 3.9 && d < best) { best = d; p = { kind: "kart", kart: i }; } }
     if (!p && hyp(NOTICE.x - me.x, NOTICE.z - me.z) < 4.4) p = { kind: "board" };
     if (!p) for (const f of ferries) if (hyp(f.dock.stand.x - me.x, f.dock.stand.z - me.z) < 4.2) { const pl = planeOf(f.dock.id); p = { kind: "dock", dock: f.dock, ready: !f.away, plane: pl ? !pl.busy && pl.at === pl.home && pl.f.stage === "park" : null }; break; }
     if (ride || flight) p = flight?.stage === "air" ? { kind: "flight" } : null;
@@ -1168,11 +1338,20 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (!between && (!p || p.kind === "pet" || p.kind === "player" || p.kind === "visitor")) for (const d of DOORS) { const q = hyp(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
     if (!p && !between) { const q = hyp(FOUNTAIN.x - me.x, FOUNTAIN.z - me.z); if (q < 7) p = { kind: "door", door: DOORS.find((d) => d.place.id === "lawn")! }; }
     if (!p && !between) for (const l of LANDMARKS) { const q = hyp(l.x - me.x, l.z - me.z); if (q < l.r + 5) { p = { kind: "landmark", landmark: l }; break; } }
+    // A go-kart is asked about last: parked by a door, a landmark, the board or a pier it would otherwise take the
+    // button from them. It wins only over nothing, over a pet that is further off, or when the pet is right up
+    // against it (which is how to get back into one left beside a door).
+    if (!between && kartsOn) {
+      let ki = -1, kd = 3.9; for (let i = 0; i < karts.length; i++) { const d = hyp(karts[i].x - me.x, karts[i].z - me.z); if (d < kd) { kd = d; ki = i; } }
+      if (ki >= 0 && (!p || kd < 2 || ((p.kind === "pet" || p.kind === "player" || p.kind === "visitor") && kd < best))) p = { kind: "kart", kart: ki };
+    }
+    if (!p && !between && hyp(PADDOCK.x - me.x, PADDOCK.z - me.z) < 5.5) p = { kind: "race" };
+    if (run) p = null;
     promptNow = p;
     const sailing = ride ? { to: ride.to.name, left: Math.max(0, Math.ceil((ride.path.total - ride.d) / ride.speed)) } : null;
     const fl = flight?.stage === "air" ? flight.plane.f : null, flying = fl ? { to: fl.auto?.dock.name ?? null, left: eta(fl), alt: Math.round(fl.y) } : null;
-    const area = room ? room.look.title.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : inArena ? "The Arena" : ride ? "At sea" : fl ? `Flying over ${islandName(me.x, me.z) === "Open sea" ? "the sea" : islandName(me.x, me.z)}` : islandName(me.x, me.z), key = `${area}|${sailing ? `${sailing.to}:${sailing.left}` : ""}|${flying ? `${flying.to}:${flying.left}:${Math.round(flying.alt / 5)}` : ""}|${p ? (p.kind === "dock" ? `${p.dock.id}:${p.ready}:${p.plane}` : "") : ""}|${inArena ? "in" : ""}${room ? room.place : ""}|${p ? (p.kind === "pet" ? p.pet.id : p.kind === "door" ? p.door.place.id : p.kind === "landmark" ? p.landmark.id : p.kind === "visitor" ? p.visitor.account : p.kind === "player" ? p.player.id : p.kind === "flight" ? "flight" : p.kind === "kart" ? `kart${p.kart}` : p.kind === "driving" ? "driving" : "board") : ""}`;
-    if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p, sailing, flying, inArena, inRoom: room?.place ?? null, driving: !!drive }); }
+    const area = room ? room.look.title.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : inArena ? "The Arena" : ride ? "At sea" : fl ? `Flying over ${islandName(me.x, me.z) === "Open sea" ? "the sea" : islandName(me.x, me.z)}` : islandName(me.x, me.z), key = `${area}|${sailing ? `${sailing.to}:${sailing.left}` : ""}|${flying ? `${flying.to}:${flying.left}:${Math.round(flying.alt / 5)}` : ""}|${p ? (p.kind === "dock" ? `${p.dock.id}:${p.ready}:${p.plane}` : "") : ""}|${inArena ? "in" : ""}${room ? room.place : ""}|${p ? (p.kind === "pet" ? p.pet.id : p.kind === "door" ? p.door.place.id : p.kind === "landmark" ? p.landmark.id : p.kind === "visitor" ? p.visitor.account : p.kind === "player" ? p.player.id : p.kind === "flight" ? "flight" : p.kind === "kart" ? `kart${p.kart}` : p.kind === "driving" ? "driving" : p.kind === "race" ? "race" : "board") : ""}|${run ? "race" : ""}`;
+    if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p, sailing, flying, inArena, inRoom: room?.place ?? null, driving: !!drive, racing: !!run }); }
   };
 
   const paint = (dt: number) => { renderer.info.reset(); if (phone) renderer.render(scene, camera); else composer.render(dt); };
@@ -1198,10 +1377,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // one frame of the town: everything moves on by dt, then it is drawn
   const step = (dt: number) => {
     clock += dt;
-    if (ride || flight) { wantJump = false; if (ride) stepRide(dt); else stepFlight(dt); }
+    if (run) { wantJump = false; if (!frozen) stepRun(dt); }
+    else if (ride || flight) { wantJump = false; if (ride) stepRide(dt); else stepFlight(dt); }
     else if (drive) { wantJump = false; if (!frozen && !photo) stepDrive(dt); else karts[drive.i].v = 0; }
     else if (!frozen && !photo) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
-    stepFerries(dt); stepPlanes(dt); me.blob.visible = !ride && !flight && !drive && !(room && camera.aspect < 1);
+    stepFx(dt); circuit.tick(clock, run?.R.boxes);
+    stepFerries(dt); stepPlanes(dt); me.blob.visible = !ride && !flight && !drive && !run && !(room && camera.aspect < 1);
     stepNpcs(dt);
     stepRemotes(dt);
     animate(me, !ride && !flight && speedNow > 0.5 && grounded, speedNow, dt);
@@ -1247,6 +1428,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     // the shadows are drawn every other frame: the sun doesn't move, and at half the rate nobody sees a pet's shadow
     // lag. (The soft shading draws the scene a second time, and used to draw the shadows a second time with it.)
     if (shadowsOn && (shadowDue || frameNo % 2 === 0)) { renderer.shadowMap.needsUpdate = true; shadowDue = false; }
+    // Every surface's shader reads the sun's shadow map whether or not shadows show. A town that opens on a rung
+    // without them (remembered from a visit on a slow machine) had never drawn one, the shader was handed nothing, and
+    // the graphics card refused every surface: sky and sea, and no town. One small map, drawn once, is all it wants.
+    else if (!phone && !sun.shadow.map) { if (!LADDER[rung].shade) sun.shadow.mapSize.set(256, 256); renderer.shadowMap.needsUpdate = true; }
     frameNo++;
     paint(dt);
   };
@@ -1288,7 +1473,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     // gives a ragged mix of short gaps and long ones
     const gap = winT / winN; let off = 0; for (const g of gaps) off += Math.abs(g - gap); const steady = off / winN < gap * 0.12; gaps.length = 0;
     fps = (winN * 1000) / winT; winT = 0; winN = 0; sinceProbe++;
-    if (held || clock < calmFrom) { slowFor = 0; poorFor = 0; easyFor = 0; askedUp = 0; askedDown = false; return; }
+    // indoors the town is put away and a frame costs next to nothing: no rung is judged by a room or the arena
+    if (held || clock < calmFrom || room || inArena) { slowFor = 0; poorFor = 0; easyFor = 0; askedUp = 0; askedDown = false; probe = false; return; }
     const canDown = phone ? phoneRatio > 1 : rung < LADDER.length - 1, lastShaded = !phone && rung === lastShade;
     if (askedDown) return; // a step down is decided and its frame about to be timed
     // An even, slow pace is a pace set from outside if the frame's work fits well inside it: a screen capped at 30 a
@@ -1321,7 +1507,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (!alive) return;
     raf = requestAnimationFrame(frame);
     const real = now - last, dt = Math.min(0.05, real / 1000); last = now;
-    if (shiftRung) { if (phone) { phoneRatio = 1; resize(); } else { rung += shiftRung; applyLevel(false); remember(); } shiftRung = 0; }
+    if (shiftRung) { if (phone) { phoneRatio = 1; resize(); } else { rung += shiftRung; applyLevel(false); remember(); } shiftRung = 0; sinceProbe = 99; } // the frame timed on the old rung says nothing about this one
     if (probe) { probe = false; sync(); cost = timed(dt); sinceProbe = 0; if (askedDown) stepDown(); } else step(dt);
     watch(real);
   };
@@ -1365,7 +1551,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const boardIn = () => { board.sprite.scale.set(0, 0, 0); };
   const leaveArena = () => {
     if (!inArena) return;
-    inArena = false; boardOut();
+    inArena = false; boardOut(); calmFrom = clock + 3; // the town coming back into view is not a slow machine
     const x = ARENA_DOOR.x, z = ARENA_DOOR.z + 2.5;
     me.x = x; me.z = z; me.y = heightAt(x, z); me.heading = 0; vx = vz = vy = speedNow = 0; grounded = true;
     // out of the gate facing the town, the camera behind, and whatever key walked you out let go
@@ -1377,14 +1563,15 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   /** out of a room by its place's door, facing the town, the camera behind */
   const leaveRoom = () => {
     if (!room) return;
-    const d = room.door; room = null; roomG.visible = false; showOutside(true); clearRoomPets(); keys.clear();
+    const d = room.door; room = null; roomG.visible = false; showOutside(true); clearRoomPets(); keys.clear(); calmFrom = clock + 3;
     me.x = d.x; me.z = d.z; me.y = heightAt(d.x, d.z); me.heading = d.h; vx = vz = vy = speedNow = 0; grounded = true;
     cam.yaw = d.h + Math.PI; cam.pitch = 0.32; cam.dist = 7; cam.tx = d.x; cam.tz = d.z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
     updatePrompt(); stream();
   };
   const api: WorldApi = {
     enterRoom: (place, look) => {
-      if (ride || flight || photo || inArena) return false;
+      if (ride || flight || photo || inArena || run) return false;
+      if (drive) leaveKart();
       const door = DOORS.find((q) => q.place.id === place), box = BOXES.find((b) => b.place === place);
       if (!door || !box) return false;
       // the way out: a step out of the door, away from the building
@@ -1437,7 +1624,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     },
     roomMood: (i, mood) => { const r = remotes.get(`room:${i}`); if (r) r.mood = mood; },
     enterArena: () => {
-      if (ride || flight || photo || room) return false;
+      if (ride || flight || photo || room || run) return false;
+      if (drive) leaveKart();
       inArena = true; boardIn(); keys.clear();
       // you watch from the north end of the sand, the two pets between you and the gate
       const x = ARENA_C.x, z = ARENA_C.z - SAND.rz + 1.2;
@@ -1457,7 +1645,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     jump: () => { wantJump = true; },
     setSprint: (on) => { sprint = on; },
     // a kart is got into and out of here: there is nothing to ask first
-    act: () => { if (drive) { leaveKart(); updatePrompt(); } else if (promptNow?.kind === "kart") { if (enterKart(promptNow.kart)) updatePrompt(); } else if (promptNow) opts.onAct(promptNow); },
+    act: () => { if (run) { run.use = true; return; } if (drive) { leaveKart(); updatePrompt(); } else if (promptNow?.kind === "kart") { if (enterKart(promptNow.kart)) updatePrompt(); } else if (promptNow) opts.onAct(promptNow); },
     drawMap: (g, w, h) => {
       g.clearRect(0, 0, w, h);
       // the map turns with the camera and follows the pet
@@ -1478,7 +1666,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         if (hyp(mx, my) < w / 2 - 6) { g.fillStyle = "#8fd6ff"; g.strokeStyle = "rgba(10,30,60,.85)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 4.5, 0, 7); g.fill(); g.stroke(); }
       }
       for (const r of remotes.values()) {
-        if (!r.placed) continue;
+        if (!r.placed || run?.hide.has(r.player.id)) continue;
         const dx = (r.x - me.x) * s, dz = (r.z - me.z) * s, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), mx = dx * c - dz * sn, my = dx * sn + dz * c;
         if (hyp(mx, my) < w / 2 - 6) { g.fillStyle = "#7cffb0"; g.strokeStyle = "rgba(10,40,30,.8)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 5, 0, 7); g.fill(); g.stroke(); }
       }
@@ -1500,7 +1688,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     peek: () => ({ scene, camera, passes: { bloom, ao, rays }, rung: (n) => { if (n !== undefined && !phone) { rung = THREE.MathUtils.clamp(Math.round(n), 0, LADDER.length - 1); held = true; applyLevel(true); } return rung; },
       sharp: (n) => { if (n !== undefined && !phone) { sharpMax = THREE.MathUtils.clamp(n, 0, 1); sharpen.value = sharpFor(pixelRatio()); } return sharpen.value; } }),
     photo: (on) => {
-      if (on && (ride || flight || inArena || room)) return false;
+      if (on && (ride || flight || inArena || room || run)) return false;
       if (on && !photo) { photo = { x: me.x, y: me.y + 1.5, z: me.z }; cam.dist = Math.max(cam.dist, 9); cam.lastDrag = clock + 9999; keys.clear(); }
       if (!on && photo) { photo = null; cam.dist = THREE.MathUtils.clamp(cam.dist, 4.5, 26); cam.pitch = THREE.MathUtils.clamp(cam.pitch, -0.08, 1.15); cam.lastDrag = clock; keys.clear(); cam.tx = me.x; cam.tz = me.z; }
       return true;
@@ -1544,6 +1732,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     setLamps: (on) => lamps.setOn(on),
     freeze: (on) => { frozen = on; },
     park: () => { if (drive) { leaveKart(); updatePrompt(); } },
+    race: {
+      start: startRace, stop: endRace, view: raceView, drift: (on) => { raceDrift = on; }, item: () => { if (run) run.use = true; },
+      net: { out: () => (run ? netOut(run.R) : null), in: (u, may) => { if (run) netIn(run.R, u, may); }, msg: (nonce, e) => (run ? gpOut(run.R, nonce, e) : null), got: (m, may, fromHost) => { if (run) gpIn(run.R, m, may, fromHost); } },
+    },
     setKarts: (on) => { kartsOn = on; if (!on && drive) leaveKart(); updatePrompt(); },
     guide: () => {
       const t = guideTo ?? objective; if (!t || !wayNow || ride || flight || inArena || room) return null;
@@ -1560,9 +1752,11 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       guideTo = { x: best.x, z: best.z, name: best.name }; aim(); stepGuide();
       return { name: best.name, dist: wayNow?.total ?? hyp(best.x - me.x, best.z - me.z) };
     },
-    travel: () => ({ docks: DOCKS.map((d) => ({ id: d.id, name: d.name, x: d.stand.x, z: d.stand.z, plane: HANGARS.some((q) => q.dock.id === d.id) })), karts: karts.map((k) => ({ x: k.x, z: k.z })) }),
+    guiding: () => !!guideTo,
+    travel: () => ({ docks: DOCKS.map((d) => ({ id: d.id, name: d.name, x: d.stand.x, z: d.stand.z, plane: HANGARS.some((q) => q.dock.id === d.id) })), karts: karts.map((k) => { const s = beside(k, 1.7) ?? k; return { x: k.x, z: k.z, sx: s.x, sz: s.z }; }) }),
     teleport: (x, z) => {
       calmFrom = clock + 4;
+      if (run) endRace();
       if (drive) leaveKart();
       if (room) { room = null; roomG.visible = false; showOutside(true); clearRoomPets(); }
       if (inArena) { inArena = false; boardOut(); }
@@ -1635,7 +1829,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       me.x = s.x; me.z = s.z; me.y = heightAt(s.x, s.z); me.heading = s.heading; vx = vz = 0; speedNow = 0;
       cam.yaw = s.yaw; cam.pitch = s.pitch; cam.dist = s.dist; cam.actual = s.dist; cam.tx = s.x; cam.tz = s.z; cam.ty = me.y + 1.5;
     },
-    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier: phone ? 0 : LADDER[rung].fx ? 2 : LADDER[rung].shade ? 1 : 0, phone, rung, ratio: +pixelRatio().toFixed(2), cost: +cost.toFixed(1), x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, driving: !!drive, heading: me.heading, moving: speedNow > 0.5 && grounded }),
+    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier: phone ? 0 : LADDER[rung].fx ? 2 : LADDER[rung].shade ? 1 : 0, phone, rung, ratio: +pixelRatio().toFixed(2), cost: +cost.toFixed(1), x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, driving: !!drive, racing: !!run, heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };
   updatePrompt(); stream(); life.tick(0, me.x, me.z);
   // every material built now, behind the loading screen, rather than in the first seconds of walking: built for the

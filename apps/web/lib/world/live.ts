@@ -33,6 +33,23 @@ export function decodePose(u: Uint8Array): Pose | null {
   const kart = air === null && heading > KART_TURNS - Math.PI - 0.01;
   return { x, z, heading: kart ? heading - KART_TURNS : heading, moving: (m & 1) === 1, air, kart };
 }
+/* Asking to race another player's pet (the Kibble Grand Prix on Kartwheel Cay), and the answer. Seven bytes and no
+   text, like a position: what kind of message, a number that ties an answer to its question, and two small numbers.
+   A yes says whether the owner will drive it themselves (a = 1) or leave it to the computer (a = 0); a result gives
+   the place the pet came and out of how many. When the race is about to start, those who said they would drive are
+   called to the grid, and say whether they are ready or busy. Who sent it is the server's word, never the message's. */
+export type RaceMsg = { kind: "ask" | "yes" | "no" | "result" | "call" | "ready" | "busy"; nonce: number; a: number; b: number };
+const RACE_KINDS = ["ask", "yes", "no", "result", "call", "ready", "busy"] as const;
+export function encodeRaceMsg(m: RaceMsg): Uint8Array<ArrayBuffer> {
+  const b = new ArrayBuffer(7), v = new DataView(b); v.setUint8(0, RACE_KINDS.indexOf(m.kind) + 1); v.setUint32(1, m.nonce >>> 0); v.setUint8(5, Math.max(0, Math.min(255, m.a | 0))); v.setUint8(6, Math.max(0, Math.min(255, m.b | 0)));
+  return new Uint8Array(b);
+}
+export function decodeRaceMsg(u: Uint8Array): RaceMsg | null {
+  if (u.byteLength !== 7) return null;
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength), kind = RACE_KINDS[v.getUint8(0) - 1], a = v.getUint8(5), b = v.getUint8(6);
+  if (!kind || (kind === "result" && (a < 1 || b < 2 || b > 8 || a > b))) return null;
+  return { kind, nonce: v.getUint32(1), a, b };
+}
 export const volumeAt = (d: number) => (d <= HEAR_FULL ? 1 : d >= HEAR_FAR ? 0 : Math.pow(1 - (d - HEAR_FULL) / (HEAR_FAR - HEAR_FULL), 1.6));
 /** Inside this range a voice is wanted; the gap between the two ranges stops it flickering at the edge. */
 export const wantVoice = (d: number, already: boolean) => d < (already ? UNSUBSCRIBE_AT : SUBSCRIBE_AT);

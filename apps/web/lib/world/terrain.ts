@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { BOXES, FOUNTAIN, ISLANDS, PATHS, SOLIDS, WORLD_BOUNDS as B, fbm, heightAt, landSd, hyp, hyp3 } from "./layout";
 import type { Look } from "./looks";
+import { ROAD_HW, TRACK } from "./track";
 
 /* The ground, the sea and the sky, all made in code. The ground's colour is painted once into a canvas (grass,
    sand, cobbled paths), so a path has a crisp edge however coarse the mesh is. */
@@ -234,7 +235,10 @@ export function paintMap(look: Look, base: HTMLCanvasElement) {
     const o = (i + j * cv.width) * 4; img.data[o] = s(sea.r); img.data[o + 1] = s(sea.g); img.data[o + 2] = s(sea.b);
   }
   g.putImageData(img, 0, 0);
-  g.fillStyle = "rgba(60,40,30,.75)"; const k = cv.width / W;
+  const k = cv.width / W;
+  // the go-kart track on Kartwheel Cay
+  g.lineJoin = "round"; g.strokeStyle = "#4b4e5a"; g.lineWidth = Math.max(3, ROAD_HW * 2 * k); g.beginPath(); TRACK.forEach((s, i) => (i ? g.lineTo((s.x - B.x0) * k, (s.z - B.z0) * k) : g.moveTo((s.x - B.x0) * k, (s.z - B.z0) * k))); g.closePath(); g.stroke();
+  g.fillStyle = "rgba(60,40,30,.75)";
   for (const b of SOLIDS) g.fillRect((b.x0 - B.x0) * k, (b.z0 - B.z0) * k, (b.x1 - b.x0) * k, (b.z1 - b.z0) * k);
   return cv;
 }

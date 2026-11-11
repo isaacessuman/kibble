@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { LIVE_ROOM } from "./live";
 
 /* LiveKit's access tokens are ordinary HS256 JWTs. Written out here so a token's rights can be read and tested in one place:
-   a player may join the one room, send a microphone and position packets, and nothing else (no camera, no screen, no changing
+   a player may join the one room, send a microphone and small data packets (a position, or a question about racing a pet: lib/world/live.ts), and nothing else (no camera, no screen, no changing
    their own name or pet). */
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString("base64url");

@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("../db", () => ({ getDoc: async () => null, putDoc: async () => undefined }));
-import { HEAR_FAR, decodePose, encodePose, petFromMeta, volumeAt, wantVoice } from "./live";
+import { HEAR_FAR, decodePose, decodeRaceMsg, encodePose, encodeRaceMsg, petFromMeta, volumeAt, wantVoice } from "./live";
 import { adminClaims, playerClaims, signJwt } from "./live-token";
 import { REPORTS_TO_BAN, addReport, isBanned } from "./live-server";
 
@@ -35,6 +35,17 @@ describe("positions between players", () => {
     expect(petFromMeta("not json")).toBe(null);
     expect(petFromMeta('{"id":7}')).toBe(null);
     expect(petFromMeta(undefined)).toBe(null);
+  });
+});
+
+describe("asking to race another player's pet", () => {
+  it("round-trips a question, an answer and a result in seven bytes with no text", () => {
+    for (const m of [{ kind: "ask", nonce: 4_000_000_123, a: 0, b: 0 }, { kind: "yes", nonce: 7, a: 0, b: 0 }, { kind: "no", nonce: 0, a: 0, b: 0 }, { kind: "result", nonce: 99, a: 2, b: 6 }] as const) { const u = encodeRaceMsg(m); expect(u.byteLength).toBe(7); expect(decodeRaceMsg(u)).toEqual(m); }
+  });
+  it("drops anything malformed", () => {
+    expect(decodeRaceMsg(new Uint8Array(6))).toBeNull(); expect(decodeRaceMsg(new Uint8Array(8))).toBeNull(); expect(decodeRaceMsg(new Uint8Array(7))).toBeNull(); // kind 0
+    expect(decodeRaceMsg(Uint8Array.of(9, 0, 0, 0, 1, 0, 0))).toBeNull();
+    expect(decodeRaceMsg(encodeRaceMsg({ kind: "result", nonce: 1, a: 9, b: 8 }))).toBeNull(); expect(decodeRaceMsg(encodeRaceMsg({ kind: "result", nonce: 1, a: 1, b: 40 }))).toBeNull();
   });
 });
 

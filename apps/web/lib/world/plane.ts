@@ -69,14 +69,19 @@ function guestFor(spot: { x: number; z: number }, u: { x: number; z: number }, a
 function hangarOf(d: Dock): Hangar | null {
   const ux = d.out.x - d.berth.x, uz = d.out.z - d.berth.z, ul = hyp(ux, uz), u = { x: ux / ul, z: uz / ul };
   const side = { x: Math.sin(d.berth.ry), z: Math.cos(d.berth.ry) };
-  // either side of the ferry, far enough that the wings miss it; the take-off run straight out to sea has to be open water
-  for (const off of [-(BOAT_LEN / 2 + 7.5), BOAT_LEN * 1.5 + 8.5, -(BOAT_LEN / 2 + 11)]) {
-    const spot = { x: d.berth.x + side.x * off, z: d.berth.z + side.z * off };
-    let ok = water(spot.x, spot.z, 4.5);
-    for (let k = 0; ok && k <= 90; k += 3) ok = water(spot.x + u.x * k, spot.z + u.z * k, k < 10 ? 4.5 : 6);
-    const a = ok ? approachFor(spot, u) : null;
-    const g = a ? guestFor(spot, u, a.app) : null;
-    if (a && g) return { dock: d, spot, out: u, ...a, guest: g };
+  // either side of the ferry, far enough that the wings miss it; the take-off run straight out to sea has to be open
+  // water. Where another island lies straight out (Kartwheel Cay off Moonshell Isle and Orchard Downs), the run
+  // swings to one side of it: tried only after every straight run has failed, so no older berth moves.
+  for (const da of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) {
+    const c = Math.cos(da), sn = Math.sin(da), v = { x: u.x * c - u.z * sn, z: u.x * sn + u.z * c };
+    for (const off of [-(BOAT_LEN / 2 + 7.5), BOAT_LEN * 1.5 + 8.5, -(BOAT_LEN / 2 + 11)]) {
+      const spot = { x: d.berth.x + side.x * off, z: d.berth.z + side.z * off };
+      let ok = water(spot.x, spot.z, 4.5);
+      for (let k = 0; ok && k <= 90; k += 3) ok = water(spot.x + v.x * k, spot.z + v.z * k, k < 10 ? 4.5 : 6);
+      const a = ok ? approachFor(spot, v) : null;
+      const g = a ? guestFor(spot, v, a.app) : null;
+      if (a && g) return { dock: d, spot, out: v, ...a, guest: g };
+    }
   }
   return null;
 }
