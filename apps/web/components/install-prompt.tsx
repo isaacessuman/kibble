@@ -66,7 +66,7 @@ export function InstallPrompt() {
         <img src="/app/icon-192.png" alt="" width={64} height={64} />
         <b>Add Kibble to your home screen</b>
         <ol>
-          <li><span className="kb-inst__ico"><Share /></span><span>{chrome ? "Tap Share, at the top right in the address bar." : "Tap Share, at the bottom of Safari."}</span></li>
+          <li><span className="kb-inst__ico"><Share /></span><span>{chrome ? "Tap Share, at the top right in the address bar." : "Tap Share in Safari's toolbar."}</span></li>
           <li><span className="kb-inst__ico"><Plus /></span><span>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</span></li>
         </ol>
         <p>Kibble then opens full screen from its own icon, like any app.</p>
@@ -79,7 +79,7 @@ export function InstallPrompt() {
   const body = (
     <div className="kb-inst kb-inst--bar" role="region" aria-label="Install Kibble">
       <img src="/app/icon-192.png" alt="" width={28} height={28} />
-      <span className="kb-inst__txt"><b>Get the Kibble app</b> · on your home screen</span>
+      <span className="kb-inst__txt"><b>Add Kibble to your home screen</b> · no app store</span>
       <button type="button" className="kb-inst__go" onClick={install}>{kind === "ios" ? "Add" : "Install"}</button>
       <button type="button" className="kb-inst__x" aria-label="Not now" onClick={later}>×</button>
     </div>

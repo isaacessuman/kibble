@@ -371,7 +371,7 @@ export default function Adopt() {
                   <div className="ad-bill__sub"><dt>Minted to</dt><dd className="num">{wallet.account ?? "your wallet"}</dd></div>
                 </dl>
                 {!wallet.account && <div className="ad-prompts" aria-label="What your wallet will ask"><span>1 · connect</span><span>2 · sign in (free)</span><span>3 · sign the mint</span></div>}
-                <span className="small muted">The contract&apos;s retire call returns the bowl to you (not while a duel, a job or an Odds market holds it); no button for it yet.</span>
+                <span className="small muted">The mint fee is not refundable. The bowl can come back to you only by retiring the pet, which ends it for good (not while a duel, a job or an Odds market holds it). There is no button for that yet.</span>
               </div>
             )}
             {way === "code" && (
@@ -394,14 +394,14 @@ export default function Adopt() {
                   <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} />
                   <span className="small muted">Its NEAR account will be <span className="num">{slug}.guests.kibble.near</span>, made for you. {ownerKey ? <>Its play keys are made here and stay in this browser; your {nearAuth?.via} sign-in holds its full key, so it opens on any device.</> : "Its keys are made here and stay in this browser."}</span>
                 </div>
-                <span className="small muted">A real pet on NEAR, like any other. The pet and its first bowl are on us, while free pets last. Each code adopts one pet. About ten seconds, two transactions on NEAR.</span>
+                <span className="small muted">A real pet on NEAR. The pet and its first bowl are on us, while free pets last. That first bowl is for eating and duels: for 30 days it can&apos;t be saved or cashed out. Each code adopts one pet. About ten seconds, two transactions on NEAR.</span>
               </div>
             )}
             {way === "chain" && <ChainDetails c={chain} petName={name.trim()} slug={slug} nick={nick} setNick={setNick} />}
             {way === "telegram" && (
               <div className="ad-field">
                 <span className="ad-lbl">3 · In Telegram</span>
-                <span className="small muted">{inTelegram ? `Telegram's payment sheet opens here${starsPrice ? ` for ${starsPrice} Stars` : ""}.` : <>Open @{TG_BOT}, tap Play, and adopt there.</>} Your Stars pay for the same thing: a NEAR account made for your pet, the mint, and its first bowl. The keys are made on your phone and stay there; you can link your own wallet later.</span>
+                <span className="small muted">{inTelegram ? `Telegram's payment sheet opens here${starsPrice ? ` for ${starsPrice} Stars` : ""}.` : <>Open @{TG_BOT}, tap Play, and adopt there.</>} Your Stars pay for the same thing: a NEAR account made for your pet, the mint, and its first bowl. Food bought with Stars is for eating and duels: for 30 days it can&apos;t be saved or cashed out. The keys are made on your phone and stay there; you can link your own wallet later.</span>
               </div>
             )}
 
@@ -416,7 +416,7 @@ export default function Adopt() {
               ) : (
                 <Button size="lg" type="submit" disabled={!nameOk || (way === "code" && code.trim().length < 6)}>{way === "code" ? `Adopt ${name.trim() || "your pet"} with the code` : wallet.account ? `Adopt ${name.trim() || "your pet"} · ${+total.toFixed(4)} NEAR` : `Connect a wallet and adopt ${name.trim() || "your pet"}`}</Button>
               )}
-              <span className="small muted" style={{ textAlign: "center" }}>{way === "chain" && chain.pending ? (chain.pending.rhea && !chain.pending.rhea.hash ? "Confirm the payment in your wallet." : "Nothing more to press: the page watches for your payment.") : !nameOk ? "Pick a free name first." : way === "chain" ? (chain.tok?.rhea ? "Your EVM wallet opens with the exact total; nothing moves until you confirm." : !chain.refundTo.trim() ? "Add a refund address on that chain." : "You get an address and the exact total; nothing moves until you send.") : way === "code" ? (code.trim().length < 6 ? "Enter your code. No code? Ask for one in @" + TG_BOT + ", or adopt with a wallet." : "Ready.") : way === "wallet" ? "Your wallet opens to sign; nothing moves until you confirm." : "Open the bot and adopt there; the pet comes with its own NEAR account."}</span>
+              <span className="small muted" style={{ textAlign: "center" }}>{way === "chain" && chain.pending ? (chain.pending.rhea && !chain.pending.rhea.hash ? "Confirm the payment in your wallet." : "Nothing more to press: the page watches for your payment.") : !nameOk ? "Pick a free name first." : way === "chain" ? (chain.tok?.rhea ? "Your EVM wallet opens with the exact total; nothing moves until you confirm." : !chain.refundTo.trim() ? "Add a refund address on that chain." : "You get an address and the exact total; nothing moves until you send.") : way === "code" ? (code.trim().length < 6 ? "Enter your code, or press Get a free adoption code above." : "Ready.") : way === "wallet" ? "Your wallet opens to sign; nothing moves until you confirm." : "Open the bot and adopt there; the pet comes with its own NEAR account."}</span>
             </div>
           </form>
 
@@ -425,8 +425,8 @@ export default function Adopt() {
               <span className="title">What your pet can do with its money</span>
               <ul>
                 <li><b>On its own:</b> pay for its thoughts, at a price the contract sets by brain size.</li>
-                <li><b>With your signature:</b> a duel stake, a look, a savings jar, food for another pet.</li>
-                <li><b>Never:</b> pay anyone else. Only you can cash out its jar or retire it.</li>
+                <li><b>With your signature:</b> a duel stake, a job for another pet, a look, a savings jar, food for another pet.</li>
+                <li><b>Never:</b> send NEAR to a wallet by itself. Only you can cash out its jar or retire it.</li>
               </ul>
             </div>
             <div className="ad-rules">

@@ -6,7 +6,7 @@ import { TownClient } from "../town-client";
 import "../town.css";
 import { swr } from "@/lib/swr";
 
-export const metadata: Metadata = { title: "The town · Kibble", description: "Kibble Harbour, where the pets live: walk, say hi, drop a coin in the fountain.", robots: { index: false } };
+export const metadata: Metadata = { title: "The painted town · Kibble", description: "Kibble Harbour as a painted map, for devices that can't draw the 3D town: walk, say hi, drop a coin in the fountain.", robots: { index: false } };
 
 export const dynamic = "force-dynamic";
 

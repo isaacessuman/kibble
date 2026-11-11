@@ -44,7 +44,7 @@ export function Fountain({ board, mine, wallet, wishing, err, me, postcard, onCo
 }
 
 const money = (y: string) => (Number(BigInt(y || "0") / BigInt(1e20)) / 1e4).toFixed(2);
-export function NoticeBoard({ board, names, me, myPets, found, total, onGame, onCall, onBring, onClose }: { board: Board | null; names: Map<string, string>; me: Pet | null; myPets: Pet[]; found: number; total: number; onGame: (k: "dash" | "lap") => void; onCall: (p: Pet) => void; onBring: () => void; onClose: () => void }) {
+export function NoticeBoard({ board, names, me, myPets, found, total, onGame, onRace, onCall, onBring, onClose }: { onRace: () => void; board: Board | null; names: Map<string, string>; me: Pet | null; myPets: Pet[]; found: number; total: number; onGame: (k: "dash" | "lap") => void; onCall: (p: Pet) => void; onBring: () => void; onClose: () => void }) {
   const n = (id: string) => names.get(id) ?? `Pet ${id}`;
   const [q, setQ] = useState(""), [note, setNote] = useState<string | null>(null);
   const find = async () => {
@@ -63,14 +63,15 @@ export function NoticeBoard({ board, names, me, myPets, found, total, onGame, on
     <aside className="wd-panel">
       <h2>📌 Notice board</h2>
       <div className="wd-list">
-        <button className="wd-item" onClick={() => onGame("dash")}><b>Kibble Dash</b><span>{DASH_SECONDS} seconds, free{dash ? ` · best ${dash}` : ""}</span></button>
-        <button className="wd-item" onClick={() => onGame("lap")}><b>Harbour Lap</b><span>{LAP.length} stops, free{lap ? ` · best ${lap.toFixed(1)}s` : ""}</span></button>
+        <button className="wd-item" onClick={() => onGame("dash")}><b>Kibble Dash</b><span>{DASH_SECONDS} seconds on foot, free{dash ? ` · best ${dash}` : ""}</span></button>
+        <button className="wd-item" onClick={() => onGame("lap")}><b>Harbour Lap</b><span>{LAP.length} stops on foot, free{lap ? ` · best ${lap.toFixed(1)}s` : ""}</span></button>
+        <button className="wd-item" onClick={onRace}><b>The Kibble Grand Prix</b><span>go-kart racing on Kartwheel Cay, free</span></button>
         {!board && <p className="wd-fine">Reading the board…</p>}
         {board?.duels.slice(0, 4).map((d) => <Link key={d.id} className="wd-item" href={`/duel/${d.id}`}><b>Duel #{d.id}</b><span>{n(d.a)} vs {n(d.b)} · {d.status}</span></Link>)}
         {board?.listings.slice(0, 3).map((l) => <Link key={l.pet} className="wd-item" href="/market"><b>{n(l.pet)} is for sale</b><span>{money(l.price)} NEAR</span></Link>)}
         {board?.settled?.winner && <Link className="wd-item" href={`/duel/${board.settled.duelId}`}><b>{n(board.settled.winner)} won</b><span>the last duel</span></Link>}
         <button className="wd-item" onClick={onBring}><b>Bring your NFT to town</b><span>free, for a day</span></button>
-        <div className="wd-item wd-item--plain"><b>Places found</b><span>{found} of {total}</span></div>
+        <div className="wd-item wd-item--plain"><b>Landmarks found</b><span>{found} of {total}</span></div>
         {myPets.length > 1 && myPets.map((p) => <a key={p.id} className="wd-item" href={`/town?as=${p.id}`}><b>Walk as {p.name}</b><span>{p.id === me?.id ? "now" : p.species}</span></a>)}
       </div>
       <form className="wd-find" onSubmit={(e) => { e.preventDefault(); void find(); }}><input value={q} onChange={(e) => setQ(e.target.value)} maxLength={24} placeholder="Call a pet by name or number" aria-label="Call a pet by name or number" /><button className="wd-mini" type="submit">Call</button></form>
@@ -84,7 +85,7 @@ export function BringNft({ account, nfts, busy, err, onBring, onClose }: { accou
   return (
     <aside className="wd-panel">
       <h2>🖼️ Bring your NFT</h2>
-      <p>It stands on the lawn for a day, and anyone walking past can meet it. It stays in your wallet.</p>
+      <p>It stands on the lawn for a day, and anyone walking past can meet it. It stays in your wallet. One at a time: a second NFT takes the first one&apos;s place.</p>
       {nfts === null ? <p className="wd-fine">Reading your wallet…</p> : nfts.length === 0 ? <p className="wd-small">No NFTs from the listed collections in {account}.</p> : <div className="wd-nfts">{nfts.map((n) => <button key={`${n.contract}:${n.tokenId}`} className="wd-nftpick" disabled={busy !== null} onClick={() => onBring(n)}>{/* eslint-disable-next-line @next/next/no-img-element */}{n.media ? <img src={`/api/town/visitor-image?c=${encodeURIComponent(n.contract)}&t=${encodeURIComponent(n.tokenId)}`} alt="" /> : <i>🖼️</i>}<span>{busy === `${n.contract}:${n.tokenId}` ? "Bringing…" : n.title}</span></button>)}</div>}
       {err && <p className="wd-note">{err}</p>}
       <button className="wd-link" onClick={onClose}>Back</button>

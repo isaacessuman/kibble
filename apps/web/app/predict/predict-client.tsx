@@ -227,7 +227,7 @@ export function PredictClient() {
       <div className="ko-wrap">
         <ToastHost />
         <div className="ko-head">
-          <div><span className="ko-eyebrow">Kibble Odds · Mine</span><h1>Your positions</h1><p>Everything you hold on Predict and Trade, what it’s worth now, what you can claim, and every trade you’ve made.</p></div>
+          <div><span className="ko-eyebrow">Kibble Odds · Mine</span><h1>Your positions</h1><p>Everything you hold on Predict and Trade, what it’s worth now, what you can claim, and your 10 newest trades.</p></div>
           {modes}
         </div>
         <MineView account={wallet.account} connect={wallet.connect} positions={positions} markets={data.markets} held={held} pets={pets} fills={fills.fills} onPick={pickFromMine} onDone={done} />
@@ -241,7 +241,7 @@ export function PredictClient() {
       <div className="ko-wrap">
         <ToastHost />
         <div className="ko-head">
-          <div><span className="ko-eyebrow">Kibble Odds · Predict</span><h1>Today’s questions</h1><p>Pick a side and sell any time before the answer. Every right share pays 1 NEAR. Duels, the riddle of the day, and Sunday’s champion; the season is on Trade.</p></div>
+          <div><span className="ko-eyebrow">Kibble Odds · Predict</span><h1>Today’s questions</h1><p>Pick a side. You can sell back at the market price until the market closes, except while trading is paused. A right share pays 1 NEAR; a wrong one pays nothing. Duels, the riddle of the day, and Sunday’s champion; the season is on Trade.</p></div>
           {modes}
         </div>
         <Home list={list} resolved={resolved} all={data?.markets ?? []} pets={pets} onOpen={(id, o) => open(id, o ?? 0)} />
@@ -319,7 +319,7 @@ function ClaimBanner({ id, amount, isVoid, onDone }: { id: string; amount: numbe
   const [busy, setBusy] = useState(false);
   return (
     <div className="ko-card ko-note is-ok" role="status">
-      <b>{isVoid ? `This market was voided: ${nearFmt(amount)} NEAR comes back to you.` : `You won ${nearFmt(amount)} NEAR here.`}</b>
+      <b>{isVoid ? `This market was voided: ${nearFmt(amount)} NEAR comes back to you.` : `This market pays you ${nearFmt(amount)} NEAR.`}</b>
       <button type="button" className="ko-go" disabled={busy} onClick={async () => { setBusy(true); try { if (await runTx(() => undefined, () => wallet.call(ODDS, "claim", { market_id: id }, "0", "30000000000000"), "Claimed. The NEAR is in your wallet.")) onDone(); } finally { setBusy(false); } }}>{busy ? "Confirm in your wallet…" : isVoid ? "Claim the refund" : "Claim winnings"}</button>
     </div>
   );

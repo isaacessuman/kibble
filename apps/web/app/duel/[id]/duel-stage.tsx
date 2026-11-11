@@ -341,7 +341,7 @@ function Challenge({ duel, A, B, personal, estimates = false, ratings, stake, mi
           <span className="sp-label">How it works</span>
           <span className="sp-fine">Both pets get the same riddle, drawn on NEAR in a block after the accept, from the easy, medium or hard pool by their average level (medium from 4, hard from 10). Each answers alone in a sealed enclave; judge models say only whether each answer is right, and the arena contract decides the rest. The rule is fixed when the challenge is accepted.</span>
           {personal ? (
-            <span className="sp-fine">Each pet answers as its own personality; on the newest rule, each round&apos;s seed also gives each pet a different mood, shown in the replay. <b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake, which goes to Kibble&apos;s treasury. <b>Both right or both wrong:</b> another riddle (a pool harder after two right, easier after two misses, within easy to hard), up to three rounds; {estimates ? "tied all three, each pet guesses its own straight-line distance and the one proportionally closer wins." : "tied all three, a draw, stakes back."}</span>
+            <span className="sp-fine">Each pet answers as its own personality; each round&apos;s seed also gives each pet a mood, never the same for both, shown in the replay. <b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake, which goes to Kibble&apos;s treasury. <b>Both right or both wrong:</b> another riddle (one pool harder when both were right, one easier when both missed, within easy to hard), up to three rounds; {estimates ? "tied all three, each pet guesses its own straight-line distance and the one proportionally closer wins; just as close, or no number from either, is a draw, stakes back." : "tied all three, a draw, stakes back."}</span>
           ) : (
             <span className="sp-fine"><b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake, which goes to Kibble&apos;s treasury. <b>Both wrong:</b> a draw, stakes back. <b>Both right:</b> {SUDDEN_DEATH ? "sudden death with a riddle from the next harder pool, up to three rounds; right all three, a draw." : "a sealed coin toss, fixed on NEAR before anyone answers, decides. Sudden death replaces it soon."}</span>
           )}
@@ -401,7 +401,7 @@ const untilText = (at: number) => { const m = Math.max(0, Math.round((at - Date.
 function ShowtimeStrip({ at, market }: { at: number; market?: string | null }) {
   return (
     <div className="sp-card sp-showstrip">
-      <span><b>Showtime at {bellText(at)}</b> · betting is open in Kibble Odds until the bell. Accept before then, or the market is refunded.</span>
+      <span><b>Showtime at {bellText(at)}</b> · betting is open in Kibble Odds until the bell. If the duel isn&apos;t accepted and played within a day of the bell, the market is void and bets are refunded.</span>
       <a className="kb-btn kb-btn--secondary kb-btn--sm" href={market ? `/predict?m=${market}` : "/predict"}>See the market</a>
     </div>
   );
@@ -421,7 +421,7 @@ function Showtime({ A, B, at, pot, market }: { A: Lite; B: Lite; at: number; pot
             <a className="kb-btn kb-btn--primary" href={market ? `/predict?m=${market}` : "/predict"}>Bet on it in Kibble Odds</a>
             <a className="kb-btn kb-btn--secondary" href="/arena">Back to the arena</a>
           </div>
-          <span className="sp-fine">The two owners can&apos;t bet on their own duel. The riddle is held on chain until betting closes, so nobody can know it in advance.</span>
+          <span className="sp-fine">The two owners can&apos;t bet on their own duel. The riddle is not drawn until betting closes, so nobody can know it in advance.</span>
         </section>
       </div>
     </>
@@ -519,7 +519,7 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner, market, personal = fal
         </div>
       )}
       {pickNote && <span className="sp-fine" role="status">{pickNote}</span>}
-      <span className="sp-fine">{pickOpen ? "Free and just for fun: no NEAR. Picks close when the riddle is drawn." : live ? "Picks closed when the riddle was drawn." : "The picks were free, no NEAR."}{" "}Want real stakes? <a href={market ? `/predict?m=${market}` : "/predict"}>Kibble Odds</a>.</span>
+      <span className="sp-fine">{pickOpen ? "Free and just for fun: no NEAR. Picks close when the riddle is drawn." : live ? "Picks closed when the riddle was drawn." : "The picks were free, no NEAR."}{" "}To bet NEAR on duels, see <a href={market ? `/predict?m=${market}` : "/predict"}>Kibble Odds</a>.</span>
     </section>
   );
 }
@@ -649,7 +649,7 @@ function Show({ duelId, rounds, final, personal, estimates = false, locking, A, 
     : beat === "ruling" && est ? { a: est.winner === "a" ? "closer!" : est.winner === "draw" ? "just as close" : "further…", b: est.winner === "b" ? "closer!" : est.winner === "draw" ? "just as close" : "further…" }
     : beat === "ruling" && r?.correct && !r.legacy ? { a: tag(r.correct.a), b: tag(r.correct.b) } : {};
   const mode = beat === "result" && W ? "win" : beat === "ruling" && tied ? "tie" : "stage";
-  const STEPS: Array<[Beat[], string]> = [[["count"], "Countdown"], [["riddle"], "The riddle"], [["thinking"], "Both pets think"], [["reveal"], "Both answers"], [["judging"], "The judges read"], [["ruling"], "The ruling"], [["result"], "The pot moves"]];
+  const STEPS: Array<[Beat[], string]> = [[["count"], "Countdown"], [["riddle"], "The riddle"], [["thinking"], "Both pets think"], [["reveal"], "Both answers"], [["judging"], "The judges read"], [["ruling"], "The ruling"], [["result"], "The result"]];
   const stepAt = STEPS.findIndex(([bs]) => bs.includes(beat));
 
   return (
@@ -688,15 +688,15 @@ function Show({ duelId, rounds, final, personal, estimates = false, locking, A, 
                 </div>
               )}
               {beat === "judging" && estRound && <span style={{ fontWeight: 800 }}>No judge this round: the contract reads each number and measures how many times too high or too low it is</span>}
-              {beat === "judging" && !estRound && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Judge models (GLM, Qwen 35B, Qwen 27B) read both answers; for each pet, the ruling two of them agree on counts"}</span>}
+              {beat === "judging" && !estRound && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Three judge models (GLM-5.3, Qwen3.6 35B, Qwen3.8 27B) read both answers; for each pet, the ruling two of them agree on counts"}</span>}
               {beat === "ruling" && est && (
                 <span style={{ fontWeight: 800 }}>{est.winner === "draw" ? "Just as close: a draw, and both stakes go back." : `${est.winner === "a" ? A.name : B.name} was closer!`}{!final && ready ? " Settling on NEAR…" : ""}</span>
               )}
               {beat === "ruling" && r?.correct && !est && (
                 tied && ri === 2 && estimates && !coinToss ? (
-                  <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>Tied three rounds running</span><strong>Estimate shoot-out!</strong><span style={{ fontWeight: 700 }}>{rounds[ri + 1] ? `Each pet gets its own distance in ${countdown(4)}…` : "Drawing each pet its own distance on NEAR…"}</span></div>
+                  <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>Tied three rounds running</span><strong>The estimate round</strong><span style={{ fontWeight: 700 }}>{rounds[ri + 1] ? `Each pet gets its own distance in ${countdown(4)}…` : "Drawing each pet its own distance on NEAR…"}</span></div>
                 ) : tied && ri < 2 && !coinToss ? (
-                  <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>{bothRight ? "Both right" : "Both missed"}</span><strong>{bothRight ? "Sudden death!" : "Another round!"}</strong><span style={{ fontWeight: 700 }}>{rounds[ri + 1] || ready ? (rounds[ri + 1] ? `Another riddle in ${countdown(4)}…` : "Drawing another riddle on NEAR…") : "Another riddle is coming"}</span></div>
+                  <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>{bothRight ? "Both right" : "Both missed"}</span><strong>{bothRight && !personal ? "Sudden death!" : "Another round!"}</strong><span style={{ fontWeight: 700 }}>{rounds[ri + 1] || ready ? (rounds[ri + 1] ? `Another riddle in ${countdown(4)}…` : "Drawing another riddle on NEAR…") : "Another riddle is coming"}</span></div>
                 ) : (
                   <span style={{ fontWeight: 800 }}>{r.legacy ? (w === "a" ? `The referee picked ${A.name}.` : w === "b" ? `The referee picked ${B.name}.` : "The referee called it a draw, and both stakes went back.") : tied ? (coinToss ? "Both right: the sealed coin toss, fixed on NEAR before anyone answered, decides." : personal ? "Tied three rounds running: a draw, and both stakes go back." : "Both right three times: a draw, and both stakes go back.") : r.correct.a && !r.correct.b ? `Only ${A.name} was right!` : r.correct.b && !r.correct.a ? `Only ${B.name} was right!` : "Neither was right: a draw, and both stakes go back."}{!final && ready ? " Settling on NEAR…" : ""}</span>
                 )
@@ -747,7 +747,8 @@ function ResultCard({ t, A, B, stake, mineA, mineB, onReplay }: { t: DuelTranscr
       <h1 className="sp-h1">{W ? `${W.name} wins!` : "It's a draw"}</h1>
       <span style={{ color: "var(--ink-soft)", fontSize: 16 }}>{line}</span>
       <div>
-        {W && <div className="sp-row"><span>Into {W.name}&apos;s bowl</span><span className="sp-num" style={{ color: "var(--mint)" }}>+{nearOf((BigInt(stake) * 19n) / 10n)} NEAR</span></div>}
+        {W && <div className="sp-row"><span>Won by {W.name}</span><span className="sp-num" style={{ color: "var(--mint)" }}>{t.signed ? `+${nearOf((BigInt(stake) * 9n) / 10n)} NEAR` : "the other stake, less the arena's fee"}</span></div>}
+        {W && <div className="sp-row"><span>{W.name}&apos;s own stake</span><span className="sp-num">{nearOf(stake)} NEAR back</span></div>}
         {W && L && <div className="sp-row"><span>{L.name}</span><span className="sp-num">−{nearOf(stake)} NEAR</span></div>}
         {!W && <div className="sp-row"><span>Both stakes</span><span className="sp-num">back to each bowl</span></div>}
         <div className="sp-row"><span>{sudden ? "The answers" : "The answer"}</span><span>{sudden ? rounds.map((x) => x.riddle.answer).join(" · ") : t.riddle.answer}</span></div>

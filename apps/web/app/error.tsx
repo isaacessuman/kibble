@@ -18,7 +18,7 @@ export default function PageError({ error, reset }: { error: Error & { digest?: 
         <img src="/brand/mark@2x.webp" alt="" width={96} height={90} />
         <h1 className="display-lg" style={{ margin: 0 }}>{busy ? "NEAR is a little busy." : server ? "This page didn't load." : "Something went wrong."}</h1>
         <p className="body-lg muted" style={{ margin: 0 }}>
-          {busy ? "The network did not answer in time. Your pet is fine; its page will load in a moment." : server ? "Most often the NEAR network didn't answer in time. Trying again usually fixes it." : "This page did not load. Trying again usually fixes it."}
+          {busy ? "The network did not answer in time. Nothing is lost: try again in a moment." : server ? "Most often the NEAR network didn't answer in time. Trying again usually fixes it." : "This page did not load. Trying again usually fixes it."}
         </p>
         <div className="row" style={{ gap: 10, justifyContent: "center" }}>
           <button type="button" className="kb-btn kb-btn--primary kb-btn--lg" onClick={() => reset()}>Try again</button>

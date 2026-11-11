@@ -1759,7 +1759,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     },
     guideTo: (what) => {
       if (!what) { guideTo = null; aim(); return null; }
-      const list = what === "kart" ? karts.map((k, i) => ({ x: k.x, z: k.z, name: "the nearest go-kart", skip: drive?.i === i })) : (what === "ferry" ? DOCKS : HANGARS.map((q) => q.dock)).map((d) => ({ x: d.stand.x, z: d.stand.z, name: what === "ferry" ? `the ferry pier on ${d.name}` : `the seaplane on ${d.name}`, skip: false }));
+      const list = what === "kart" ? karts.map((k, i) => ({ x: k.x, z: k.z, name: "the nearest go-kart", skip: drive?.i === i })) : (what === "ferry" ? DOCKS : HANGARS.map((q) => q.dock)).map((d) => ({ x: d.stand.x, z: d.stand.z, name: what === "ferry" ? `the ferry pier at ${d.name}` : `the seaplane at ${d.name}`, skip: false }));
       // the nearest on this island if there is one, else the nearest anywhere
       const here = islandName(me.x, me.z); let best: { x: number; z: number; name: string } | null = null, d = Infinity;
       for (const q of list) { if (q.skip) continue; const l = hyp(q.x - me.x, q.z - me.z) + (islandName(q.x, q.z) === here ? 0 : 400); if (l < d) { d = l; best = q; } }

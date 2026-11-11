@@ -217,7 +217,7 @@ const QUAY: Kiosk[] = [
   { id: "prove", name: "Prover", icon: "🔍", x: -10, hw: 8, row: "s", about: "Check a pet's prompt, diary and signature yourself.", cta: "Open the prover" },
   { id: "judges", name: "Judges", icon: "⚖️", x: 10, hw: 8, row: "s", about: "The tour for judges, stop by stop.", cta: "Take the tour" },
   { id: "my", name: "My Pets", icon: "🐾", x: 30, hw: 8, row: "s", about: "Every pet you own, and how each one is doing.", cta: "See my pets" },
-  { id: "adopt", name: "Adopt", icon: "🥚", x: 50, hw: 8, row: "s", about: "Hatch a new pet of your own.", cta: "Adopt a pet" },
+  { id: "adopt", name: "Adopt", icon: "🐣", x: 50, hw: 8, row: "s", about: "Hatch a new pet of your own.", cta: "Adopt a pet" },
 ];
 const kioskBox = (k: Kiosk) => k.row === "n" ? { z0: 82, z1: 94, door: 96.5 } : { z0: 110, z1: 122, door: 107.5 };
 export type Box = { x0: number; z0: number; x1: number; z1: number; place: WorldPlaceId };

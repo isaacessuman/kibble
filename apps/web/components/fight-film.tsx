@@ -149,7 +149,7 @@ function Waiting({ film, record, names }: { film: FilmView; record: CombatRecord
         ))}
       <div className="ff-wait">
         <strong>{rendering ? "Fight film rendering" : "No film for this fight"}</strong>
-        <span>{rendering ? "It's made from the arena's fight and is ready about 15 minutes after the bell. Come back in a bit." : "The result below is the arena's."}</span>
+        <span>{rendering ? "It's made from the arena's fight and usually takes about 15 minutes. Reload this page then." : "The result below is the arena's."}</span>
       </div>
     </div>
   );

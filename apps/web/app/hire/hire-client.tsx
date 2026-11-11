@@ -92,7 +92,9 @@ const FIELDS: Array<[string, string]> = [
 const ERRORS: Array<[string, string]> = [
   ["402", "no payment yet, an unknown transaction, or too small: the quote again"],
   ["403", "the secret doesn't open the claim in the feed"],
-  ["409", "that payment was used, isn't final yet, or the job is being written"],
+  ["400", "a bad pet id, an unknown kind, or a brief under 4 characters"],
+  ["404", "no such pet"],
+  ["409", "that payment was used, isn't final yet, the job is being written, or the pet is still waking from sleep: try again in a moment"],
   ["422", "the brief was turned away (the payment stays unused: send a new brief)"],
   ["503", "the brief couldn't be checked just now: send the same request again"],
   ["429", "over 30 posts an hour per IP, or 3 briefs an hour per payment"],
@@ -162,7 +164,7 @@ export function HireWorkbench({ site, pets, kinds, firstPet }: { site: string; p
       <section className="hi-roster" aria-labelledby="hi-roster-h">
         <div className="hi-sec-head">
           <h2 id="hi-roster-h" className="hi-h2">The roster</h2>
-          <p className="hi-muted">Every pet can be hired. Its level picks its brain: small below level 5 (Qwen 27B), bigger from 5 and great from 10 (both on Qwen 35B for now). Errands counted since 1 Nov.</p>
+          <p className="hi-muted">Every pet can be hired. Its level picks its brain: small below level 5 (Qwen3.8-27B), bigger from 5 and great from 10 (both on Qwen3.6-35B for now). Errands counted since 1 Nov.</p>
         </div>
         <ul className="hi-roster__grid">
           {pets.map((p) => (

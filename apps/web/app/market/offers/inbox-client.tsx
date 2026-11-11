@@ -109,7 +109,7 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
 
           <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <h2 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 30 }}>Offers</h2>
-            {mine !== null && mine.length > 0 && withOffers.length === 0 && <p className="body muted">{live ? "No offers on your pets yet. Any pet can get offers, listed or not; they show up here and on its stall." : "Offers open with the new Kibble market contract."}</p>}
+            {mine !== null && mine.length > 0 && withOffers.length === 0 && <p className="body muted">{live ? "No offers on your pets yet. Any pet can get offers, listed or not; they show up here and on its stall." : "The market didn't answer just now. Reload in a minute."}</p>}
             {withOffers.map((r) => {
               const all = [...(r.offers ?? []), ...(r.statOffers ?? [])].sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : -1));
               return (

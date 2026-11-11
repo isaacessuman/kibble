@@ -79,7 +79,7 @@ export function WantedClient({ pets, live, market, fee }: { pets: P[]; live: boo
           <span className="small muted">For the first pet that fits. Posting costs {feeN} NEAR, which you don&apos;t get back; the 0.01 NEAR deposit comes back with the ad. A wanted ad sets no kibble floor: the pet comes with whatever it holds when its owner accepts. The ad runs {days} days; take it back any time on <a href="/market/offers">Your pets in the market</a> (when it ends it isn&apos;t sent back by itself).</span>
           {!named && <span className="small" style={{ color: "var(--coral)", fontWeight: 800 }}>Pick at least one thing the pet must have.</span>}
           {amountN < 0.1 && <span className="small" style={{ color: "var(--coral)", fontWeight: 800 }}>Wanted ads start at 0.1 NEAR.</span>}
-          <button type="button" className="kb-btn kb-btn--primary" style={{ alignSelf: "flex-start", fontSize: 18 }} onClick={post} disabled={!live || busy || !named || amountN < 0.1}>{!live ? "Wanted ads open with the new market" : busy ? "Posting…" : `Hold ${(amountN + 0.01 + feeN).toFixed(2)} NEAR and post the ad`}</button>
+          <button type="button" className="kb-btn kb-btn--primary" style={{ alignSelf: "flex-start", fontSize: 18 }} onClick={post} disabled={!live || busy || !named || amountN < 0.1}>{!live ? "The market didn't answer: reload in a minute" : busy ? "Posting…" : `Hold ${(amountN + 0.01 + feeN).toFixed(2)} NEAR and post the ad`}</button>
         </div>
         <aside className="ms-pet__side">
           <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>

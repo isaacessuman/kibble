@@ -194,7 +194,7 @@ export function ErrandsClient({ pet, sponsorLive = false }: { pet: Pet; sponsorL
         <div className="er-chips" aria-label="Errands to pick">
           {(data?.kinds ?? ERRANDS).map((k) => (
             <button key={k.kind} type="button" className="er-chip" onClick={() => fromChip(k.kind)} disabled={!isOwner || (!!k.needs && !data?.purse.v18) || phase === "preparing"}>
-              <b>{k.label}</b><small>{k.needs && !data?.purse.v18 ? <span className="er-soon">coming with pets v18</span> : k.hint}</small>
+              <b>{k.label}</b><small>{k.needs && !data?.purse.v18 ? <span className="er-soon">couldn&apos;t read this from NEAR just now</span> : k.hint}</small>
             </button>
           ))}
         </div>

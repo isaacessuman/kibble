@@ -105,13 +105,13 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
 
       {bargains.length > 0 && (
         <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div className="ms-head"><h2>Priced under the kibble inside</h2><span className="small muted">Buy one and you get more kibble than you pay.</span></div>
+          <div className="ms-head"><h2>Priced under the kibble inside</h2><span className="small muted">These pets hold more NEAR than their price. The kibble stays in the pet and pays for its thoughts.</span></div>
           {bargains.slice(0, 2).map((r) => (
             <div key={r.id} className="ms-bargain">
               <div className="ms-bargain__art"><div className="ms-stall__pet"><PetSprite src={stallArt(r.pet)} species={r.pet.species} mood={r.pet.mood} name={r.name} size="100%" /></div></div>
               <div style={{ flex: "1 1 280px", minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 30, lineHeight: 1.05 }}>{r.name}</span>
-                <span className="small muted">{cap(r.species)} · level {r.level} · {r.ageDays} days old</span>
+                <span className="small muted">{cap(r.species)} · level {r.level} · {r.ageDays} {r.ageDays === 1 ? "day" : "days"} old</span>
                 <span className="body">Holds <b className="ms-num">{fmt(r.bookN)} NEAR</b> of kibble. Listed at <b className="ms-num">{fmt(r.price ?? 0, 2)} NEAR</b>.</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
@@ -151,7 +151,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
       <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="ms-head"><h2>Wanted ads</h2><a href="/market/wanted" className="small kb-standalone" style={{ fontWeight: 800 }}>Post your own</a></div>
         {!live ? (
-          <p className="body muted">Wanted ads and offers on any pet open with the Kibble market contract. Until then, listed pets can be bought as before.</p>
+          <p className="body muted">The market contract didn&apos;t answer just now, so wanted ads and offers are paused. Reload in a minute.</p>
         ) : wanted.length === 0 ? (
           <p className="body muted">No wanted ads yet. Describe the pet you want: the first owner whose pet fits and who accepts sells it to you in one step.</p>
         ) : (

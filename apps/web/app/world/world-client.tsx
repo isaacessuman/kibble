@@ -49,6 +49,8 @@ const LANDMARK_LINE: Record<string, [string, string]> = {
 };
 type Say = { text: string; title?: string; who?: string; tag?: string };
 type Arcade = { kind: "dash"; score: number; left: number } | { kind: "lap"; at: number; time: number };
+/** A landmark's name after a verb: "Relight the Old Lighthouse". */
+const the = (name: string) => name.replace(/^The /, "the ");
 const POSTCARD_AT = new Set(["diner", "arena", "workshop", "market", "shelter", "lawn"]);
 const foundKey = (id: string) => `kibble.isles.found.${id}`;
 const loadFound = (id: string): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(foundKey(id)) ?? "[]"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
@@ -73,7 +75,7 @@ function Riddles({ onDone, onClose }: { onDone: () => void; onClose: () => void 
   const [n, setN] = useState(0), [wrong, setWrong] = useState(false), r = RIDDLES[n];
   return (
     <aside className="wd-panel">
-      <h2>The Riddle Stones</h2><p className="wd-fine">Stone {n + 1} of {RIDDLES.length}</p>
+      <h2>The Riddle Stones</h2><p className="wd-fine">Riddle {n + 1} of {RIDDLES.length}</p>
       <p className="wd-say">“{r.q}”</p>
       {wrong && <p className="wd-note">The stones say nothing. Try another.</p>}
       <div className="wd-row">
@@ -112,8 +114,8 @@ function Song({ onDone, onClose }: { onDone: () => void; onClose: () => void }) 
   };
   return (
     <aside className="wd-panel">
-      <h2>The Moonshell</h2><p className="wd-fine">Verse {round + 1} of {ROUNDS.length}</p>
-      <p>{listening ? "Listen…" : wrong ? "Not quite. Now your turn again." : "Your turn. Play it back."}</p>
+      <h2>The Moonshell Shrine</h2><p className="wd-fine">Verse {round + 1} of {ROUNDS.length}</p>
+      <p>{listening ? "Listen…" : wrong ? "Not quite. Your turn again." : "Your turn. Play it back."}</p>
       <div className="wd-shells">{NOTES.map((_, i) => <button key={i} aria-label={`Shell ${i + 1}`} disabled={listening} className={`wd-shell s${i}${lit === i ? " on" : ""}`} onClick={() => press(i)} />)}</div>
       <button className="wd-link" onClick={onClose}>Come back later</button>
     </aside>
@@ -150,13 +152,13 @@ function WorldMap({ api, onGo, onClose }: { api: WorldApi; onGo: (x: number, z: 
         <span className="wd-region" style={at(0, -9)}>Kibble Harbour</span>
         {ISLANDS.map((i) => <span key={i.id} className="wd-region" style={at(i.cx, i.cz - i.rz * 0.72)}>{i.name}</span>)}
         {DOORS.map((d) => <button key={d.place.id} className="wd-pin" title={d.place.name} aria-label={`Go to ${d.place.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.place.icon}</button>)}
-        {LANDMARKS.map((l) => <button key={l.id} className="wd-pin" title={l.name} aria-label={`Go to ${l.name}`} style={at(l.x, l.z)} onClick={() => onGo(l.x, l.z + l.r + 3)}>⭐</button>)}
+        {LANDMARKS.map((l) => <button key={l.id} className="wd-pin" title={l.name} aria-label={`Go to ${the(l.name)}`} style={at(l.x, l.z)} onClick={() => onGo(l.x, l.z + l.r + 3)}>⭐</button>)}
         {ways.docks.map((d) => <button key={d.id} className="wd-pin wd-pin--way" title={d.plane ? `Ferry and seaplane, ${d.name}` : `Ferry pier, ${d.name}`} aria-label={`Go to the ${d.plane ? "ferry and seaplane" : "ferry"} pier on ${d.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.plane ? "✈️" : "⛵"}</button>)}
         {ways.karts.map((k, i) => <button key={i} className="wd-pin wd-pin--kart" title="Go-kart" aria-label="Go to this go-kart" style={at(k.x, k.z)} onClick={() => onGo(k.sx, k.sz)}>🏎️</button>)}
         <button className="wd-pin wd-pin--race" title="The Kibble Grand Prix: go-kart racing" aria-label="Go to the go-kart race on Kartwheel Cay" style={at(PADDOCK.x, PADDOCK.z)} onClick={() => onGo(PADDOCK.x, PADDOCK.z + 2)}>🏁</button>
         <i className="wd-pin wd-pin--me" style={at(s.x, s.z)} aria-label="You are here" />
       </div>
-      <div className="wd-bigmap__foot"><span>⛵ ferry · ✈️ seaplane<i className="wd-legend-kart"> · 🏎️ go-kart</i> · ⭐ landmark · 🏁 kart race. Tap any to go there.</span><button className="wd-chip wd-chip--btn" onClick={onClose}>Close</button></div>
+      <div className="wd-bigmap__foot"><span>⛵ ferry · ✈️ seaplane<i className="wd-legend-kart"> · 🏎️ go-kart</i> · ⭐ landmark · 🏁 Grand Prix. Tap any to go there.</span><button className="wd-chip wd-chip--btn" onClick={onClose}>Close</button></div>
     </div>
   );
 }
@@ -220,11 +222,12 @@ function Travel({ phone, guiding, onShow, onStop, onMap, onRace, onClose }: { ph
     <aside className="wd-panel wd-travel">
       <h2>🧭 Getting around</h2>
       <ul className="wd-ways">
-        <li><b>🏎️ Go-karts</b><span>Parked beside the paths, under an orange sign. {phone ? "Tap the button" : "Press E"} beside one to hop in, then drive it the way you walk. Faster than running, fastest on a road.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("kart")}>Show me the nearest</button></li>
+        <li><b>🐾 On foot</b><span>{phone ? "Push the stick right out to run. ⤒ jumps. Drag the picture to look round." : "Hold Shift to run. Space jumps. Drag to look round, scroll to zoom."}</span></li>
+        <li><b>🏎️ Go-karts</b><span>Parked beside the paths, under an orange sign. {phone ? "Tap the button" : "Press E"} beside one to hop in, then drive it the way you walk. Faster than running on a road, about the same off it.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("kart")}>Show me the nearest</button></li>
         <li><b>⛵ Ferries</b><span>At every pier with a blue sign. Choose an island and the boat takes you there.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("ferry")}>Show me the nearest pier</button></li>
         <li><b>✈️ Seaplanes</b><span>At the piers signed Seaplane. Fly one yourself, or let it take you to another pier.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("plane")}>Show me the nearest</button></li>
         <li><b>🏁 The Kibble Grand Prix</b><span>Go-kart racing on Kartwheel Cay: against the house pets, or another player&apos;s pet if they say yes. Free, just for fun.</span><button className="wd-btn wd-btn--2" onClick={onRace}>Take me to the track</button></li>
-        <li><b>🗺️ The map</b><span>Tap the round map, then any place on it, to go straight there.</span><button className="wd-btn wd-btn--2" onClick={onMap}>Open the map</button></li>
+        <li><b>🗺️ The map</b><span>{phone ? "Tap" : "Click"} the round map, then any place on it, to go straight there.</span><button className="wd-btn wd-btn--2" onClick={onMap}>Open the map</button></li>
       </ul>
       {guiding && <button className="wd-link" onClick={onStop}>Stop showing the way</button>}
       <button className="wd-link" onClick={onClose}>Close</button>
@@ -237,7 +240,7 @@ function Consent({ busy, onYes, onNo }: { busy: boolean; onYes: () => void; onNo
     <aside className="wd-panel">
       <h2>Go online?</h2>
       <p>Other players online will see your pet&apos;s name, where it is, and your NEAR account name. Hold Talk and players near your pet hear you. Your microphone is only on while you hold it.</p>
-      <p className="wd-small">Your voice travels through LiveKit, our voice provider, and isn&apos;t recorded. Be kind, and keep personal details to yourself. You can mute or report anyone.</p>
+      <p className="wd-small">Your voice travels through LiveKit, our voice provider, and isn&apos;t recorded. Be kind, and keep personal details to yourself. You can mute or report anyone: three reports in a day keep a player offline for a day. Stand still for 15 minutes and you go offline.</p>
       <div className="wd-row" style={{ marginTop: 12 }}><button className="wd-btn" disabled={busy} onClick={onYes}>{busy ? "Joining…" : "Go online"}</button><button className="wd-btn wd-btn--2" onClick={onNo}>Not now</button></div>
     </aside>
   );
@@ -416,7 +419,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
       if (f.includes(nearLandmark.id)) return f;
       const next = [...f, nearLandmark.id];
       try { localStorage.setItem(foundKey(me.id), JSON.stringify(next)); } catch { /* just for this visit */ }
-      setLiveNote(`Found ${nearLandmark.name} (${next.length} of ${LANDMARKS.length})`); tone(880, 0.35);
+      setLiveNote(`Found ${the(nearLandmark.name)} (${next.length} of ${LANDMARKS.length})`); tone(880, 0.35);
       return next;
     });
   }, [nearLandmark, me]);
@@ -549,7 +552,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
       let d = await fetch("/api/world/story", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "claim", token, petId: mine.id }) }).then((r) => r.json() as Promise<{ granted?: boolean; error?: string }>);
       if (d.error && /hasn.t started/.test(d.error)) {
         await fetch("/api/world/story", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "begin", petId: mine.id }) });
-        d = { error: "The story is noted now. Try again in a few minutes." };
+        d = { error: "Your start is recorded now. Claim the frame in 3 minutes." };
       }
       if (!d.granted) throw new Error(d.error ?? "It didn't take. Try again in a moment.");
       try { localStorage.setItem(`kibble.isles.reward.${mine.id}`, "1"); } catch { /* it's on the NFT either way */ }
@@ -579,7 +582,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
       if (off()) { joined.leave(); return; }
       session.current = joined; setLive("on");
       try { localStorage.setItem("kibble.isles.live-ok", "1"); } catch { /* it asks again next visit */ }
-    } catch (e) { if (off()) return; setLive("off"); setLiveNote(e instanceof Error && !/^(could not|failed|websocket)/i.test(e.message) ? e.message : "Couldn't reach voice. Try again in a moment."); }
+    } catch (e) { if (off()) return; setLive("off"); setLiveNote(e instanceof Error && !/^(could not|failed|websocket)/i.test(e.message) ? e.message : "Couldn't go online. Try again in a moment."); }
   };
   const openLive = () => {
     if (live === "on") { setPanel(null); setShowTravel(false); setShowFeed(false); setPeople((v) => !v); return; }
@@ -872,8 +875,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     if (p.kind === "driving") return "Hop out";
     if (p.kind === "race") return "Race in the Kibble Grand Prix";
     const t = step?.trigger;
-    if (t && "landmark" in t && t.landmark === p.landmark.id) return t.kind === "relight" ? `Relight ${p.landmark.name}` : t.kind === "riddles" ? "Answer the stones" : "Sing with the shell";
-    return `Look at ${p.landmark.name}`;
+    if (t && "landmark" in t && t.landmark === p.landmark.id) return t.kind === "relight" ? `Relight ${the(p.landmark.name)}` : t.kind === "riddles" ? "Answer the stones" : "Sing with the shell";
+    return `Look at ${the(p.landmark.name)}`;
   };
 
   // the thumb stick
@@ -962,10 +965,11 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           ) : !narrating && arcade ? (
             <div className="wd-goal"><small>{arcade.kind === "dash" ? "Kibble Dash" : "Harbour Lap"}</small>{arcade.kind === "dash" ? `${arcade.score} kibble · ${Math.ceil(arcade.left)}s left` : `${arcade.time.toFixed(1)}s · next: ${LAP[arcade.at].name}`}<button className="wd-link wd-link--on" onClick={() => endGame(null)}>Stop</button></div>
           ) : !narrating && (goal ? (
-            <div className="wd-goal"><small>Chapter {step!.chapter} · {chapterOf(step!.chapter).title}</small>{goal}{state.driving && kartNote}{askMemory && <button className="wd-link wd-link--on" onClick={() => void loadBeat(step!.chapter, true)}>Let {mine?.name} tell it in its own words (one wallet signature)</button>}</div>
+            <div className="wd-goal"><small>Chapter {step!.chapter} · {chapterOf(step!.chapter).title}</small>{goal}{done.length === 0 && mine && <span className="wd-goal-note">Finish the story to earn the Lamplighter frame for {mine.name}&apos;s NFT.</span>}{state.driving && kartNote}{askMemory && <button className="wd-link wd-link--on" onClick={() => void loadBeat(step!.chapter, true)}>Let {mine?.name} tell it in its own words (one wallet signature)</button>}</div>
           ) : over && (
             <div className="wd-goal"><small>The Lamps of Kibble Harbour</small>Every lamp is lit.{state.driving && kartNote}
               {mine && (reward.state === "done" ? <span className="wd-goal-note">The Lamplighter frame is on {mine.name}&apos;s NFT. Wear it from the <Link href="/shop">Shop</Link>.</span> : <button className="wd-link wd-link--on" disabled={reward.state === "busy"} onClick={() => void claimReward()}>{reward.state === "busy" ? "Writing it to the NFT…" : "Claim the Lamplighter frame (free, stays on the NFT)"}</button>)}
+              {!mine && <span className="wd-goal-note"><Link href="/adopt">Adopt a pet</Link> to earn the Lamplighter frame.</span>}
               {reward.note && <span className="wd-goal-note">{reward.note}</span>}
               <button className="wd-link wd-link--on" onClick={again}>Play the story again</button></div>
           ))}
@@ -978,7 +982,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {liveNote && !narrating && <button className="wd-toast" onClick={() => setLiveNote(null)}>{liveNote}</button>}
           {!narrating && !game && !photo && !showMap && <Wayfinder api={api} />}
           {showTravel && !narrating && !game && !panel && <Travel phone={phone} guiding={guiding} onShow={showWay} onStop={() => { api.current?.guideTo(null); setGuiding(false); setShowTravel(false); }} onMap={() => { setShowTravel(false); setShowMap(true); }} onRace={() => { setShowTravel(false); api.current?.guideTo(null); setGuiding(false); api.current?.teleport(PADDOCK.x, PADDOCK.z + 2); }} onClose={() => setShowTravel(false)} />}
-          {tip && !liveNote && !narrating && !game && !arcade && !panel && !showTravel && !inArena && !inRoom && <button className="wd-toast wd-toast--tip" onClick={() => setTip(false)}><b>Quick ways round the islands</b>🏎️ go-karts under the orange signs · ⛵ ferries and ✈️ seaplanes at the piers · 🏁 go-kart racing on Kartwheel Cay · 🧭 shows the way to any of them</button>}
+          {tip && !liveNote && !narrating && !game && !arcade && !panel && !showTravel && !inArena && !inRoom && <button className="wd-toast wd-toast--tip" onClick={() => setTip(false)}><b>Quick ways round the islands</b>🏎️ go-karts under the orange signs · ⛵ ferries and ✈️ seaplanes at the piers · 🏁 go-kart racing on Kartwheel Cay · 🧭 shows the way to any of them · 📷 takes a photo · 📌 the notice board by the fountain has two free games</button>}
           {live === "on" && !narrating && !game && !feeding && !people && !panel && <button className={`wd-talk${micOn ? " on" : ""}`} aria-pressed={micOn} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}><span aria-hidden>🎙️</span>{micOn ? "Talking" : phone ? "Hold to talk" : "Hold T to talk"}</button>}
           {(live === "asking" || live === "joining") && !narrating && !game && <Consent busy={live === "joining"} onYes={() => void joinLive()} onNo={() => { joinNo.current++; setLive("off"); }} />}
           {people && live === "on" && !narrating && !game && <People list={livePlayers} reported={reported} onMute={muteLive} onReport={(id) => void reportLive(id)} onLeave={leaveLive} onClose={() => setPeople(false)} />}
@@ -1025,7 +1029,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
               <button className="wd-link" onClick={() => setPanel(null)}>Keep flying</button>
             </aside>
           )}
-          {panel?.kind === "board" && !narrating && !game && <NoticeBoard board={board} names={names} me={me as Pet | null} myPets={myPets} found={found.length} total={LANDMARKS.length} onGame={startGame} onCall={callPet} onBring={() => void openBring()} onClose={() => setPanel(null)} />}
+          {panel?.kind === "board" && !narrating && !game && <NoticeBoard board={board} names={names} me={me as Pet | null} myPets={myPets} found={found.length} total={LANDMARKS.length} onGame={startGame} onRace={() => { setPanel(null); api.current?.guideTo(null); setGuiding(false); api.current?.teleport(PADDOCK.x, PADDOCK.z + 2); }} onCall={callPet} onBring={() => void openBring()} onClose={() => setPanel(null)} />}
           {bring && wallet.account && <BringNft account={wallet.account} nfts={bring.nfts} busy={bring.busy} err={bring.err} onBring={(n) => void bringIn(n)} onClose={() => setBring(null)} />}
           {panel?.kind === "visitor" && !narrating && !game && <VisitorPanel v={panel.visitor} mine={panel.visitor.account === wallet.account} canReport={!!wallet.account} note={vnote} onLeave={() => void visitorAct({ action: "leave" })} onReport={() => void visitorAct({ action: "report", account: panel.visitor.account })} onClose={() => setPanel(null)} />}
           {feeding && <FeedSheet petId={feeding.id} petName={feeding.name} onClose={() => setFeeding(null)} onFed={() => { tone(784, 0.3); setHello("Thank you!"); }} />}
@@ -1038,7 +1042,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
               {!state.flying && <button className="wd-jump" onPointerDown={() => api.current?.jump()} aria-label="Jump">⤒</button>}
             </>
           ) : !phone && !narrating && !game && (
-            <p className="wd-keys">{state.driving ? "W and S to drive · A and D to steer · Shift to go faster · E to hop out" : "WASD to walk · Shift to run · Space to jump · drag to look · E to interact"}{live === "on" ? " · hold T to talk" : ""}</p>
+            <p className="wd-keys">{state.flying ? "W and S to climb and dive · A and D to turn · Shift to go faster · E for piers and landing" : state.sailing ? "Shift to go faster · drag to look" : state.driving ? "W and S to drive · A and D to steer · Shift to go faster · E to hop out" : "WASD to walk · Shift to run · Space to jump · drag to look · E to interact"}{live === "on" ? " · hold T to talk" : ""}</p>
           )}
           {narrating && (
             <button className="wd-say-box" onClick={next}>

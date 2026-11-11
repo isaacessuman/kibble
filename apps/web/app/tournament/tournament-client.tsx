@@ -112,7 +112,7 @@ export function YourPet({ seats, prices, marketId, pets, season }: { seats: stri
           <p className="tn2-you__line">isn&apos;t in this week&apos;s field. {season ? `${season}'s field was fixed when the season opened; the next one is picked from the highest-level pets not opted out.` : "The field is the eight highest-level pets that are awake, duel wins breaking ties."}</p>
         )}
         <div className="tn2-you__row">
-          {seat > 0 && <a href="#board" className="kb-btn kb-btn--primary">Watch Sunday at 10:00 UTC</a>}
+          {seat > 0 && <a href="#board" className="kb-btn kb-btn--primary">See the bracket · Sunday 10:00 UTC</a>}
           {seat > 0 && marketId && <span className="tn2-fine">You can&apos;t bet on a field your pet is in.</span>}
           {comp && (comp.inSeason ? (
             <span className="tn2-fine">{name} is in {season ?? "this season"}&apos;s field, so it plays every Sunday until the season ends.</span>

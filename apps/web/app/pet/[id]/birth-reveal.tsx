@@ -46,7 +46,7 @@ export function BirthReveal({ pet, parents }: { pet: Pet; parents: { id: string;
         </div>
         <div className="row" style={{ gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
           <Button onClick={() => ref.current?.close()}>Meet {pet.name}</Button>
-          <Button variant="secondary" href={`/card/${pet.id}`}>Share the birth</Button>
+          <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${pet.name} was just born on Kibble, a pet that pays for its own thoughts on @NEARProtocol:`)}&url=${encodeURIComponent(`https://playkibble.com/pet/${pet.id}`)}`}>Share the birth</Button>
         </div>
       </div>
     </dialog>

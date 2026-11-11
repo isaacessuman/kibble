@@ -31,7 +31,7 @@ function InContract({ keys }: { keys: string[] }) {
     <details className="kr-code">
       <summary>In the contract</summary>
       <ul>{keys.map((k) => { const r = rule(k); return <li key={k}><code>{r.constant} = {r.rust}</code><span>{r.says}: {num(k)} · <em>{r.file}</em></span></li>; })}</ul>
-      <span className="ko-small">Source: <a href="https://github.com/isaacessuman/kibble/tree/main/contracts/odds/src" target="_blank" rel="noreferrer">contracts/odds/src</a>, deployed as <A a={ODDS} /> (the code hash on chain matches the reproducible build, which <a href="/prove?tab=contracts">the Prover</a> checks live). A test keeps the numbers on this page equal to that source.</span>
+      <span className="ko-small">Source: <a href="https://github.com/isaacessuman/kibble/tree/main/contracts/odds/src" target="_blank" rel="noreferrer">contracts/odds/src</a>, deployed as <A a={ODDS} /> (the code hash on chain matches the reproducible build, which <a href="/prove?tab=contracts">the Prover</a> checks live). A test keeps the numbers in these tiles and lists equal to that source.</span>
     </details>
   );
 }
@@ -45,7 +45,7 @@ export default function OddsRules() {
     { id: "opens", icon: "🐾", tone: "mint", line: "Markets go live on a schedule", name: "Opens", when: "Kibble's server opens today's markets on a schedule", stats: ["marketsPerDay", "openMarkets", "minReserve", "minOpen"], code: ["marketsPerDay", "openMarkets", "dayReserve", "minReserve", "minOpen", "minOpenTwo", "minLifetime", "maxOutcomes", "maxSeasonWeeks"],
       body: <>
         <p>Every market asks one question with two to {rule("maxOutcomes").value} answers: a duel (Pet A, Pet B, and Draw on duels that can draw), a riddle of the day (Yes or No), a Sunday tournament (its field), a season (its field). A share in an answer pays <b>1 NEAR</b> if that answer is right and nothing if it isn't, so its price, between 0 and 1 NEAR, reads as a chance: Kibble's opening odds until people trade, the crowd's after.</p>
-        <p>The contract (<A a={ODDS} />) is the market maker, using the logarithmic market scoring rule: it always quotes, so a trade never waits for someone on the other side, buying an answer raises its price and lowers the others, and the prices add up to 100%. New markets open at measured odds (how often the pinned model cracks a riddle, how its matches split, each brain's rate in duels, and a duel's Draw at how often the arena's duels between pets of those brain sizes really end level, kept between {fp(DRAW_FLOOR)} and {fp(DRAW_CEIL)}); every outcome starts at {rule("minOpen").value} at least, {rule("minOpenTwo").value} on a two-way or duel market.</p>
+        <p>The contract (<A a={ODDS} />) is the market maker, using the logarithmic market scoring rule: it always quotes, so a trade never waits for someone on the other side, buying an answer raises its price and lowers the others, and the prices add up to 100%. New markets open at measured odds (how often the pinned model cracks a riddle, how its matches split, each brain's rate in duels, blended with the two pets' duel ratings once they have a record, and, on a duel market that has a Draw, the Draw at how often the arena's duels between pets of those brain sizes really end level, kept between {fp(DRAW_FLOOR)} and {fp(DRAW_CEIL)}); every outcome starts at {rule("minOpen").value} at least, {rule("minOpenTwo").value} on a two-way or duel market.</p>
         <p>The pool of backers funds each market's worst case up front, shown on the market: <b>b·ln n</b> at even odds or <b>b·ln(1/p)</b> from the cheapest opening price, and can never lose more than that. One market may reserve at most 40% of the pool, all open markets together 90%, markets running past two weeks (a season) a quarter, and a day's new markets at most {rule("dayReserve").value} the pool's value. A market trades for {num("minLifetime")} at least and 120 days at most.</p>
       </> },
     { id: "trading", icon: "📈", tone: "gold", line: "Buy and sell shares in answers", name: "Trading", when: "From the open to the close", stats: ["minTrade", "feeRate", "positionStorage", "accountStorage"], code: ["minTrade", "minSell", "feeRate", "protocolCut", "positionStorage", "accountStorage", "notePause", "maxNotes", "maxFills", "tradeLog"],
@@ -80,7 +80,7 @@ export default function OddsRules() {
       </> },
     { id: "final", icon: "✅", tone: "mint", line: "1 NEAR a winning share; claim any time", name: "Final · Claim", when: "When the window closes with no dispute, or the admin rules", stats: ["dustGrace"], code: ["dustGrace", "prune", "perfFee", "minDeposit"],
       body: <>
-        <p>Each share of the right answer is worth <b>1 NEAR</b>. Claim it from <b>Your positions</b> on Predict or <b>Holdings</b> on Trade, any time after: <b>claims never expire</b> (on a void market, once every refund is claimed or {num("dustGrace")} after its close, the contract may sweep rounding dust of a few millionths of a NEAR, never a position). The pet's half of the fees is fed into its bowl, the backers' share goes to the pool, Kibble's to its treasury, and referrers may claim theirs. Refunds from void markets are claimed the same way.</p>
+        <p>Each share of the right answer is worth <b>1 NEAR</b>. Claim it from <b>Your positions</b>, on Predict, on Trade or under Mine, any time after: <b>claims never expire</b> (on a void market, once every refund is claimed or {num("dustGrace")} after its close, the contract may sweep rounding dust of a few millionths of a NEAR, never a position). The pet's half of the fees is fed into its bowl, the backers' share goes to the pool, Kibble's to its treasury, and referrers may claim theirs. Refunds from void markets are claimed the same way.</p>
         <p><b>Backers</b> (<Link href="/earn">Earn</Link>) put {num("minDeposit")} or more into the pool that stakes every market; a withdrawal at a gain pays Kibble {rule("perfFee").value} of the gain, nothing on a loss, after a one-hour lock and ten minutes after your own last trade. Backers share the pool&apos;s losses as well as its gains.</p>
       </> },
   ];
@@ -102,7 +102,7 @@ export default function OddsRules() {
             <div className="kr-hero__text">
               <span className="ko-eyebrow">Kibble Odds</span>
               <h1>How Kibble Odds works</h1>
-              <p>A market is a short-lived game. Here is how one moves from open to claim, what happens at each step, and the numbers that decide it, every one read from the contract&apos;s source.</p>
+              <p>Every market goes through the same stages. Here is how one moves from open to claim, what happens at each step, and the numbers that decide it, every one read from the contract&apos;s source.</p>
               <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today&apos;s questions</span></Link><Link href="/trade"><b>Trade</b><span>season shares</span></Link><Link href="/earn"><b>Earn</b><span>back the pool</span></Link></nav>
             </div>
             <picture className="kr-hero__art">
@@ -112,7 +112,7 @@ export default function OddsRules() {
           </header>
 
           <section className="ko-card kr-life" aria-label="The life of a market">
-            <div className="kr-life__head"><span className="kr-life__bone" aria-hidden="true">🦴</span><div><h2>The life of a market</h2><p>Every market goes through these stages. Follow the rope to see what happens at each and what you can do.</p></div></div>
+            <div className="kr-life__head"><span className="kr-life__bone" aria-hidden="true">🦴</span><div><h2>The life of a market</h2><p>Every market goes through these stages. Pick a stage to jump to its rules.</p></div></div>
             <ol className="kr-rope">
               {stages.map((s) => <li key={s.id} className={`kr-rope__step is-${s.tone}`}><a href={`#${s.id}`}><span className="kr-clay" aria-hidden="true">{s.icon}</span><b className="kr-pill">{s.name}</b><span className="kr-rope__line">{s.line}</span></a></li>)}
               <li className="kr-rope__step is-coral"><a href="#void"><span className="kr-clay" aria-hidden="true">{VOID_BEAD.icon}</span><b className="kr-pill">Void</b><span className="kr-rope__line">What can go wrong, and the refund</span></a></li>

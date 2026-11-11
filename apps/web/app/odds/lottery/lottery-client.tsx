@@ -199,7 +199,7 @@ function Buy({ week, pets, pick, onPick, open, opening = false, contract, wallet
       </div>
       <div className="lt-quick" role="group" aria-label="Quick amounts">{[1, 5, 10].map((q) => <button key={q} type="button" aria-pressed={n === q} onClick={() => { setTyped(null); setN(q); }}>{q}</button>)}</div>
       <div className="lt-total"><span>Total</span><b>Pay {near(cost)} NEAR</b></div>
-      <p className="lt-est">If {p?.name ?? "this pet"} is drawn, about <b>{near(est)} NEAR</b> back, if nobody else buys on it. More tickets on it share the same pot.</p>
+      <p className="lt-est">{p?.name ?? "This pet"} has the same chance of being drawn as every other pet. If it is, about <b>{near(est)} NEAR</b> back, if nobody else buys on it; more tickets on it share the same pot. If it isn&apos;t, the tickets pay nothing. Tickets can&apos;t be sold back or refunded.</p>
       <button type="button" className="kb-btn kb-btn--primary lt-go" onClick={() => void buy()} disabled={busy || !open}>{opening ? "Tickets sell in a moment" : !open ? "Sales are closed" : busy ? "Confirm in your wallet…" : wallet.account ? `Buy ${n} ticket${n === 1 ? "" : "s"}` : "Connect a wallet to buy"}</button>
       {msg && <p className={msg.tone === "bad" ? "lt-small lt-err" : "lt-small lt-ok"} role="status">{msg.text}</p>}
       <p className="lt-small lt-muted">Paid straight to <a href={`${EX}/address/${contract}`} target="_blank" rel="noreferrer">{contract}</a>, which holds the pot. The pot goes only to winners, or rolls over; the {FEE}% fee goes only to Kibble&apos;s treasury.</p>
@@ -358,7 +358,7 @@ function Rules() {
         <li><b>The drawn pet&apos;s tickets</b> share {POT}% of the week&apos;s sales, plus any rollover, equally per ticket. {FEE}% of every week&apos;s sales is Kibble&apos;s fee, fixed in the contract and taken at every draw. Nobody on the drawn pet: the whole prize rolls into next week&apos;s pot, with no second fee on it (rounding dust rolls over too).</li>
         <li><b>Winners are paid</b> by Kibble&apos;s server within the hour of the draw, straight to their wallets; any winner can also claim from this page sooner.</li>
       </ol>
-      <p className="lt-small lt-muted">Can it be rigged? The pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners. The admin can change only the price and the draw delay of weeks not yet open, and where the fee goes; like the other contracts, this one can still be upgraded by its full-access key. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose.</p>
+      <p className="lt-small lt-muted">What stops rigging: the pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners. The admin can change only the price and the draw delay of weeks not yet open, and where the fee goes; like the other contracts, this one can still be upgraded by its full-access key. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose. 18+, and only where this is legal for you.</p>
     </section>
   );
 }

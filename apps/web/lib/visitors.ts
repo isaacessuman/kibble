@@ -88,7 +88,7 @@ export async function arrive(account: string, contract: string, tokenId: string)
   const line = await greet(nft).catch(() => null);
   return withDoc(async (all) => {
     const items = all.filter((v) => v.account !== account);
-    if (items.length >= MAX_VISITORS) throw new Error("The boardwalk is full today; try again tomorrow");
+    if (items.length >= MAX_VISITORS) throw new Error("The town is full of visitors today. Try again tomorrow.");
     const v: Visitor = { ...nft, account, at: Date.now(), line };
     return { items: [...items, v], out: v };
   });

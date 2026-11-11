@@ -73,7 +73,7 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
   room.on(RoomEvent.Disconnected, (reason?: number) => {
     if (ended) return;
     stop();
-    ev.onEnded(reason === DisconnectReason.DUPLICATE_IDENTITY ? "You went online in another tab, so this one left." : reason === DisconnectReason.PARTICIPANT_REMOVED ? "Several players reported you, so you're off voice for a day." : "The connection dropped, so you're offline now.");
+    ev.onEnded(reason === DisconnectReason.DUPLICATE_IDENTITY ? "You went online in another tab, so this one left." : reason === DisconnectReason.PARTICIPANT_REMOVED ? "Several players reported you, so you're offline for a day." : "The connection dropped, so you're offline now.");
   });
 
   try { await room.connect(url, token, { autoSubscribe: false }); } catch (e) { stop(); await room.disconnect().catch(() => undefined); throw e; }
@@ -137,7 +137,7 @@ export async function goLive(url: string, token: string, api: WorldApi, ev: Live
   timers.push(window.setInterval(() => {
     const now = Date.now();
     if (wanted && now - heldSince > MAX_TALK_MS) talk(false);
-    if (now - lastActive > IDLE_MS) { leave(); ev.onEnded("You went offline after 15 quiet minutes."); }
+    if (now - lastActive > IDLE_MS) { leave(); ev.onEnded("You stood still for 15 minutes, so you're offline now."); }
   }, 1000));
 
   players();

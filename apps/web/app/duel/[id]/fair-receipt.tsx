@@ -113,7 +113,7 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
         {row({ k: "settled", label: "Paid by arena.kibble.near", value: t.tx ? `tx ${short(t.tx)}` : "on chain", href: t.tx ? `https://nearblocks.io/txns/${t.tx}` : `https://nearblocks.io/address/${ARENA}`, ext: true })}
       </div>
       <div className="sp-rc-foot">
-        <span className="sp-rc-stamp">{checks ? (allOk ? `All ${signedCount} signatures and the riddle draws listed check against the arena` : "Something didn't check · see the ✗ lines") : "No one at Kibble can change a line"}</span>
+        <span className="sp-rc-stamp">{checks ? (allOk ? `All ${signedCount} signatures and the riddle draws listed check against the arena` : "Something didn't check · see the ✗ lines") : "Change a line and its check fails"}</span>
         <div className="sp-rc-actions">
           <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" onClick={run} disabled={busy}>{busy ? "Checking on NEAR…" : checks ? "Check again" : "Check it in my browser"}</button>
           <a className="kb-btn kb-btn--secondary kb-btn--sm" href={`/duel/${duelId}/proof`}>How this duel was decided →</a>
@@ -121,7 +121,7 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
           <a className="kb-btn kb-btn--ghost kb-btn--sm" href={`https://nearblocks.io/address/${ARENA}`} target="_blank" rel="noreferrer">The arena contract ↗</a>
         </div>
         {err && <span className="sp-rc-err">{err}</span>}
-        <span className="sp-rc-fine">Tap any line to see what it proves. The signatures and riddle draws are checked in your browser against NEAR itself; the hardware line is Kibble&apos;s server check.</span>
+        <span className="sp-rc-fine">Tap any line to see what it proves. The signatures and riddle draws are checked in your browser against NEAR itself; the hardware line is Kibble&apos;s server check. The arena clears a duel&apos;s record 30 days after it ends; to keep this proof, save the raw proof file before then.</span>
       </div>
     </section>
   );

@@ -106,7 +106,7 @@ export function FeedPanel({ feed, onClose }: { feed: TownFeed | null; onClose: (
   return (
     <div className="wd-panel" role="dialog" aria-label="What just happened on NEAR">
       <h2>📡 Just now on NEAR</h2>
-      <p>Real duels and adoptions from the Kibble contracts, as they happen. Each one sets off fireworks over its place in town.</p>
+      <p>Duels and adoptions from the Kibble contracts in the last day. A new one sets off fireworks: over the Arena for a duel, the Shelter for an adoption.</p>
       <div className="wd-list">
         {!feed && <div className="wd-item wd-item--plain"><b>Reading the chain…</b><span>A moment.</span></div>}
         {feed && list.length === 0 && <div className="wd-item wd-item--plain"><b>Quiet for now</b><span>Nothing on chain in the last day yet.</span></div>}

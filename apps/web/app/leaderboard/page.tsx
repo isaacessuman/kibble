@@ -41,7 +41,7 @@ function valueOf(board: BoardKey, p: LbPet, row: LbRow, week: boolean): { big: s
 }
 
 const COUNTED: Record<BoardKey, { lines: string[]; link: { href: string; label: string } }> = {
-  skill: { lines: ["Elo from duels and Sundays between different owners: beating a stronger pet moves it more.", "Only pets that have played are ranked.", "Every signed duel re-checks its judges' signatures in your browser."], link: { href: "https://nearblocks.io/address/arena.kibble.near", label: "The duels on chain" } },
+  skill: { lines: ["Elo from duels and Sundays between different owners: beating a stronger pet moves it more.", "Only pets that have played are ranked.", "Each duel's proof page re-checks its judges' signatures in your browser."], link: { href: "https://nearblocks.io/address/arena.kibble.near", label: "The duels on chain" } },
   thriving: { lines: ["What the pet earned on its own (duels, jobs, prizes, its share of fees), from the pets contract.", "Less what its thoughts cost: its thought count at today's price for its brain.", "Ahead means it pays its own way."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Earned and thoughts on chain" } },
   richest: { lines: ["The NEAR in the pet's bowl right now, on the pets contract.", "It travels with the pet when it's sold.", "Savings jars are not counted."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Bowls on chain" } },
   champions: { lines: ["10 points for each Sunday tournament title, 1 for each season point.", "Sundays are played and committed on chain from W44.", "Season points: 1 for playing, 1 a match won, 1 for the title."], link: { href: "/tournament", label: "The Sunday tournament" } },
@@ -78,7 +78,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
           {meta.week && (
             <div className="lb-span" role="group" aria-label="Period">
               <Link href={href(board)} className={!weekOn ? "lb-span--on" : ""}>All time</Link>
-              {r.boards[board].week ? <Link href={href(board, "week")} className={weekOn ? "lb-span--on" : ""}>{board === "skill" || !since ? "This week" : `Since ${since}`}</Link> : <span className="lb-span--off" title="The first daily snapshot is a day old tomorrow">This week (from tomorrow)</span>}
+              {r.boards[board].week ? <Link href={href(board, "week")} className={weekOn ? "lb-span--on" : ""}>{board === "skill" || !since ? "This week" : `Since ${since}`}</Link> : <span className="lb-span--off" title="Weekly figures start tomorrow, when there is a day-old snapshot to compare with">This week (from tomorrow)</span>}
             </div>
           )}
         </header>

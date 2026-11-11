@@ -14,7 +14,7 @@ export default function NotFound() {
           <p className="body-lg muted" style={{ margin: 0 }}>There is no pet, duel or page at this address. It may have a different number, or it may not have been born yet.</p>
           <div className="row" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
             <Link className="kb-btn kb-btn--primary kb-btn--lg" href="/">Back to Kibble</Link>
-            <Link className="kb-btn kb-btn--secondary kb-btn--lg" href="/town">Meet the pets</Link>
+            <Link className="kb-btn kb-btn--secondary kb-btn--lg" href="/town">Walk Kibble Town</Link>
           </div>
         </div>
       </main>

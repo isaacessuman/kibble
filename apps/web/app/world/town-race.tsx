@@ -47,11 +47,11 @@ export function RaceCard({ house, phone, online, canLive, asks, gathering, onAsk
         <span>Pace</span>
         <div className="wd-seg">{LEVELS.map((l, i) => <button key={l.name} className={i === s.level ? "on" : ""} aria-pressed={i === s.level} title={l.note} onClick={() => set({ level: i as Level })}>{cups[i] ? "🏆 " : ""}{l.name}</button>)}</div>
       </div>
-      <label className="wd-race-check"><input type="checkbox" checked={s.assist} onChange={(e) => set({ assist: e.target.checked })} /> Steering help <small>keeps you on the road; the last stage of drift boost needs it off</small></label>
+      <label className="wd-race-check"><input type="checkbox" checked={s.assist} onChange={(e) => set({ assist: e.target.checked })} /> Steering help <small>nudges you back when you run wide; the last stage of drift boost needs it off</small></label>
       <div className="wd-race-field">
         <small>On the grid with you</small>
         <div>{field.map((p) => <span key={p.id} className={guests.some((g) => g.pet.id === p.id) ? "guest" : ""}>{guests.some((g) => g.pet.id === p.id && g.drives) ? "🎮 " : ""}{p.name}</span>)}{house.length > count - guests.length && <button className="wd-link" onClick={() => setDeal((d) => d + 1)}>Shuffle</button>}</div>
-        <small className="wd-race-note">House pets are driven by the computer and race straight away.</small>
+        <small className="wd-race-note">House pets are the town's own: the computer drives them, and they race straight away.</small>
       </div>
       <div className="wd-race-ask">
         <small>Race another player&apos;s pet</small>
@@ -59,11 +59,11 @@ export function RaceCard({ house, phone, online, canLive, asks, gathering, onAsk
           : online === null ? <p className="wd-race-fine">Go online (top right) to ask players who are in town. A pet with an owner only races if its owner says yes.</p>
           : online.length === 0 ? <p className="wd-race-fine">Nobody else is online in town right now.</p>
             : <ul>{online.map((g) => { const a = asks[g.pet.id]; return (<li key={g.pet.id}><span><b>{g.pet.name}</b></span>{a === "live" ? <em className="yes">🎮 Said yes · driving it themselves</em> : a === "yes" ? <em className="yes">Said yes · the computer drives</em> : a === "asking" ? <em>Asked… waiting for an answer</em> : <><button className="wd-btn wd-btn--2" onClick={() => onAsk(g)}>{a ? "Ask again" : "Ask to race"}</button>{a === "no" && <em>Said no</em>}{a === "quiet" && <em>Didn&apos;t answer</em>}</>}</li>); })}</ul>}
-        {online !== null && online.length > 0 && <small className="wd-race-note">Their owner has to say yes (good for 15 minutes), and chooses: race you live at the wheel of their own pet (🎮), or let the computer drive it while they carry on.</small>}
+        {online !== null && online.length > 0 && <small className="wd-race-note">Their owner has to say yes. A yes lasts 15 minutes. They drive their own pet (🎮), or let the computer drive it and carry on.</small>}
       </div>
       {best !== null && <p className="wd-race-fine">Your best over {s.laps} laps at {LEVELS[s.level].name}: <b>{clock(best)}</b></p>}
       <div className="wd-row"><button className="wd-btn" disabled={gathering} onClick={() => onStart({ ...s, rivals: count }, field, guests.filter((g) => field.some((p) => p.id === g.pet.id)))}>{gathering ? "Calling the drivers to the grid…" : "Start the race"}</button><button className="wd-btn wd-btn--2" onClick={onClose}>Not now</button></div>
-      <p className="wd-race-keys">{phone ? "The kart goes by itself. Steer with the stick, hold Drift through a bend and let go for a boost, tap the treat to use it." : "W to go, A and D to steer, S to brake. Hold Space through a bend to drift, let go for a boost. E uses what you pick up."}</p>
+      <p className="wd-race-keys">{phone ? "The kart goes by itself: pull the stick back to brake. Steer with the stick, hold Drift through a bend and let go for a boost, tap the treat to use it." : "W to go, A and D to steer, S to brake. Hold Space through a bend to drift, let go for a boost. E uses what you pick up."}</p>
     </aside>
   );
 }
@@ -101,7 +101,7 @@ export function RaceHud({ api, sink, phone, setup, guests, sound, hum, live, hos
   sound: (freq: number, len?: number, type?: OscillatorType, vol?: number) => void; /** whether the engine is heard (it goes quiet with the music) */ hum: boolean;
   /** other players are driving in it; whether this player called it; and who drives each kart (by its id in the race) */ live: boolean; host: boolean; kinds: Record<string, "house" | "player" | "proxy">; /** something to say as it starts (a driver who couldn't come) */ note: string | null; /** once, when everyone is home: who came where */ onOver: (order: RaceView["order"]) => void; onAgain: () => void; onSetup: () => void; onLeave: () => void;
 }) {
-  const [v, setV] = useState<RaceView | null>(null), [flash, setFlash] = useState<Flash | null>(null), [count, setCount] = useState<string | null>(null), [record, setRecord] = useState<"time" | "cup" | null>(null), [hint, setHint] = useState(() => !read("drifted", false));
+  const [v, setV] = useState<RaceView | null>(null), [flash, setFlash] = useState<Flash | null>(null), [count, setCount] = useState<string | null>(null), [record, setRecord] = useState<"time" | "cup" | null>(null), [won, setWon] = useState<number[]>([0, 0, 0]), [hint, setHint] = useState(() => !read("drifted", false));
   const saved = useRef(false), was = useRef(0), told = useRef(false);
   useEngine(hum && !!v && v.state !== "done" && v.time === null, Math.round((v?.speed ?? 0) * 40) / 40, (v?.boost ?? 0) > 0);
   useEffect(() => { if (v?.state === "done" && !told.current) { told.current = true; onOver(v.order); } }, [v, onOver]);
@@ -139,7 +139,7 @@ export function RaceHud({ api, sink, phone, setup, guests, sound, hum, live, hos
     const old = read<number | null>(bestKey(setup), null), cups = read<number[]>("cups", [0, 0, 0]); let got: "time" | "cup" | null = null;
     if (old === null || v.time < old) { write(bestKey(setup), +v.time.toFixed(2)); if (old !== null) got = "time"; }
     if (v.place === 1) { if (!cups[setup.level]) got = "cup"; cups[setup.level] = (cups[setup.level] ?? 0) + 1; write("cups", cups); }
-    setRecord(got);
+    setWon(cups); setRecord(got);
   }, [v, setup]);
   if (!v) return null;
   const done = v.state === "done", me = v.order.find((r) => r.you), win = v.order[0], stageInk = ["#ffffff", "#5fc8ff", "#ffa23c", "#ff5fd0"][v.stage];
@@ -157,7 +157,7 @@ export function RaceHud({ api, sink, phone, setup, guests, sound, hum, live, hos
         {(v.drifting || v.boost > 0) && <div className="wd-race-drift" style={{ ["--ink" as string]: v.boost > 0 && !v.drifting ? "#ffb347" : stageInk }}><i style={{ width: `${Math.round((v.drifting ? (v.stage + v.charge) / 3 : Math.min(1, v.boost / 2.3)) * 100)}%` }} /></div>}
         {phone && <button className="wd-race-driftbtn" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); api.current?.race.drift(true); }} onPointerUp={() => api.current?.race.drift(false)} onPointerCancel={() => api.current?.race.drift(false)} onContextMenu={(e) => e.preventDefault()}>Drift</button>}
         {count && <div className={`wd-race-count${count === "GO!" ? " go" : ""}`} key={count}>{count}</div>}
-        {v.state === "count" && v.t > -3.2 && v.t < -1.2 && <div className="wd-race-tip">{note ? <>{note}<br /></> : null}{phone ? "It goes by itself on green. Push the stick forward just as the last light comes on for a flying start" : "Press W just as the last light comes on for a flying start"}</div>}
+        {v.state === "count" && v.t > -3.2 && v.t < -1.2 && <div className="wd-race-tip">{note ? <>{note}<br /></> : null}{phone ? "It goes by itself on green. Push the stick forward just after the last light comes on for a flying start. Too early and you spin" : "Press W just after the last light comes on for a flying start. Hold it too early and you spin"}</div>}
         {v.wrong && <div className="wd-race-flash bad">Wrong way!</div>}
         {!v.wrong && flash && <div className={`wd-race-flash ${flash.tone}`} key={flash.text + flash.until}>{flash.text}</div>}
         {hint && v.state === "run" && v.t > 5 && v.t < 24 && !v.drifting && v.time === null && <div className="wd-race-tip">{phone ? "Hold Drift" : "Hold Space"} while turning through a bend, then let go for a boost</div>}
@@ -167,7 +167,7 @@ export function RaceHud({ api, sink, phone, setup, guests, sound, hum, live, hos
       {done && me && (
         <aside className="wd-panel wd-raceend" aria-label="The result">
           <h2>{me.place === 1 ? "🏆 You won the Kibble Grand Prix!" : me.place <= 3 ? `${me.place === 2 ? "🥈" : "🥉"} ${me.place}${nth(me.place)} place` : `${me.place}${nth(me.place)} of ${v.of}`}</h2>
-          {record === "cup" && <p className="wd-race-new">A cup for winning at {LEVELS[setup.level].name} pace{setup.level < 2 ? `. Next: ${LEVELS[setup.level + 1].name}.` : ". That's all three."}</p>}
+          {record === "cup" && <p className="wd-race-new">A cup for winning at {LEVELS[setup.level].name} pace{won.every(Boolean) ? ". That's all three paces." : setup.level < 2 && !won[setup.level + 1] ? `. Next: ${LEVELS[setup.level + 1].name}.` : "."}</p>}
           {record === "time" && <p className="wd-race-new">A new best time for you.</p>}
           <ol className="wd-race-table">{v.order.map((r) => (
             <li key={r.id} className={r.you ? "you" : ""}><i>{r.place}</i><span>{kinds[r.id] === "player" && !r.you ? "🎮 " : ""}{r.name}{r.left ? <small> · left the race</small> : kinds[r.id] === "proxy" || (!live && guests.some((g) => g.pet.name === r.name) && !r.you) ? <small> · its owner said yes</small> : null}</span><b>{r.time !== null ? clock(r.time) : "–"}</b><em>{r.time !== null && win?.time != null && r.place > 1 ? `+${(r.time - win.time).toFixed(2)}` : ""}</em></li>

@@ -143,7 +143,7 @@ export function JudgesTour({ stops, tracks }: { stops: Stop[]; tracks: Track[] }
             ))}
           </ol>
           <p className="small jd-lights__claim" aria-live="polite">
-            {picked ? <><b>{picked.label}.</b> {picked.claim}{picked.where ? <> Also: {picked.where}.</> : null}</> : "Every stop proves something; a track narrows it to the ones its judges care about."}
+            {picked ? <><b>{picked.label}.</b> {picked.claim}{picked.where ? <> Also: {picked.where}.</> : null}</> : "Each stop has one thing to do and one thing to check. Pick a track to light the stops that answer its brief."}
           </p>
           <Brief track={picked} />
         </div>

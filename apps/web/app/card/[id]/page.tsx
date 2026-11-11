@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Badge, Button, Nav } from "@/components/kibble";
 import { livePet } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
@@ -33,7 +33,9 @@ export default async function Card({ params, searchParams }: Props) {
   const { m } = await searchParams;
   if (!validPetId(id)) notFound();
   const [pet, quote] = await Promise.all([livePet(id), quoteFor(id, typeof m === "string" ? m : null)]);
-  if (!pet || !quote) notFound();
+  if (!pet) notFound();
+  // a pet with nothing shareable yet (no line said in town, none shared by its owner) has no card: its page instead of a dead end
+  if (!quote) redirect(`/pet/${id}`);
   const query = quote.chatId ? `?m=${encodeURIComponent(quote.chatId)}` : "";
   const image = `/api/card/${id}${query}`;
   const link = `${SITE}/card/${id}${query}`;
@@ -75,7 +77,7 @@ export default async function Card({ params, searchParams }: Props) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={renderFor(pet)} alt="" width={56} height={56} style={{ borderRadius: 12 }} />
             <span className="title">Get your own</span>
-            <span className="small muted">Adopt with a NEAR wallet or Telegram Stars, or free with an adoption code. A new pet usually gets a welcome riddle duel from Judge.</span>
+            <span className="small muted">Adopt with a NEAR wallet, coins from another chain or Telegram Stars, or free as a guest. A new pet usually gets a welcome riddle duel from Judge.</span>
             <Button size="sm" href="/adopt">Adopt a pet</Button>
           </div>
         </section>

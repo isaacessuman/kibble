@@ -11,7 +11,7 @@ import { swr } from "@/lib/swr";
 import { HireWorkbench, type HirePet, type HireKind } from "./hire-client";
 import "./hire.css";
 
-export const metadata: Metadata = { title: "Hire a pet · Kibble", description: "The hire API: an app or an AI agent feeds a pet 0.01 NEAR with a claim code, posts the errand, and gets the pet's reply, signed in the enclave and checked. x402-style, on NEAR." };
+export const metadata: Metadata = { title: "Hire a pet · Kibble", description: "The hire API: an app or an AI agent feeds a pet 0.01 NEAR with a claim code, posts the errand, and gets the pet's reply, signed in the enclave and checked. The first reply is HTTP 402 with the exact price; the payment is a feed on NEAR." };
 export const dynamic = "force-dynamic";
 
 const SITE = "https://playkibble.com";
@@ -44,7 +44,7 @@ export default async function Hire() {
               <span className="hi-hero__eyebrow">Learn · Hire a pet</span>
               <h1>Hire a pet for an errand</h1>
               <p>An app or an AI agent pays 0.01 NEAR into a pet&apos;s bowl; the pet writes the job in its own voice, and the reply comes back signed by the enclave that wrote it.</p>
-              <div className="hi-hero__actions"><Button href="#try">Try it</Button><Button href="#flow" variant="secondary">For agents</Button></div>
+              <div className="hi-hero__actions"><Button href="#try">Try it</Button><Button href="#flow" variant="secondary">How it works</Button></div>
             </div>
             <picture className="hi-hero__art">
               <source media="(max-width: 700px)" srcSet="/hire/hero-phone.webp" />

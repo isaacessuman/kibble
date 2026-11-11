@@ -20,6 +20,16 @@ RHEA Finance (7 Nov, alongside NEAR Intents, never instead of it): the Earn page
 
 Every deployed code hash is in docs/releases.json; `pnpm verify` checks them against mainnet.
 
+## Kibble Town (the 3D town, https://playkibble.com/town)
+
+A harbour and ten islands drawn in the browser (three.js on WebGL 2), walked as your pet on a phone or a laptop. Every door
+opens the page it stands for (arena, market, shop, Kibble Odds and the rest). There are go-karts to drive, ferries and
+seaplanes between the islands, rooms to walk into, a story ("The Lamps of Kibble Harbour"), two arcade games on the notice
+board, a photo mode, and optional live voice with other players. On Kartwheel Cay the Kibble Grand Prix is a go-kart race
+against the house pets or, with their owner's yes, other players' pets. The town and the race are free: nothing is staked
+or charged, race times are kept only in the player's browser, and finishing the story earns the pet one cosmetic frame
+(Lamplighter). The older painted map is still at https://playkibble.com/town/painted.
+
 ## Start here
 
 - [Judges' tour, 14 stops](https://playkibble.com/judges)

@@ -430,7 +430,7 @@ function Listings({ mine, fees, onChanged, onError }: { mine: Mine[] | null; fee
                   <span className="small br-own__why">{blocked}</span>
                 ) : (
                   <>
-                    {asleep && <span className="small br-own__why">Asleep: feed it to change the fee or take the listing down.</span>}
+                    {asleep && <span className="small br-own__why">Asleep: feed it to change the fee.</span>}
                     {!asleep && <label className="br-own__fee">
                       <span className="small muted">Fee</span>
                       <input className="input num" inputMode="decimal" value={draft[p.id] ?? (fee ? nearStr(fee) : "0.05")} onChange={(e) => setDraft((d) => ({ ...d, [p.id]: e.target.value }))} aria-label={`${p.name}'s fee in NEAR`} />

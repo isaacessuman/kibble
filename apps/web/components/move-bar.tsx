@@ -34,7 +34,7 @@ export function MoveBar() {
       {state === "done" ? (
         <span className="kb-inst__txt"><b>{names} moved.</b> They&apos;re waiting at playkibble.com, in the tab that just opened.</span>
       ) : (
-        <span className="kb-inst__txt"><b>Kibble lives at playkibble.com now.</b> {state === "blocked" ? "Your browser blocked the new tab: allow pop-ups for this site, then tap again." : `Bring ${names} along: one tap, nothing to sign.`}</span>
+        <span className="kb-inst__txt"><b>Kibble lives at playkibble.com now.</b> {state === "blocked" ? "The new tab didn't answer. If your browser blocked it, allow pop-ups for this site, then tap again." : `Bring ${names} along: one tap, nothing to sign.`}</span>
       )}
       {state === "done"
         ? <a className="kb-inst__go" href={NEW}>Open</a>

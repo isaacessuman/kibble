@@ -13,7 +13,7 @@ const ACCOUNT = /^(([a-z\d]+[-_])*[a-z\d]+\.)*([a-z\d]+[-_])*[a-z\d]+$/;
 /* POST {action: "join", token, petId} → a LiveKit token for this pet's owner. POST {action: "report", token, petId, target} → reports
    another player by account. Both need the owner's token for a pet: nobody without a pet can be heard, or report anyone. */
 export async function POST(req: Request) {
-  if (!liveOn()) return NextResponse.json({ error: "Voice isn't switched on yet" }, { status: 503 });
+  if (!liveOn()) return NextResponse.json({ error: "Going online isn't switched on yet" }, { status: 503 });
   const body = ((await req.json().catch(() => null)) ?? {}) as { action?: string; token?: string; petId?: string; target?: string };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });

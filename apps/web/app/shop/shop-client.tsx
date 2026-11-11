@@ -348,7 +348,7 @@ export function ShopClient() {
 }
 
 function speak(sku: string, name: string, say: (t: string | null) => void) {
-  const text = `Hi, I'm ${name}. This is how I'll read you my diary.`;
+  const text = `Hi, I'm ${name}. This is how I'll sound when I answer you.`;
   say(text);
   window.setTimeout(() => say(null), 3600);
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;

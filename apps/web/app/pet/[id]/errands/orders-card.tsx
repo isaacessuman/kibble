@@ -95,7 +95,7 @@ export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string
     <div className="er-card">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <h2 className="display-sm">Standing orders</h2>
-        {!live ? <span className="er-soon">coming with pets v18</span> : d?.paused ? <span className="er-soon" style={{ background: "var(--coral-soft)" }}>paused by Kibble</span> : d?.orders ? <span className="er-soon" style={{ background: "var(--mint-soft)" }}>on chain · {d.orders.runs_today ?? 0} runs today</span> : null}
+        {!live ? <span className="er-soon">couldn&apos;t read this from NEAR just now; reload in a minute</span> : d?.paused ? <span className="er-soon" style={{ background: "var(--coral-soft)" }}>paused by Kibble</span> : d?.orders ? <span className="er-soon" style={{ background: "var(--mint-soft)" }}>on chain · {d.orders.runs_today ?? 0} runs today</span> : null}
       </div>
       <span className="small muted">Rules {petName} follows on its own, enforced by the contract: never more than the amounts you set, and at most two runs a day for both rules together. Signed once, good for 89 days, off whenever you say.</span>
       {note && <Strip tone={note.tone} busy={busy !== null && note.tone === "chain"}>{note.text}</Strip>}

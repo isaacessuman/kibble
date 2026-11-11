@@ -46,7 +46,7 @@ export default async function DuelPage({ params }: { params: Promise<{ id: strin
           <section className="sp-card stack" style={{ gap: 10 }}>
             <span className="sp-label">Duel #{duelId}</span>
             <h1 className="display-lg" style={{ margin: 0 }}>This duel is no longer on the arena</h1>
-            <p className="body" style={{ margin: 0 }}>It was called off, turned down or expired before it was played, so the arena removed it. Any stake that was locked went back to its pet&apos;s bowl.</p>
+            <p className="body" style={{ margin: 0 }}>The arena no longer holds this duel. Either it was called off, turned down or expired before it was played (any locked stake went back to its pet&apos;s bowl), or it was played more than 30 days ago and the arena has cleared its record.</p>
             <a className="kb-btn kb-btn--primary" href="/arena" style={{ alignSelf: "flex-start" }}>Find another duel</a>
           </section>
         </div></main>

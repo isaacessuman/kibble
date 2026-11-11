@@ -35,8 +35,8 @@ export function addReport(r: Reports | null, by: string, now = Date.now()): Repo
 }
 
 export async function joinLive(account: string, pet: Pet) {
-  if (!liveOn()) throw new Error("Voice isn't switched on yet");
-  if (isBanned(await getDoc<Reports>(reportKey(account)).catch(() => null))) throw new Error("Several players reported you, so you're off voice for a day");
+  if (!liveOn()) throw new Error("Going online isn't switched on yet");
+  if (isBanned(await getDoc<Reports>(reportKey(account)).catch(() => null))) throw new Error("Several players reported you, so you can't go online for a day");
   // the room's size is set before anyone joins; a room already open answers fine
   await roomService("CreateRoom", { name: LIVE_ROOM, empty_timeout: 300, max_participants: MAX_ONLINE }).catch(() => undefined);
   const meta = JSON.stringify({ id: pet.id, name: pet.name, species: pet.species, palette: pet.palette, mood: pet.mood, looks: pet.looks, outfit: pet.outfit, form: pet.form, trait: pet.trait });

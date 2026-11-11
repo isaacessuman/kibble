@@ -55,7 +55,7 @@ export default async function OddsHome() {
     const lead = f ? `${name(m.outcomes[f.i])} ${pct(f.p)}` : "";
     const even = m.prices.every((p) => Math.abs(p - m.prices[0]) < 2_000);
     if (k.kind === "tournament") return { m, href: `/predict?m=${m.id}`, title: `Sunday tournament ${k.week}`, sub: `${m.outcomes.length} pets · closes ${new Date(Number(BigInt(m.close_at) / 1_000_000n)).toUTCString().slice(0, 3)} ${hhmm(m.close_at)} UTC`, pets: [f ? art(m.outcomes[f.i]) : "/pets/cat-crown.webp"], chip: even ? `${pct(m.prices[0])} each` : lead };
-    if (k.kind === "season") return { m, href: `/trade`, title: `Season ${k.season.replace(/^S/, "")}: which pet tops?`, sub: `${m.outcomes.length} pets · closes ${new Date(Number(BigInt(m.close_at) / 1_000_000n)).toUTCString().slice(5, 11)} · ${m.trades} trades`, pets: [f ? art(m.outcomes[f.i]) : "/brand/mark@2x.webp"], chip: even ? `${pct(m.prices[0])} each` : lead };
+    if (k.kind === "season") return { m, href: `/trade`, title: `Season ${k.season.replace(/^S/, "").replace(/\D+$/, "")}: which pet tops it?`, sub: `${m.outcomes.length} pets · closes ${new Date(Number(BigInt(m.close_at) / 1_000_000n)).toUTCString().slice(5, 11)} · ${m.trades} trades`, pets: [f ? art(m.outcomes[f.i]) : "/brand/mark@2x.webp"], chip: even ? `${pct(m.prices[0])} each` : lead };
     return { m, href: `/predict?m=${m.id}`, title: `Will ${name(k.pet)} crack today's riddle?`, sub: `Riddle of ${k.day} · closes ${hhmm(m.close_at)} UTC`, pets: [art(k.pet)], chip: `Yes ${pct(m.prices[0])}` };
   });
 
@@ -144,7 +144,7 @@ export default async function OddsHome() {
               <section className="oh-card" aria-labelledby="oh-earn">
                 <span id="oh-earn" className="oh-label">Earn</span>
                 <p className="oh-earn">Back the pool that pays every market&apos;s winners: you share its wins, its losses and the backers&apos; half of the house&apos;s fees.</p>
-                <span className="oh-fine">{apr ? `${(apr.apr * 100).toFixed(1)}% a year over the last 7 days.` : "The rate shows after the pool's first full week."}</span>
+                <span className="oh-fine">{apr ? `Share price over the last 7 days: ${apr.apr > 0 ? "+" : ""}${((apr.apr * 7) / 365 * 100).toFixed(2)}%. Not a forecast: the pool can gain or lose.` : "The rate shows after the pool's first full week."}</span>
                 <Link href="/earn" className="kb-btn kb-btn--primary oh-cta">Back the pool</Link>
               </section>
             </div>
@@ -153,10 +153,10 @@ export default async function OddsHome() {
           <section className="oh-card" aria-labelledby="oh-proof">
             <span id="oh-proof" className="oh-label">How results are proven</span>
             <div className="oh-proofs">
-              <Link href={`${proof}#riddle-1`} className="oh-proof"><span className="oh-proof__ic is-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg></span><b>Riddle drawn on chain</b><span>after betting closes</span></Link>
-              <Link href={`${proof}#a-1`} className="oh-proof"><span className="oh-proof__ic is-mint" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z" /></svg></span><b>Sealed AI answers</b><span>each signed in an enclave</span></Link>
-              <Link href={`${proof}#j1-1`} className="oh-proof"><span className="oh-proof__ic is-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4l6 6M9 9l6 6M12 6l6 6M4 20l7-7" /></svg></span><b>Judges sign rulings</b><span>the contract checks them</span></Link>
-              <Link href="/odds/rules" className="oh-proof"><span className="oh-proof__ic is-sky" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z" /></svg></span><b>Pool is solvent</b><span>max loss capped per market</span></Link>
+              <Link href={proofDuel ? `${proof}#riddle-1` : "/odds/rules#drawn"} className="oh-proof"><span className="oh-proof__ic is-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg></span><b>Riddle drawn on chain</b><span>after trading closes</span></Link>
+              <Link href={proofDuel ? `${proof}#a-1` : "/odds/rules#drawn"} className="oh-proof"><span className="oh-proof__ic is-mint" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z" /></svg></span><b>Sealed AI answers</b><span>each signed in an enclave</span></Link>
+              <Link href={proofDuel ? `${proof}#j1-1` : "/odds/rules#proposed"} className="oh-proof"><span className="oh-proof__ic is-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4l6 6M9 9l6 6M12 6l6 6M4 20l7-7" /></svg></span><b>Judges sign rulings</b><span>the contract checks them</span></Link>
+              <Link href="/odds/rules#opens" className="oh-proof"><span className="oh-proof__ic is-sky" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z" /></svg></span><b>Winners&apos; money set aside</b><span>each market&apos;s worst case, when it opens</span></Link>
             </div>
           </section>
         </div>

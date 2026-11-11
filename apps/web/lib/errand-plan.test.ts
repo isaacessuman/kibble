@@ -41,15 +41,15 @@ describe("the plan the owner signs", () => {
     expect(planErrand("cashout", { amount: 1.5 }, purse)).toMatchObject({ error: expect.stringMatching(/at least 1 NEAR/) });
     expect(planErrand("cashout", { amount: 3 }, purse)).toMatchObject({ error: expect.stringMatching(/holds 2\.1/) });
   });
-  it("a guest owner is told to use a wallet until v18; a pocket swap is bounded", () => {
-    expect(planErrand("save", { amount: 0.4 }, { ...purse, isGuest: true })).toMatchObject({ error: expect.stringMatching(/v18/) });
+  it("a guest owner is told to link a wallet when the contract can't be read; a pocket swap is bounded", () => {
+    expect(planErrand("save", { amount: 0.4 }, { ...purse, isGuest: true })).toMatchObject({ error: expect.stringMatching(/link a wallet/) });
     const swap = planErrand("pocket_swap", { amountUsdc: "2.5" }, purse);
     if ("error" in swap) throw new Error(swap.error);
     expect(swap.pocket).toEqual({ amountUsdc: "2.5" });
     expect(swap.call).toBeUndefined();
     expect(planErrand("pocket_swap", { amountUsdc: "9" }, purse)).toMatchObject({ error: expect.stringMatching(/holds 5/) });
     expect(planErrand("pocket_swap", { amountUsdc: "0.5" }, purse)).toMatchObject({ error: expect.stringMatching(/at least about 1/) });
-    expect(planErrand("gift", { to: "dozer", amount: 0.05 }, purse)).toMatchObject({ error: expect.stringMatching(/v18/) });
+    expect(planErrand("gift", { to: "dozer", amount: 0.05 }, purse)).toMatchObject({ error: expect.stringMatching(/read the pet's contract/) });
     // on v18: a guest saves with no deposit, never cashes out; a gift names the friend's pet id
     const g = planErrand("save", { amount: 0.4 }, { ...purse, isGuest: true, v18: true });
     if ("error" in g) throw new Error(g.error);

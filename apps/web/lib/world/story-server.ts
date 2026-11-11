@@ -24,7 +24,7 @@ export async function claimLamps(petId: string, ownerId: string): Promise<{ gran
   const run = await getDoc<Run>(key(petId));
   if (!run) throw new Error("This pet hasn't started the story on this site yet");
   if (run.grantedAt) return { granted: true, sku: REWARD_SKU };
-  if (Date.now() - run.startedAt < MIN_RUN_MS) throw new Error("The lamps are still warming up. Try again in a minute.");
+  if (Date.now() - run.startedAt < MIN_RUN_MS) throw new Error("The frame can be claimed 3 minutes after the story starts. Try again shortly.");
   await grantEarned(petId, REWARD_SKU, "isles:lamps");
   await putDoc(key(petId), "misc", { ...run, grantedAt: Date.now() } satisfies Run);
   const view = await getPetView(petId).catch(() => null);

@@ -210,7 +210,7 @@ export function StallClient({ pet, book, savings, toBowl = "0", marketApproved =
 
         <aside className="ms-pet__side">
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <span className="label muted">{cap(pet.species)} · level {pet.level} · {pet.ageDays} days old</span>
+            <span className="label muted">{cap(pet.species)} · level {pet.level} · {pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old</span>
             <h1>{pet.name}</h1>
             <span className="small muted">Owned by {pet.owner || "…"}</span>
           </div>
@@ -244,7 +244,7 @@ export function StallClient({ pet, book, savings, toBowl = "0", marketApproved =
               <>
                 {priceN !== null && heldUntil && <span className="body"><b>{pet.name} can be bought from {new Date(heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.</b> <span className="small muted">It&apos;s in an open Kibble Odds market, so it can&apos;t change hands before then. You can still make an offer now.</span></span>}
                 {priceN !== null && !heldUntil && <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%", minHeight: 56, fontSize: 18 }} onClick={buy} disabled={busy !== null}>{busy === "buy" ? "Buying…" : `Buy ${pet.name} · ${fmt(priceN, 2)} NEAR`}</button>}
-                <button type="button" className="kb-btn kb-btn--secondary" style={{ width: "100%" }} onClick={() => { setAmount(String(presets[0])); setSheet("offer"); }} disabled={!live}>{live ? "Make an offer" : "Offers open with the new market"}</button>
+                <button type="button" className="kb-btn kb-btn--secondary" style={{ width: "100%" }} onClick={() => { setAmount(String(presets[0])); setSheet("offer"); }} disabled={!live}>{live ? "Make an offer" : "The market didn't answer: reload"}</button>
               </>
             )}
             {listing?.venue === "arena" ? (
@@ -266,7 +266,7 @@ export function StallClient({ pet, book, savings, toBowl = "0", marketApproved =
 
           <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <span className="label muted" style={{ marginBottom: 6 }}>Offers on {pet.name}</span>
-            {allOffers.length === 0 && <span className="body muted">{live ? "No offers yet." : "Offers open with the new Kibble market contract."}</span>}
+            {allOffers.length === 0 && <span className="body muted">{live ? "No offers yet." : "The market didn't answer just now. Reload in a minute."}</span>}
             {allOffers.map((o) => {
               const stat = "Match" in o.target;
               const mine = wallet.account === o.buyer;

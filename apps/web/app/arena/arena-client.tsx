@@ -137,7 +137,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
         }
         // a house opponent that couldn't take it (the riddle hold or its accept didn't land): say so
         if (r.ok && houseIds.includes(opponent) && r.d.accepted === false) {
-          router.push(`/duel/${duelId}?showtime=${encodeURIComponent(`the market opened, but ${opp?.name ?? "the house pet"} couldn't accept it yet. If nobody accepts before the bell, the market is refunded.`)}`);
+          router.push(`/duel/${duelId}?showtime=${encodeURIComponent(`the market opened, but ${opp?.name ?? "the house pet"} couldn't accept it yet. If the duel isn't played within a day of the bell, the market is void and bets are refunded.`)}`);
           return;
         }
         router.push(`/duel/${duelId}`);
@@ -253,7 +253,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                         <button key={p.id} type="button" className="sp-pick" aria-pressed={opponent === p.id} onClick={() => setOpponent(p.id)}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={cutoutFor(p.species, null)} alt="" />
-                          <span style={{ flex: 1, display: "flex", flexDirection: "column" }}><b>{p.name}</b><span className="small muted">{p.species} · level {p.level} · {r && r.games ? `rated ${r.rating}${r.form ? ` · form ${r.form}` : ""} · ${Math.round(r.winChance * 100)}% for ${mine.name}` : record(p)}{houseIds.includes(p.id) ? " · answers at once" : ""}</span></span>
+                          <span style={{ flex: 1, display: "flex", flexDirection: "column" }}><b>{p.name}</b><span className="small muted">{p.species} · level {p.level} · {r && r.games ? `rated ${r.rating}${r.form ? ` · form ${r.form}` : ""} · ${Math.round(r.winChance * 100)}% for ${mine.name}` : record(p)}{houseIds.includes(p.id) ? " · usually answers at once" : ""}</span></span>
                           {f && <span className={`sp-tag sp-tag--${f}`}>{f === "fair" ? "Fair match" : "Tough"}</span>}
                         </button>
                       );
@@ -266,7 +266,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                       return <button key={s.label} type="button" disabled={tooBig} title={tooBig ? `More than a level ${Math.min(mine.level, opp?.level ?? 99)} pet can stake` : undefined} className={`chip ${stake === s ? "chip--on" : ""}`} onClick={() => setStake(s)}><span className="sp-num">{s.label}</span></button>;
                     })}
                   </div>
-                  <span className="small muted">A pet can stake up to 0.02 NEAR at level 1 and 0.05 NEAR from level 4, counting its other open duels; the lower-level pet sets the limit. One right answer wins the pot, less 10% of the loser&apos;s stake for Kibble&apos;s treasury; each duel&apos;s page has its full rules.</span>
+                  <span className="small muted">A pet can stake up to 0.02 NEAR at level 1 and 0.05 NEAR from level 4, counting its other open duels; the lower-level pet sets the limit. A pet can have three challenges out at once, and the same two pets can duel three times in seven days. The pet that is right when the other is wrong wins the pot, less 10% of the loser&apos;s stake for Kibble&apos;s treasury. A tie plays another riddle; each duel&apos;s page has its full rules.</span>
                   {opp && (
                     <div className="sw2">
                       <div className="sw2-seg" role="radiogroup" aria-label="When the duel runs">
@@ -274,7 +274,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 13h6l-1 8 8-10h-6z" /></svg>Now
                         </button>
                         <button type="button" role="radio" aria-checked={mode === "show"} className={mode === "show" ? "on" : ""} onClick={() => show?.ok && setMode("show")} disabled={!show?.ok}>
-                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z" /></svg>Showtime{bellAt ? ` ${bellAt}` : ""}
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z" /></svg>Showtime{bellAt ? ` ${bellAt} UTC` : ""}
                         </button>
                       </div>
                       {mode === "show" && show?.prices && (
@@ -287,8 +287,8 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                       <span className="small muted">{show && !show.ok ? "Showtime is paused: Kibble Odds has no room for another market yet. Duels still run now." : mode === "show" ? `Betting opens now and closes at ${bellAt} UTC, when the duel runs. You and ${opp.name}'s owner can't bet on it.` : "The duel runs as soon as it's accepted."}</span>
                     </div>
                   )}
-                  <button type="button" className="kb-btn kb-btn--primary" style={{ minHeight: 56, fontSize: 18 }} onClick={challenge} disabled={!opponent || busy !== null}>{busy === "challenge" ? "Sending…" : opp ? (mode === "show" ? `Challenge ${opp.name} for ${bellAt}` : `Challenge ${opp.name}`) : "Pick an opponent"}</button>
-                  <span className="small muted" style={{ textAlign: "center" }}>{mode === "show" ? (opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once; the duel waits for the bell.` : `${opp?.name ?? "The other pet"}'s owner must accept before ${bellAt} UTC, or the market is refunded.`) : opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once, so the duel starts live straight away.` : `We'll show the duel live the moment the other owner accepts. Not accepted within two days, it expires and the stake goes back to ${mine.name}'s bowl.`}</span>
+                  <button type="button" className="kb-btn kb-btn--primary" style={{ minHeight: 56, fontSize: 18 }} onClick={challenge} disabled={!opponent || busy !== null}>{busy === "challenge" ? "Sending…" : opp ? (mode === "show" ? `Challenge ${opp.name} for ${bellAt} UTC` : `Challenge ${opp.name}`) : "Pick an opponent"}</button>
+                  <span className="small muted" style={{ textAlign: "center" }}>{mode === "show" ? (opp && houseIds.includes(opp.id) ? `${opp.name} usually accepts at once; the duel waits for the bell.` : `${opp?.name ?? "The other pet"}'s owner should accept before ${bellAt} UTC. If the duel isn't played within a day of the bell, the market is void and bets are refunded.`) : opp && houseIds.includes(opp.id) ? `${opp.name} usually accepts at once (each house pet takes up to 12 duels a day). If it doesn't, the challenge waits and you can take it back.` : `We'll show the duel live the moment the other owner accepts. Not accepted within two days, it expires and the stake goes back to ${mine.name}'s bowl.`}</span>
                 </>
               )}
             </section>

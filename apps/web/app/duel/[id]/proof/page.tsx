@@ -154,7 +154,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
       key: "settled", group: "payout", at: p.recorded_at ?? null, icon: "coin",
       title: W ? `arena.kibble.near paid ${W}` : "arena.kibble.near returned both stakes",
       // a signed duel's fee is today's 10%; an older one may have paid the old 5%, so no exact figure there
-      body: `${p.named_reason ?? d.reason ?? ""} ${W ? (p.signed ? `${W}'s bowl got ${NEAR(stake * 2n - (stake * BigInt(feeBps)) / 10_000n)} NEAR: its own stake back and the other's, less the arena's ${feeBps / 100}% fee on the loser's stake, which goes to Kibble's treasury.` : `${W}'s bowl got both stakes, less the referee's fee.`) : "A draw: each stake went back to its pet's bowl."}${p.signed ? " Before paying, the contract re-checked every signature above against the keys it pinned." : ""}`,
+      body: `${p.named_reason ?? d.reason ?? ""} ${W ? (p.signed ? `${W}'s bowl got ${NEAR(stake * 2n - (stake * BigInt(feeBps)) / 10_000n)} NEAR: its own stake back and the other's, less the arena's ${feeBps / 100}% fee on the loser's stake, which goes to Kibble's treasury.` : `${W}'s bowl got both stakes, less the arena's fee on the loser's stake.`) : "A draw: each stake went back to its pet's bowl."}${p.signed ? " Before paying, the contract re-checked every signature above against the keys it pinned." : ""}`,
       links: p.settled_tx ? [{ href: `https://nearblocks.io/txns/${p.settled_tx}`, label: `The payout on NearBlocks (tx ${short(p.settled_tx)})`, ext: true }] : [{ href: "https://nearblocks.io/address/arena.kibble.near", label: "arena.kibble.near on NearBlocks", ext: true }],
     });
   }

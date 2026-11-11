@@ -52,7 +52,7 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
           <button type="button" aria-pressed={tab === "chain"} className={`tab ${tab === "chain" ? "tab--on" : ""}`} onClick={() => setTab("chain")}>Another chain</button>
         </div>
         {tab === "wallet" ? <WalletTab petId={petId} petName={petName} onFed={onFed} feeBps={feeBps} /> : <ChainTab petId={petId} petName={petName} onFed={onFed} feeBps={feeBps} />}
-        <span className="small muted">{tab === "wallet" ? `${pct(feeBps)} of every feed goes to Kibble's treasury, which pays for storage and sponsored adoptions. A wallet's first meal for a pet also sets aside 0.001 NEAR for its record.` : `From another chain there are two fees: Kibble's 2% on the swap (shared with 1-Click), then the usual ${pct(feeBps)} when the NEAR reaches the bowl. The amount shown already takes both off.`}</span>
+        <span className="small muted">{tab === "wallet" ? `${pct(feeBps)} of every feed goes to Kibble's treasury, which pays for the pets' storage on NEAR and Sunday prizes. A wallet's first meal for a pet also sets aside 0.001 NEAR for its record.` : `From another chain there are two fees: Kibble's 2% on the swap (shared with 1-Click), then the usual ${pct(feeBps)} when the NEAR reaches the bowl. The amount shown already takes both off.`}</span>
       </div>
     </div>
   );
@@ -101,7 +101,7 @@ function WalletTab({ petId, petName, onFed, feeBps }: { petId: string; petName: 
         <span className="small" style={{ flex: 1, minWidth: 160 }}><b>One tap:</b> 0.05 NEAR is about forty thoughts for a young pet.</span>
         {account ? <Button size="sm" onClick={() => feed("0.05")} disabled={busy}>Feed 0.05 NEAR</Button> : <Button size="sm" onClick={connect}>Connect a wallet to feed</Button>}
       </div>
-      <p className="body muted">Or pick an amount. Works with HOT, Meteor, Nightly, MyNearWallet, Ledger and the other NEAR wallets in the picker.</p>
+      <p className="body muted">Or pick an amount. Works with HOT, Meteor, Nightly and the other NEAR wallets in the picker.</p>
       <div className="stack" style={{ gap: 8 }}>
         <span className="small">Amount</span>
         <div className="row" style={{ gap: 8 }}>

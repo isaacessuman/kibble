@@ -34,7 +34,7 @@ export const LOOKS: LookDef[] = [
   { sku: "dye-ink", kind: "dye", slot: "dye", price: "0.1", name: "Ink dye", blurb: "Moody and low-key.", finish: "matte" },
   { sku: "frame-gold", kind: "frame", slot: "frame", price: "0.06", name: "Gold foil frame", blurb: "Around the card and the passport.", finish: "gold" },
   { sku: "frame-holo", kind: "frame", slot: "frame", price: "0.1", name: "Holo frame", blurb: "Catches the light as it moves.", finish: "holo" },
-  { sku: "voice-storyteller", kind: "voice", slot: "voice", price: "0.08", name: "Storyteller voice", blurb: "Slow and deep, for the diary read aloud.", finish: "matte" },
+  { sku: "voice-storyteller", kind: "voice", slot: "voice", price: "0.08", name: "Storyteller voice", blurb: "Slow and deep, for replies read aloud.", finish: "matte" },
   { sku: "voice-sprite", kind: "voice", slot: "voice", price: "0.08", name: "Sprite voice", blurb: "Quick and bright.", finish: "matte" },
   { sku: "voice-tincan", kind: "voice", slot: "voice", price: "0.08", name: "Tin can voice", blurb: "Low and flat, for bots and grumps.", finish: "matte" },
   { sku: "portrait-lawn", kind: "portrait", price: "0.15", name: "Portrait on the lawn", blurb: "A full-art card of your pet in the scene.", finish: "holo" },
@@ -80,7 +80,7 @@ export const DYES: Record<string, string> = {
   "dye-lilac": "hue-rotate(245deg) saturate(1.05)", "dye-ink": "saturate(.35) brightness(.78) contrast(1.15)", "dye-aurora": "hue-rotate(0deg)",
 };
 export const DYE_SWATCH: Record<string, string> = { "dye-rose": "#ef7fa5", "dye-mint": "#6fcfa5", "dye-sky": "#7ab8ea", "dye-lilac": "#a993ee", "dye-ink": "#3c3552", "dye-aurora": "linear-gradient(120deg,#ffb3e6,#9fe8ff,#fff3a8)" };
-/** Browser speech settings for a voice (the diary read aloud). */
+/** Browser speech settings for a voice (chat replies read aloud). */
 export const VOICES: Record<string, { pitch: number; rate: number; label: string }> = {
   "": { pitch: 1, rate: 1, label: "Warm (free)" },
   "voice-storyteller": { pitch: 0.7, rate: 0.82, label: "Storyteller" },

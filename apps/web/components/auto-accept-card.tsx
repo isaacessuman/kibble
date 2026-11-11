@@ -62,10 +62,10 @@ export function AutoAcceptCard({ pet }: { pet: { id: string; name: string; level
 
   return (
     <section className="sp-card">
-      <span className="sp-label">{on ? "Auto-accept is on" : "Answer challenges while you sleep"}</span>
+      <span className="sp-label">{on ? "Auto-accept is on" : "Auto-accept is off"}</span>
       <h2 className="sp-h1" style={{ fontSize: 28 }}>{on ? `${pet.name} takes fitting challenges by itself` : `Let ${pet.name} accept challenges by itself`}</h2>
       <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <span style={{ fontWeight: 800, flex: "1 1 140px" }}>Stake up to</span>
+        <span style={{ fontWeight: 800, flex: "1 1 140px" }}>Stake up to (NEAR)</span>
         {STAKES.map((s) => <button key={s.yocto} type="button" disabled={Number(s.label) > cap + 1e-9} className={`chip ${stake === s.yocto ? "chip--on" : ""}`} onClick={() => setStake(s.yocto)}><span className="sp-num">{s.label}</span></button>)}
       </div>
       <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -78,7 +78,7 @@ export function AutoAcceptCard({ pet }: { pet: { id: string; name: string; level
         {on && <button type="button" className="kb-btn kb-btn--secondary" disabled={busy} onClick={() => save(false)}>Pause</button>}
       </div>
       {mine && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" style={{ alignSelf: "center" }} disabled={busy} onClick={clear}>Remove the rules and get the 0.01 NEAR back</button>}
-      <span className="sp-fine">Never against your own pets, and at most three duels a week with the same pet. Stakes come from {pet.name}&apos;s bowl. The arena checks every rule again before it accepts.</span>
+      <span className="sp-fine">A fitting challenge is accepted a few minutes after it arrives, unless {pet.name} is asleep or its bowl can&apos;t cover the stake. Never against your own pets, and at most three duels a week with the same pet. Stakes come from {pet.name}&apos;s bowl. The arena checks every rule again before it accepts.</span>
     </section>
   );
 }

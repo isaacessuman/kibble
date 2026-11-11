@@ -55,7 +55,7 @@ export function SpotlightCard({ pet }: { pet: Pet }) {
       <div className="spl-body">
         <span className="sp-label sp-label--hot">Featured duels</span>
         <h3 id={`spl-${pet.id}`} className="spl-h">Put {pet.name} in the spotlight</h3>
-        <p className="spl-text">A house pet may challenge {pet.name} at a bell, and people bet on the duel in Kibble Odds. {pet.name} takes the pot, less the 10% fee, if it wins. Your auto-accept above takes the duel for you, and you can&apos;t bet on your own pet&apos;s duel.</p>
+        <p className="spl-text">A house pet may challenge {pet.name} at 12:00 or 18:00 UTC, and people bet on the duel in Kibble Odds. If {pet.name} wins it takes the house pet&apos;s stake, less a 10% fee. If it loses, its own stake goes to the house pet. Your auto-accept above takes the duel for you, and you can&apos;t bet on your own pet&apos;s duel.</p>
         <div className="spl-times" aria-label="Featured duel times">
           <span>12:00<small>UTC</small></span>
           <span>18:00<small>UTC</small></span>

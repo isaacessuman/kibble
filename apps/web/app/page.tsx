@@ -3,6 +3,7 @@ import { readStats } from "@/lib/stats";
 import { HeroLoop } from "@/components/hero-loop";
 import { Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
 import { THOUGHT_TIERS, money, renderFor, roomArt, thoughtNear } from "@/lib/pets";
+import { modelFor } from "@/lib/brain";
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { loadMemory } from "@/lib/store";
@@ -20,7 +21,7 @@ const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "b
 const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Errands", "sky"], ["Market", "mint"], ["Savings", "gold"], ["Kibble Odds", "coral"], ["Earn", "mint"], ["Lottery", "gold"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"], ["Check it yourself", "lilac"]] as const;
 const HOW = [
   ["Adopt. Pick a name.", "Your pet is born on NEAR with its own traits and a first bowl of kibble. Adopt with a NEAR wallet, coins from another chain, Telegram Stars, or an adoption code.", "/pets/cat-crown.webp"],
-  ["Talk. It spends its own money.", `Every reply costs your pet ${THOUGHT_TIERS[0].near} NEAR or more, by brain size, paid from its own bowl. The AI runs in a sealed enclave and signs each reply.`, "/pets/owl-halo.webp"],
+  ["Talk. It spends its own money.", `Every reply costs your pet ${THOUGHT_TIERS[0].near} NEAR at first, more from levels 5 and 10, paid from its own bowl. The AI runs in a sealed enclave and signs each reply.`, "/pets/owl-halo.webp"],
   ["Feed it. Or let it earn.", "Friends feed it from NEAR or another chain. It runs errands with its own money, duels to win its dinner, takes half the fees of Kibble Odds markets about it, and apps hire it by the API. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
 ] as const;
 const PARADE_TONES = ["gold", "lilac", "coral", "sky", "mint", "gold", "lilac", "coral"] as const;
@@ -81,7 +82,7 @@ export default async function Landing() {
             <Button size="lg" variant="secondary" href="/adopt?guest=1">Play as guest</Button>
             <a className="kb-btn kb-btn--lg kb-btn-tg" href={`https://t.me/${TG_BOT}`} target="_blank" rel="noreferrer"><span className="kb-btn-tg__mark" aria-hidden>✈</span>Play in Telegram<span className="sr-only"> (opens Telegram)</span></a>
           </div>
-          <p className="small muted kb-home-hero__ways">On the web with a NEAR wallet or coins from another chain, or in Telegram with Stars, where we make a NEAR account for your pet.</p>
+          <p className="small muted kb-home-hero__ways">On the web with a NEAR wallet or coins from another chain, as a guest for free with no wallet, or in Telegram with Stars, where we make a NEAR account for your pet.</p>
         </div>
         <HeroLoop>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -128,7 +129,7 @@ export default async function Landing() {
 
       <section className="wrap stack" style={{ paddingTop: 56, paddingBottom: 72, gap: 24 }}>
         <div className="kb-film-head">
-          <span className="kb-film-head__eyebrow">Two minutes in Kibble Harbour</span>
+          <span className="kb-film-head__eyebrow">Two minutes in Kibble Town</span>
           <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
           <ul className="kb-film-head__scenes" aria-label="What the film shows">
             {FILM_SCENES.map(([name, tone]) => <li key={name} className={`kb-film-head__scene kb-film-head__scene--${tone}`}>{name}</li>)}
@@ -139,7 +140,7 @@ export default async function Landing() {
 
       {/* ---------- below the film: the Playground ---------- */}
       <section className="wrap kb-play" aria-labelledby="how-title">
-        <PlayHead eyebrow="How it works" id="how-title" title="Three steps, then it lives on its own." />
+        <PlayHead eyebrow="How it works" id="how-title" title="Three steps: adopt, talk, feed." />
         <div className="kb-trail">
           <svg className="kb-trail__path" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60 C 200 0, 400 120, 600 60 S 1000 0, 1200 60" /></svg>
           {HOW.map(([title, body, img], i) => (
@@ -169,7 +170,7 @@ export default async function Landing() {
               <span className="kb-eyebrow kb-eyebrow--onsky">In your room, in AR</span>
               <h2 id="room-title" className="display-lg" style={{ margin: 0 }}>Put a pet on your kitchen table.</h2>
               <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>On a phone, tap the button: the camera opens and {arPet.name} stands on your real floor or table, toy-sized, in its own outfit. It uses the phone&apos;s own AR viewer, so there&apos;s no Kibble app to install (Android uses the Google app).</p>
-              <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}><b>It&apos;s better with your own.</b> Adopt a pet, dress it from the looks shop, and the one on your table is yours, in the hat and scarf you picked. Every pet&apos;s page has the same button.</p>
+              <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}><b>It&apos;s better with your own.</b> Adopt a pet, dress it in the Shop, and the one on your table is yours, in the hat and scarf you picked. Every pet&apos;s page has the same button.</p>
               <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "center" }}>
                 <ArButton species={arPet.species} palette={arPet.palette} wear={arWear} name={arPet.name} className="kb-btn kb-btn--primary kb-btn--lg" label={`See ${arPet.name} in my room`} />
                 <a href="/adopt" className="kb-standalone" style={{ fontWeight: 800, color: "var(--sky)" }}>Adopt yours →</a>
@@ -189,7 +190,7 @@ export default async function Landing() {
 
       {pets.length > 0 && (
         <section className="wrap kb-play" aria-labelledby="live-title">
-          <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="Walk Kibble Town as your pet." sub="The harbour and its islands in 3D. Pets read from the chain on each load." />
+          <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="Walk Kibble Town as your pet." sub="The harbour and ten islands in 3D, with the pets read from the chain on each load. Drive a go-kart, take a ferry or a seaplane, follow the story of the lamps, and race the Kibble Grand Prix. Without a pet you borrow a neighbour's." />
           <div className="kb-square kb-rv">
             <a className="kb-square__enter" href="/town">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -208,7 +209,7 @@ export default async function Landing() {
             )}
             <a className="kb-square__card kb-square__card--lawn kb-lift" href="/town">
               <span className="kb-dot" aria-hidden="true" />
-              <span style={{ fontWeight: 800 }}>{pets.length} pets in town · {pets.filter((p) => p.mood === "hungry").length} hungry</span>
+              <span style={{ fontWeight: 800 }}>{alive} pets alive · {pets.filter((p) => p.mood === "hungry").length}{alive > pets.length ? ` of the ${pets.length} oldest` : ""} hungry</span>
             </a>
           </div>
           <div className="stack kb-rv" style={{ gap: 12 }}>
@@ -231,17 +232,17 @@ export default async function Landing() {
         <div className="kb-private kb-rv">
           <div className="stack" style={{ gap: 16 }}>
             <span className="kb-private__lock kb-glow" aria-hidden="true"><Icon name="lock" size={36} /></span>
-            <span className="kb-eyebrow kb-eyebrow--onlilac">Private by design</span>
+            <span className="kb-eyebrow kb-eyebrow--onlilac">Private chat</span>
             <h2 id="private-title" className="display-lg" style={{ margin: 0 }}>What you tell your pet stays between you.</h2>
-            <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>Every thought runs inside a locked hardware enclave on NEAR AI Cloud, and each reply carries a signed receipt you can check. Your chat shows only to you: visitors see the pet&apos;s town lines, and the chain keeps the conversation only as a hash. Kibble&apos;s server passes your words to the enclave and keeps the chat for you.</p>
+            <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>Every thought runs inside a locked hardware enclave on NEAR AI Cloud, and each reply carries a signed receipt you can check. Your chat shows only to you: visitors see the pet&apos;s town lines, and the chain keeps the conversation only as a hash. Kibble&apos;s server passes your words to the enclave and keeps the chat for you. Turn on Sealed in the chat and your words are encrypted in your browser to the enclave&apos;s key: Kibble&apos;s server can&apos;t read them, and only that browser keeps a copy.</p>
             <a href="/prove" className="kb-standalone" style={{ fontWeight: 800, color: "var(--lilac)" }}>Check a receipt on the Prover</a>
           </div>
           <div className="kb-receipt kb-print">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <span className="label" style={{ color: "var(--lilac)" }}>Attestation receipt</span>
-              <span className="kb-receipt__ok">signed</span>
+              <span className="kb-receipt__ok">{lastReply?.signing_address ? "signed" : "example"}</span>
             </div>
-            <ReceiptRow k="Model" v={lastReply?.model ?? "Qwen/Qwen3.8-27B"} />
+            <ReceiptRow k="Model" v={lastReply?.model ?? modelFor(hero?.level ?? 1)} />
             <ReceiptRow k="Enclave" v="what NEAR AI Cloud attests: Intel TDX, NVIDIA TEE" />
             {lastReply?.signing_address ? (
               <ReceiptRow k="Signature" good={!!lastReply.verified} v={`${lastReply.verified ? "verified" : "signed, not yet verified"} · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}`} />
@@ -249,7 +250,7 @@ export default async function Landing() {
               <ReceiptRow k="Signature" v="no reply loaded yet" />
             )}
             {/* what that reply was charged, as its turn recorded it; today's price only when the turn doesn't say */}
-            <ReceiptRow k="Cost" v={`-${lastReply?.cost && lastReply.cost !== "0" ? (Number(BigInt(lastReply.cost) / 10n ** 18n) / 1e6).toString() : thoughtNear(hero?.level ?? 1)} NEAR${hero ? ` · ${hero.name}'s last reply` : ""}`} />
+            <ReceiptRow k="Cost" v={`-${lastReply?.cost && lastReply.cost !== "0" ? (Number(BigInt(lastReply.cost) / 10n ** 18n) / 1e6).toString() : thoughtNear(hero?.level ?? 1)} NEAR${hero ? (lastReply ? ` · ${hero.name}'s last reply` : ` · today's price at level ${hero.level}`) : ""}`} />
           </div>
         </div>
       </section>
@@ -263,7 +264,7 @@ export default async function Landing() {
               <img src="/brand/near-hackathon-mark.svg" alt="" width={18} height={18} />Built on NEAR
             </span>
             <h2 id="near-title" className="display-lg" style={{ margin: 0, maxWidth: "20ch" }}>Every promise on this page rests on a <span className="kb-accent">NEAR feature</span>.</h2>
-            <p className="body-lg muted" style={{ margin: 0, maxWidth: "58ch" }}>Your pet is a NEAR NFT, its rules are NEAR contracts, its brain runs on NEAR AI Cloud and its food can arrive through NEAR Intents. Anyone can check the contracts against mainnet, and our trust table names what you still trust us for.</p>
+            <p className="body-lg muted" style={{ margin: 0, maxWidth: "58ch" }}>Your pet is a NEAR NFT, its rules are NEAR contracts, its brain runs on NEAR AI Cloud and its food can arrive through NEAR Intents. Anyone can check the contracts against mainnet, and <a href="/judges">the judges&apos; page</a> lists what you still trust us for.</p>
           </div>
           <div className="kb-nearpanel__grid">
             {NEAR_CARDS.map(([icon, tone, label, title, body], i) => (
@@ -292,7 +293,7 @@ export default async function Landing() {
           ))}
           <h2 className="display-lg" style={{ margin: 0, maxWidth: "16ch", position: "relative" }}>Something small is waiting to be <span className="kb-accent">yours.</span></h2>
           <a className="kb-finale__cta kb-glow" href="/adopt">Adopt a pet</a>
-          <span className="small muted" style={{ position: "relative" }}>Born in seconds, with a wallet, Telegram Stars or an adoption code.</span>
+          <span className="small muted" style={{ position: "relative" }}>Born in seconds: with a wallet, coins from another chain, Telegram Stars, or free as a guest.</span>
         </div>
       </section>
 
@@ -304,7 +305,7 @@ export default async function Landing() {
               <span className="muted">Built for</span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/brand/near-hackathon-mark.svg" alt="" width={16} height={16} />
-              <span className="muted"><a href="/judges" style={{ color: "inherit" }}>NEAR HACKATHON, November 2026</a> · Runs on</span>
+              <span className="muted"><a href="/judges" style={{ color: "inherit" }}>NEAR Hackathon, November 2026</a> · Runs on</span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/brand/near-wordmark-black.svg" alt="NEAR" style={{ height: 12 }} />
             </div>
@@ -313,12 +314,13 @@ export default async function Landing() {
             <a href="https://near.org">NEAR</a>
             <a href="https://docs.near-intents.org">NEAR Intents</a>
             <a href="https://cloud.near.ai">NEAR AI Cloud</a>
+            <a href="/town">Kibble Town</a>
             <a href="/guide">How it works</a>
             <a href="/odds">Kibble Odds</a>
-            <a href="/odds/lottery">Weekly lottery</a>
+            <a href="/odds/lottery">Lottery</a>
             <a href="/market">Market</a>
             <a href="/race">Riddle race</a>
-            <a href="/shelter">The shelter</a>
+            <a href="/shelter">Shelter</a>
             <a href={`https://t.me/${TG_BOT}`}>Telegram: @{TG_BOT}</a>
             <a href="https://x.com/playkibble">@playkibble</a>
           </div>

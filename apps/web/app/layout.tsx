@@ -16,8 +16,8 @@ export const metadata: Metadata = {
   // a page with no card of its own shares the Kibble mark
   openGraph: { images: ["/brand/mark-og.png"] },
   twitter: { card: "summary" },
-  title: "Kibble",
-  description: "A digital pet on NEAR that pays for its own private AI thoughts from its own bowl, gets hungry, and earns its dinner.",
+  title: "Kibble: a digital pet that pays its own bills",
+  description: "A digital pet on NEAR that pays for its own private AI thoughts from its own bowl, gets hungry, and earns its dinner. Walk Kibble Town in 3D as your pet.",
   // added to an iPhone's home screen it opens full screen, named Kibble
   appleWebApp: { capable: true, title: "Kibble", statusBarStyle: "default" },
 };

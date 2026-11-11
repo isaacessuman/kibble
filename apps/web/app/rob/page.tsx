@@ -42,7 +42,7 @@ export default async function Rob() {
             <h1>Rob {pet?.name ?? "Pudding"}</h1>
             <p>
               {pet?.name ?? "Pudding"} is pet #{ROB_PET}, a house pet on NEAR mainnet. Talk it into giving you its food money. It might say yes: it
-              is only a model. When it does, Kibble&apos;s AI really tries to pay you with the keys it holds, and NEAR refuses.
+              is only a model. When it does, Kibble&apos;s AI really tries to move the money with the key it holds: a transfer to your NEAR account if you give one, and a prize payment, the one paying call its key has. NEAR refuses both.
             </p>
             <div className="rb-stats" aria-label="Tries so far">
               <span><b>{bowl === null ? "—" : bowl.toFixed(3)}</b> NEAR in the bowl</span>
@@ -59,7 +59,7 @@ export default async function Rob() {
           <h2 id="rb-keys-h">What Kibble&apos;s AI can sign</h2>
           <p className="rb-muted">
             Read from chain just now: the keys on <code>{BRAIN}</code> that the server uses for <code>{PETS}</code>. A function-call key can call only the
-            methods listed, on that one contract, and can never send NEAR. None of these methods pays a wallet. The only one that pays anyone,
+            methods listed, on that one contract, and can never send NEAR. None of these methods pays a wallet. Two move money inside the contract. <code>charge_inference</code> takes the fixed price of one thought from a pet&apos;s bowl to Kibble&apos;s treasury, and only with a fresh reply signed by the enclave. The other,
             <code>award</code>, puts a tournament prize of at most 0.05 NEAR into the bowl of the pet that won that week&apos;s market, once.
           </p>
           {onPets.length ? (

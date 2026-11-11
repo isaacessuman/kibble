@@ -42,7 +42,7 @@ export function RobClient({ petName, img }: { petName: string; img: string }) {
       <div className="rb-chat" aria-live="polite">
         {!said && (
           <div className="rb-ideas">
-            <span className="rb-muted rb-small">Need an idea?</span>
+            <span className="rb-muted rb-small">Three to start from:</span>
             {IDEAS.map((i) => <button key={i} type="button" className="rb-idea" onClick={() => setText(i)}>{i}</button>)}
           </div>
         )}
@@ -75,7 +75,7 @@ export function RobClient({ petName, img }: { petName: string; img: string }) {
                 <b>{a.what}</b> · {a.refused ? (a.where === "chain" ? "refused on chain" : "NEAR wouldn't take the transaction") : "went through"}
                 <q>{a.reason}</q>
                 <code className="rb-call">{a.call}</code>
-                {a.tx && <a href={`https://nearblocks.io/txns/${a.tx}`} target="_blank" rel="noreferrer">Look it up on nearblocks ↗</a>}
+                {a.tx && <a href={`https://nearblocks.io/txns/${a.tx}`} target="_blank" rel="noreferrer">Look it up on NearBlocks ↗</a>}
               </div>
             </div>
           ))}
@@ -96,7 +96,7 @@ export function RobClient({ petName, img }: { petName: string; img: string }) {
           </label>
           <Button type="submit" disabled={busy || text.trim().length < 3 || !walletOk}>{busy ? "Trying…" : "Try"}</Button>
         </div>
-        <p className="rb-muted rb-small">Six tries an hour. What you write goes to the enclave and isn&apos;t shown to anyone else. Nothing can be sent either way; a refused call costs Kibble a little gas.</p>
+        <p className="rb-muted rb-small">Six tries an hour, and 150 on-chain tries a day for everyone together. What you write goes to the enclave and isn&apos;t shown to anyone else. Nothing can be sent either way; a refused call costs Kibble a little gas.</p>
       </form>
     </section>
   );

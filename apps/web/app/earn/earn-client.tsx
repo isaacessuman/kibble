@@ -208,7 +208,7 @@ export function EarnClient() {
       )}
       {done && <p className="bk-note bk-ok" role="status">{done}</p>}
       {error && <p className="bk-note bk-bad" role="alert">{/HTTP \d|429|Too Many|fetch failed/i.test(error) ? "NEAR didn't answer just now; the pool's numbers will be back in a moment." : error}</p>}
-      <p className="bk-risk">You share the pool&apos;s losses as well as its fees. <a href="#bk-risks">What can go wrong</a></p>
+      <p className="bk-risk">You share the pool&apos;s losses as well as its fees. 18+, and only where this is legal for you. <a href="#bk-risks">What can go wrong</a></p>
     </aside>
   );
 
@@ -217,7 +217,7 @@ export function EarnClient() {
       <section className="bk-band" aria-labelledby="bk-h">
         <div className="bk-band__text">
           <span className="bk-eyebrow">Kibble Odds · Earn</span>
-          <h1 id="bk-h">Back the house, share its fees</h1>
+          <h1 id="bk-h">Back the pool: share its fees and its losses</h1>
           <p>Deposit NEAR into KLP, the pool that pays every market&apos;s winners. You get KLP shares: they gain when the house comes out ahead on a market and from the backers&apos; half of the house&apos;s fees, and they lose when it comes out behind.</p>
           <div className="bk-band__chips">
             <div><span>Pool value</span><b>{pool ? `${fmt(pool.value, 2)} NEAR` : "–"}</b></div>
@@ -295,21 +295,22 @@ export function EarnClient() {
 
       {/* five things to know (design B), each from a line of the contract, and the FAQ (design C) */}
       <section className="bk-risks" id="bk-risks" aria-labelledby="bk-risks-h">
-        <h2 id="bk-risks-h" className="bk-h2">Five things to know</h2>
+        <h2 id="bk-risks-h" className="bk-h2">Six things to know</h2>
         <ul className="bk-five">
           <li><b>You can lose most of your deposit.</b> If markets end against the house, the pool pays their winners: up to the part set aside, {pool ? `${setAsidePct.toFixed(0)}% of the pool today` : "most of the pool when it's busy"}, and more as new markets open.<a href={`${SRC}lib.rs#L2528`} target="_blank" rel="noreferrer" aria-label="From the contract: the payout cap (opens GitHub)">from the contract</a></li>
-          <li><b>Withdrawing at once returns a little less.</b> While markets are open, shares are bought at the pool&apos;s best case and sold at its worst, so nobody can jump in ahead of a known win or out ahead of a known loss.<a href={`${SRC}pool.rs#L287`} target="_blank" rel="noreferrer" aria-label="From the contract: the best and worst case pricing (opens GitHub)">from the contract</a></li>
+          <li><b>Withdrawing at once returns less.</b> The deposit box shows how much before you sign. While markets are open, shares are bought at the pool&apos;s best case and sold at its worst, so nobody can jump in ahead of a known win or out ahead of a known loss.<a href={`${SRC}pool.rs#L287`} target="_blank" rel="noreferrer" aria-label="From the contract: the best and worst case pricing (opens GitHub)">from the contract</a></li>
           <li><b>Withdrawals wait an hour after you deposit.</b> Any top-up restarts the hour, both ways wait ten minutes after your own trade, and withdrawals come only from the free part of the pool.<a href={`${SRC}pool.rs#L32`} target="_blank" rel="noreferrer" aria-label="From the contract: the one-hour lock (opens GitHub)">from the contract</a></li>
           <li><b>Kibble keeps {PERF} of any gain when you withdraw.</b> Nothing on a loss, and the amount shown to withdraw already has it off. The house&apos;s own stake pays none.<a href={`${SRC}pool.rs#L457`} target="_blank" rel="noreferrer" aria-label="From the contract: the fee on gains (opens GitHub)">from the contract</a></li>
+          <li><b>The pool pays for new markets&apos; storage when Kibble&apos;s treasury can&apos;t.</b> About 0.06 NEAR for each market opened, up to 30 markets a day. It comes off the pool&apos;s value whether the markets win or lose, and it is not paid back.</li>
           <li><b>kibble.near runs it.</b> It can pause a market, rule on a disputed result, change the odds brain and the enclave keys (each change waits a day), and upgrade the contract, which could change any rule. Pets never move your money.<a href={`${SRC}lib.rs#L2252`} target="_blank" rel="noreferrer" aria-label="From the contract: the admin's powers (opens GitHub)">from the contract</a></li>
         </ul>
         <div className="bk-faq">
           <details><summary>Where does my money go?</summary><p>Into the pool held by odds.kibble.near. When a market opens it sets aside its worst case from the pool; the rest stays free. Traders&apos; money in a market is held apart from the pool until the market ends.</p></details>
-          <details><summary>How do I earn?</summary><p>Each trade pays a fee, part of it the house&apos;s and part the pets&apos; (they keep theirs). Half of the house&apos;s part goes to the pool and half to Kibble, which pays referral rewards from it. The pool gets it when the market resolves; a voided market refunds its fees to traders. The pool also gains when a market ends with the house ahead, and keeps the bond of a dispute that fails.</p></details>
+          <details><summary>Where can gains come from?</summary><p>Each trade pays a fee, part of it the house&apos;s and part the pets&apos; (they keep theirs). Half of the house&apos;s part goes to the pool and half to Kibble, which pays referral rewards from it. The pool gets it when the market resolves; a voided market refunds its fees to traders. The pool also gains when a market ends with the house ahead, and keeps the bond of a dispute that fails.</p></details>
           <details><summary>How can I lose?</summary><p>When a market ends with the house behind, its winners are paid from the money set aside for it. Your shares carry your part of that. A withdrawal is fixed at the pool&apos;s worst case: if markets you left later end well, the shares that stayed get the gain.</p></details>
-          <details><summary>When can I take it out?</summary><p>An hour after your last deposit and ten minutes after your own last trade, from the free part of the pool. The part set aside frees as each market&apos;s result becomes final: proposed after it ends, then a challenge window of {num("challenge")} to {num("challengeLong")}, longer if it is disputed. For a season that is after its last Sunday.</p></details>
-          <details><summary>How is each result decided?</summary><p>Riddle markets resolve on the pet&apos;s signed answer and the judges&apos; signed verdicts (two of three that agree; older ones on one referee), Sunday markets on the signed bracket and seasons on the table of their Sundays: the odds contract checks these, and on a dispute they can only be confirmed or voided. Duels settle on the arena&apos;s result, read by the contract and checked the same way. The list above says which is which.</p></details>
-          <details><summary>What does it cost?</summary><p>At least {MIN_TXT} a deposit, 0.003 NEAR kept from your first deposit for storage (again if you withdraw everything and come back), a 1% slippage guard on both ways, and Kibble&apos;s {PERF} of any gain when you withdraw. Each new market also books its own storage, about 0.06 NEAR, from Kibble&apos;s treasury first and the pool when the treasury is empty (as it is today). <Link href="/odds/rules">How the markets work</Link></p></details>
+          <details><summary>When can I take it out?</summary><p>An hour after your last deposit and ten minutes after your own last trade, from the free part of the pool. The part set aside frees as each market&apos;s result becomes final: proposed after it ends, then a dispute window of {num("challenge")} to {num("challengeLong")}, longer if it is disputed. For a season that is after its last Sunday.</p></details>
+          <details><summary>How is each result decided?</summary><p>Riddle markets resolve on the pet&apos;s signed answer and the judges&apos; signed verdicts (two of three that agree; older ones on one referee), Sunday markets on the signed bracket and seasons on the table of their Sundays: the odds contract checks these, and on a dispute they can only be confirmed or voided. Duels settle on the arena&apos;s result, read by the contract from the arena, which checked the signatures. The list above says which is which.</p></details>
+          <details><summary>What does it cost?</summary><p>At least {MIN_TXT} a deposit, 0.003 NEAR kept from your first deposit for storage (again if you withdraw everything and come back), a 1% slippage guard on both ways, and Kibble&apos;s {PERF} of any gain when you withdraw. Each new market also books its own storage, about 0.06 NEAR, from Kibble&apos;s treasury first, and from the pool whenever the treasury holds less than that. <Link href="/odds/rules">How the markets work</Link></p></details>
         </div>
       </section>
     </>

@@ -100,7 +100,7 @@ export function Play({ pet, others, isOwner, onSay, canTalk = true }: { pet: Pet
         </div>
 
         <div className="stack" style={{ gap: 10 }}>
-          <span className="title">Visit a friend</span>
+          <span className="title">Visit a friend</span><span className="small muted">A visit is four thoughts, two from each pet, all paid from {pet.name}&apos;s bowl. Up to ten visits an hour.</span>
           {others.length === 0 ? (
             <span className="small muted">No other pets to visit yet.</span>
           ) : (

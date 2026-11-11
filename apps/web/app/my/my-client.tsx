@@ -70,7 +70,7 @@ export function MyPets() {
         <div role="status" aria-live="polite"><a className="my__needs" href={`/pet/${hungry[0].p.id}?feed=1`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={roomArt(hungry[0].p)} alt="" width={40} height={40} />
-          <span className="body"><b>{hungry.map(({ p }) => p.name).join(" and ")} {hungry.length === 1 ? "is" : "are"} hungry:</b> feed {hungry.length === 1 ? "it" : hungry[0].p.name + " first"}</span>
+          <span className="body"><b>{hungry.map(({ p }) => p.name).join(" and ")} {hungry.length === 1 ? "needs" : "need"} feeding:</b> feed {hungry.length === 1 ? "it" : hungry[0].p.name + " first"}</span>
           <span aria-hidden="true" className="my__chev">›</span>
         </a></div>
       )}
@@ -134,7 +134,7 @@ export function MyPets() {
               <span><i className="my__ico my__ico--think" aria-hidden="true">💭</i><span><small>Thoughts</small><b>{Object.values(weeks).reduce((n, wk) => n + wk.thoughts, 0)}</b></span></span>
               <span><i className="my__ico my__ico--bowl" aria-hidden="true">🥣</i><span><small>In their bowls</small><b>{money(bowls)}</b></span></span>
               <span><i className="my__ico my__ico--earn" aria-hidden="true">✨</i><span><small>Earned so far</small><b>{money(earned)}</b></span></span>
-              <span><i className="my__ico my__ico--hungry" aria-hidden="true">🍖</i><span><small>Hungry</small><b>{hungry.length}</b></span></span>
+              <span><i className="my__ico my__ico--hungry" aria-hidden="true">🍖</i><span><small>Need feeding</small><b>{hungry.length}</b></span></span>
             </div>
           </div>
         </>

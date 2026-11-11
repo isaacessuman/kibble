@@ -94,7 +94,7 @@ export function KibbleBar({
 /** The leaf a self-sustaining pet wears: its savings pay for at least a thought a day. */
 export function LeafBadge({ label = "Feeds itself", compact = false }: { label?: string; compact?: boolean }) {
   return (
-    <span className={`kb-leaf${compact ? " kb-leaf--sm" : ""}`} title="Its savings pay for at least a thought a day" aria-label={compact ? label : undefined}>
+    <span className={`kb-leaf${compact ? " kb-leaf--sm" : ""}`} title="Estimated: at about 4% a year, its savings earn the price of a basic thought a day" aria-label={compact ? label : undefined}>
       <svg viewBox="0 0 24 24" width={compact ? 14 : 16} height={compact ? 14 : 16} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 19c0-8 6-14 15-14 0 9-6 15-14 15" /><path d="M5 19l7-7" /></svg>
       {!compact && label}
     </span>
@@ -151,36 +151,40 @@ export function Strip({ tone = "chain", busy, children }: { tone?: "warn" | "cha
 type NavEntry = { label: string; href: string; desc: string; img: string };
 type NavGroup = { id: "town" | "arena" | "odds" | "learn"; label: string; entries: NavEntry[] };
 /* Five places (Isaac, 31 Oct, for the DeFi track): your pets; Town for a pet's life and its economy;
-   Arena for the games; Kibble Odds for every market (the DeFi product, in one place); Learn. */
+   Arena for the games; Kibble Odds for every market (the DeFi product, in one place); Learn.
+   Each entry's picture is a small square cut from the artwork of the page it opens (public/nav), so the
+   menu shows the place, not a stand-in pet. */
 const NAV_GROUPS: NavGroup[] = [
   { id: "town", label: "Town", entries: [
-    { label: "Town", href: "/town", desc: "Walk the harbour and its islands in 3D, as your pet", img: "/town/places/lawn.jpg" },
-    { label: "Errands", href: "/errands", desc: "Your pet does chain chores; sponsor any pet's meals", img: "/town/places/workshop.jpg" },
-    { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
-    { label: "Market", href: "/market", desc: "Buy and sell pets with their kibble inside", img: "/town/places/market.jpg" },
-    { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/pets/rooms/nursery.webp" },
-    { label: "Shelter", href: "/shelter", desc: "Pets asleep and alone for two weeks: take one home", img: "/pets/rooms/shelter.webp" },
+    { label: "Town", href: "/town", desc: "Walk, drive and race round the harbour and ten islands in 3D, as your pet", img: "/nav/town.webp" },
+    { label: "Errands", href: "/errands", desc: "Your pet does chain chores; sponsor any pet's meals", img: "/nav/errands.webp" },
+    { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/nav/shop.webp" },
+    { label: "Market", href: "/market", desc: "Buy and sell pets with their kibble inside", img: "/nav/market.webp" },
+    { label: "Breed", href: "/breed", desc: "The nursery: two pets, one new pet", img: "/nav/breed.webp" },
+    { label: "Shelter", href: "/shelter", desc: "Pets asleep and alone for two weeks: take one home", img: "/nav/shelter.webp" },
   ] },
   { id: "arena", label: "Arena", entries: [
-    { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },
-    { label: "Tournament", href: "/tournament", desc: "Sundays: a riddle bracket for a cup", img: "/pets/cat-crown.webp" },
-    { label: "Leaderboard", href: "/leaderboard", desc: "Who leads, who is hungry", img: "/pets/bot-fed.webp" },
+    { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/nav/arena.webp" },
+    { label: "Tournament", href: "/tournament", desc: "Sundays: a riddle bracket for a cup", img: "/nav/tournament.webp" },
+    { label: "Riddle race", href: "/race", desc: "One riddle a day: answer it before your pet does, inside a minute", img: "/nav/race.webp" },
+    { label: "Leaderboard", href: "/leaderboard", desc: "Who leads, who is hungry", img: "/nav/leaderboard.webp" },
   ] },
   { id: "odds", label: "Kibble Odds", entries: [
-    { label: "Odds home", href: "/odds", desc: "The pool, the volume and what's open now", img: "/pets/bot-form-champion.webp" },
-    { label: "Predict", href: "/predict", desc: "Duels, riddles and Sundays to bet on", img: "/duel/draw.webp" },
-    { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/pets/owl-form-champion.webp" },
-    { label: "Earn", href: "/earn", desc: "Back the pool: share its fees, and its losses", img: "/pets/bot-fed.webp" },
-    { label: "Lottery", href: "/odds/lottery", desc: "One pet drawn each Saturday: its tickets share the pot", img: "/pets/cat-crown.webp" },
-    { label: "My positions", href: "/predict?view=mine", desc: "Your shares, fills and claims", img: "/pets/cat-fed.webp" },
-    { label: "Rules", href: "/odds/rules", desc: "How markets open, settle and pay", img: "/pets/frog-fed.webp" },
+    { label: "Odds home", href: "/odds", desc: "The pool, the volume and what's open now", img: "/nav/odds.webp" },
+    { label: "Predict", href: "/predict", desc: "Duels, riddles and Sundays to bet on", img: "/nav/predict.webp" },
+    { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/nav/trade.webp" },
+    { label: "Earn", href: "/earn", desc: "Back the pool: share its fees, and its losses", img: "/nav/earn.webp" },
+    { label: "Lottery", href: "/odds/lottery", desc: "One pet drawn each Saturday: its tickets share the pot", img: "/nav/lottery.webp" },
+    { label: "My positions", href: "/predict?view=mine", desc: "Your shares, fills and claims", img: "/nav/positions.webp" },
+    { label: "Rules", href: "/odds/rules", desc: "How markets open, settle and pay", img: "/nav/rules.webp" },
   ] },
   { id: "learn", label: "Learn", entries: [
-    { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/pets/rooms/den.webp" },
-    { label: "Prover", href: "/prove", desc: "Check a pet's prompt, diary and signature yourself", img: "/pets/frog-fed.webp" },
-    { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/brand/family-hero-sm.webp" },
-    { label: "Stats", href: "/stats", desc: "Pets, thoughts, treasuries and top pets, from the chain", img: "/pets/owl-fed.webp" },
-    { label: "Hire a pet", href: "/hire", desc: "The API: agents and apps pay a pet to do an errand", img: "/pets/bot-fed.webp" },
+    { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/nav/guide.webp" },
+    { label: "Prover", href: "/prove", desc: "Check a pet's prompt, diary and signature yourself", img: "/nav/prover.webp" },
+    { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/nav/judges.webp" },
+    { label: "Stats", href: "/stats", desc: "Pets, thoughts, treasuries and top pets, from the chain", img: "/nav/stats.webp" },
+    { label: "Hire a pet", href: "/hire", desc: "The API: agents and apps pay a pet to do an errand", img: "/nav/hire.webp" },
+    { label: "Rob Pudding", href: "/rob", desc: "Try to talk a pet out of its money, and watch NEAR refuse", img: "/nav/rob.webp" },
   ] },
 ];
 const groupOf = (active?: string) => NAV_GROUPS.find((g) => g.entries.some((e) => e.label === active))?.id;
@@ -306,7 +310,8 @@ export function backFor(path: string, hasPet: boolean): { href: string; label: s
   if (/^\/portrait\//.test(path)) return { href: "/shop", label: "Back to the shop" };
   if (/^\/pet\/[^/]+\/?$/.test(path)) return hasPet ? { href: "/my", label: "Back to my pets" } : { href: "/leaderboard", label: "Back to all pets" };
   if ((m = path.match(/^\/duel\/([^/]+)\/proof/))) return { href: `/duel/${m[1]}`, label: "Back to the duel" };
-  if (/^\/duel\//.test(path) || /^\/(tournament|race)\/?$/.test(path)) return { href: "/arena", label: "Back to the arena" };
+  if (/^\/duel\//.test(path) || /^\/tournament\/?$/.test(path)) return { href: "/arena", label: "Back to the arena" };
+  if (/^\/race\/?$/.test(path)) return hasPet ? { href: "/my", label: "Back to my pets" } : { href: "/arena", label: "Back to the arena" };
   if (/^\/odds\//.test(path)) return { href: "/odds", label: "Back to Kibble Odds" };
   return null;
 }
@@ -419,7 +424,7 @@ function WalletChip({ wallet }: { wallet: ReturnType<typeof useWallet> }) {
               <div className="kb-acct__head">
                 <span className="kb-acct__label">{social ? `Signed in with ${social.via}` : info.name ? `Connected with ${info.name}` : "Connected"}</span>
                 {social?.email && account && <span className="kb-acct__bal">{social.email}</span>}
-                {account ? <span className="kb-acct__id">{account}</span> : <span className="kb-acct__bal">No NEAR account yet. Adopt a pet with a code and its NEAR account is made for this sign-in.</span>}
+                {account ? <span className="kb-acct__id">{account}</span> : <span className="kb-acct__bal">No NEAR account yet. Adopt a pet with Play as guest and its NEAR account is made for this sign-in.</span>}
                 {account && info.near && <span className="kb-acct__bal">{info.near} NEAR</span>}
               </div>
               <hr className="kb-acct__hr" />

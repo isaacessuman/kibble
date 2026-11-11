@@ -48,7 +48,7 @@ export function LinkWallet({ petId, petName }: { petId: string; petName: string 
   return (
     <div className="stack" style={{ gap: 10, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px" }}>
       <span className="label muted">Link a wallet</span>
-      <span className="small">{petName} lives in a game account whose keys are only in this browser. Move it to a wallet you control and it is yours anywhere. Its diary, level and bowl move with it; your chats so far stay with the game account, so the wallet starts a fresh page.</span>
+      <span className="small">{petName} lives in a game account whose keys are only in this browser. Move it to a wallet you control and it is yours anywhere. This can&apos;t be undone from here, so check the account name. It waits if {petName} is in a duel, a job or an open Odds market. Its diary, level and bowl move with it; your chats so far stay with the game account, so the wallet starts a fresh page.</span>
       {msg && <Strip tone={msg.tone} busy={busy}>{msg.text}</Strip>}
       {wallet.account ? (
         <div className="row" style={{ gap: 8 }}><Button size="sm" onClick={link} disabled={busy}>{busy ? "Moving" : `Move ${petName} to ${wallet.account}`}</Button></div>

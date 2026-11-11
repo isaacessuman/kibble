@@ -52,7 +52,7 @@ export function LedgerClient({ pet, ledger, initial }: { pet: { id: string; name
       <section className="card lg-sum">
         <h2 className="display-md">{pet.name} has taken in {fmt(income)} NEAR and spent {fmt(spent)}.</h2>
         <p className="small muted">
-          {income > 0 ? `${wonShare}% of its income came from duels, prizes and stud fees; the rest from feeds.` : "Nothing has come in yet."}
+          {income > 0 ? `${wonShare}% of its income came from duels, prizes and breeding fees; the rest from feeds.` : "Nothing has come in yet."}
           {owner ? ` Owned by ${owner.owner} since ${day(owner.since)}${ledger.owners.length > 1 ? `, after ${ledger.owners.length - 1} earlier ${ledger.owners.length === 2 ? "owner" : "owners"}` : ""}.` : ""}
         </p>
         <div className="lg-bars" aria-hidden="true">

@@ -89,7 +89,7 @@ function Ladder({ m, o }: { m: Market; o: number }) {
       {(cum ? asks.map((a, k) => ({ ...a, size: a.size - (asks[k + 1]?.size ?? 0), near: a.near - (asks[k + 1]?.near ?? 0) })) : asks).map((a) => row(a, "is-dn"))}
       <div className="kt-mid"><b>{now.toFixed(3)}</b><span>{Math.round(now * 100)}% chance</span></div>
       {bids.length ? (cum ? bids.map((x, k) => ({ ...x, size: x.size - (bids[k - 1]?.size ?? 0), near: x.near - (bids[k - 1]?.near ?? 0) })) : bids).map((x) => row(x, "is-up")) : <p className="kt-note">Nobody holds these shares yet, so there is nothing to sell back.</p>}
-      <p className="kt-note">No order book: the market maker always quotes. Each row is the price after buying (red) or selling (green) that much in one trade{cum ? "; Step shows what each row adds to the one before" : ""}. No counterparty needed.</p>
+      <p className="kt-note">No order book: the market maker always quotes. Each row is the price after buying (red) or selling (green) that much in one trade{cum ? "; Step shows what each row adds to the one before" : ""}. No other trader is needed: the pool takes the other side.</p>
     </div>
   );
 }
@@ -212,7 +212,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
       </div>
       <SlippagePicker />
       {demo ? <p className="kt-note">Preview: these are sample prices, and nothing here can be traded until Season 1 opens.</p>
-        : m.guardian_paused ? <p className="kt-note">{m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: everyone is refunded from 9 Nov. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : "The guardian has paused this market while its result is reviewed: no more trading. The admin settles it or voids it and refunds everyone."}</p>
+        : m.guardian_paused ? <p className="kt-note">{m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: once the void is carried out, everyone can claim a refund. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : "The admin (kibble.near) has paused this market while its result is reviewed: no more trading. The admin settles it, or voids it and refunds everyone."}</p>
         : !tradable(m) && !(m.paused_until && Number(BigInt(m.paused_until) / 1_000_000n) > Date.now()) ? <p className="kt-note">This market has closed; trading is over.</p>
         : barredMe ? <p className="kt-note">{wallet.account} owns a pet in this season, so it can’t trade it: owners never bet on their own pets.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused {pauseWhy(m)}.</p>
@@ -241,7 +241,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
   return (
     <>
       <div className="kt-shead">
-        <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.countsFrom ?? s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}{m.status === "void" && m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market was voided, and everyone can claim a refund. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : m.guardian_paused && m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: no trading, and everyone is refunded from 9 Nov. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : m.guardian_paused ? "This market is paused while its result is reviewed: no trading for now." : "The pet that tops the season pays 1 NEAR a share. Sell any time before the close, except on Sundays from 10:00 UTC to midnight, while the tournament is played."}</p></div>
+        <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.countsFrom ?? s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}{m.status === "void" && m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market was voided, and everyone can claim a refund. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : m.guardian_paused && m.kind.kind === "season" && m.kind.season === "S1" ? "This first Season 1 market is being voided, because the contract couldn't check its result: no trading, and once the void is carried out, everyone can claim a refund. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays." : m.guardian_paused ? "This market is paused while its result is reviewed: no trading for now." : "The pet that tops the season pays 1 NEAR a share. Sell any time before the close, except on Sundays from 10:00 UTC to midnight, while the tournament is played."}</p></div>
         <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link><Link href="/predict?view=mine"><b>Mine</b><span>positions and claims</span></Link></nav>
       </div>
       <div className="kt-tiles">
@@ -366,7 +366,7 @@ export function TradeClient() {
     return host(
       <div className="kt-wrap">
         <ToastHost />
-        {demo && <div className="kt-demo" role="status"><b>Preview with sample prices.</b> Season 1 opens as soon as the house pool is funded. Until then nothing here can be traded, and the numbers are examples. Today’s real markets are on <Link href="/predict">Predict</Link>.</div>}
+        {demo && <div className="kt-demo" role="status"><b>Preview with sample prices.</b> The season opens as soon as the pool can fund it. Until then nothing here can be traded, and the numbers are examples. Today’s real markets are on <Link href="/predict">Predict</Link>.</div>}
         <Standings m={m} pets={pets} info={info} hist={hist} onOpen={(i) => go(i)} />
         {holdings}
         <p className="kt-foot">Real NEAR, no limits; you can lose what you put in. 18+, and only where this is legal for you. <Link href="/odds/rules">How Kibble Odds works</Link></p>
@@ -399,7 +399,7 @@ export function TradeClient() {
   return host(
     <div className="kt-wrap">
       <ToastHost />
-      {demo && <div className="kt-demo" role="status"><b>Preview with sample prices.</b> Season 1 opens as soon as the house pool is funded. Until then nothing here can be traded, and the numbers are examples. Today’s real markets are on <Link href="/predict">Predict</Link>.</div>}
+      {demo && <div className="kt-demo" role="status"><b>Preview with sample prices.</b> The season opens as soon as the pool can fund it. Until then nothing here can be traded, and the numbers are examples. Today’s real markets are on <Link href="/predict">Predict</Link>.</div>}
       <button type="button" className="kt-back" onClick={() => go(null)}>‹ {info?.season?.name ?? "Season"} standings</button>
       <div className="kt-panel kt-ticker">
         <span className="kt-pair">{pet && <img src={pet.art} alt="" width={30} height={30} />}<span><b>{sym(pet, m.outcomes[o], seasonOf(m))}/NEAR</b><em>{title(m, pets)} · ends {new Date(ms(m.close_at)).toUTCString().slice(5, 11)}{pet ? <> · <PetLink id={m.outcomes[o]} pets={pets} m={m}>About {pet.name}</PetLink></> : null}</em></span></span>

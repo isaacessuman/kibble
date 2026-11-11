@@ -8,7 +8,7 @@ import "./lottery.css";
 
 export const metadata: Metadata = {
   title: "Lottery · Kibble Odds",
-  description: `One pet, one pot, every week: buy tickets on pets, and after sales close on Saturday NEAR's block randomness draws one pet, every pet with the same chance. Its tickets share the pot (${100 - Number(FEE_BPS) / 100}% of the week's sales plus any rollover), on chain.`,
+  description: `A weekly lottery: buy tickets on pets, and after sales close on Saturday NEAR's block randomness draws one pet, every pet with the same chance. Its tickets share the pot (${100 - Number(FEE_BPS) / 100}% of the week's sales plus any rollover), on chain.`,
 };
 export const dynamic = "force-dynamic";
 

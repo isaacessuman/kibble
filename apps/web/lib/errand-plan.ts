@@ -87,7 +87,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     if (!(amount > 0)) return { error: "Say how much to save." };
     if (amount > max) return { error: p.lockedNear ? `${p.petName} has ${fmt(p.bowlNear)} NEAR, ${fmt(p.lockedNear)} of it locked as its first month's food; up to ${fmt(Math.max(0, max))} can go in the jar.` : `${p.petName} has ${fmt(p.bowlNear)} NEAR in the bowl; up to ${fmt(max)} can go in the jar.` };
     if (amount < min) return { error: p.jarNear > 0 ? `The jar takes at least ${MIN_SAVE} NEAR at a time.` : `A new jar starts at ${MIN_JAR} NEAR.` };
-    if (p.isGuest && !p.v18) return { error: "Saving needs the owner's wallet signature until pets v18 lets a guest key sign it. Link a wallet on the pet's page." };
+    if (p.isGuest && !p.v18) return { error: "Couldn't read the pet's contract just now, so a guest key can't sign this yet. Try again in a minute, or link a wallet on the pet's page." };
     const left = r2(p.bowlNear - amount);
     return {
       kind, title: `Save ${fmt(amount)} NEAR to the jar`, amountNear: amount,
@@ -107,7 +107,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     if (after > 1e-9 && after < MIN_JAR) return { error: `A jar keeps at least ${MIN_JAR} NEAR, or empties: take ${fmt(p.jarNear)} or leave ${MIN_JAR}.` };
     const toWallet = kind === "cashout";
     if (p.isGuest && toWallet) return { error: "A guest account can't cash out: the NEAR would be stuck on the guest key. Link a wallet on the pet's page, then cash out to it." };
-    if (p.isGuest && !p.v18) return { error: "Withdrawing needs the owner's wallet signature until pets v18 lets a guest key sign it." };
+    if (p.isGuest && !p.v18) return { error: "Couldn't read the pet's contract just now, so a guest key can't sign this yet. Try again in a minute." };
     return {
       kind, title: toWallet ? `Cash out ${fmt(amount)} NEAR to ${p.owner}` : `Top up the bowl with ${fmt(amount)} NEAR from the jar`, amountNear: amount,
       rows: [["From", `${p.petName}'s jar (${fmt(p.jarNear)} NEAR)`], ["To", toWallet ? p.owner : `${p.petName}'s bowl`], ["Arrives", "in about 2 days, when the stake is released (about 4 if a payout is under way)"], ["Left in the jar", `${fmt(after)} NEAR`], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
@@ -132,7 +132,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     };
   }
   if (kind === "gift") {
-    if (!p.v18) return { error: "Feeding a friend from the bowl comes with pets v18 (the next contract release)." };
+    if (!p.v18) return { error: "Couldn't read the pet's contract just now. Try again in a minute." };
     const amount = r2(Number(args.amount));
     const to = String(args.toName ?? args.to ?? "").trim();
     if (!to) return { error: "Say who to feed." };
@@ -150,7 +150,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     };
   }
   if (kind === "sunday") {
-    if (!p.v18) return { error: "Sitting out Sundays comes with pets v18 (the next contract release)." };
+    if (!p.v18) return { error: "Couldn't read the pet's contract just now. Try again in a minute." };
     const optOut = args.optOut !== false;
     return {
       kind, title: optOut ? "Sit out Sundays" : "Back in for Sundays", amountNear: 0,

@@ -93,7 +93,7 @@ function StarsNote() {
   return (
     <div className="tgs-note">
       <span className="tgs-note__logo" aria-hidden>✈</span>
-      <span><b>Telegram Stars</b> are Telegram&apos;s own in-app currency. You pay in Stars; we pay the NEAR on chain. A new pet gets its own NEAR account, made for you, with the keys on your phone. Short on Stars? Telegram sells them in the same step.</span>
+      <span><b>Telegram Stars</b> are Telegram&apos;s own in-app currency. You pay in Stars; we pay the NEAR on chain. A new pet gets its own NEAR account, made for you, with the keys on your phone. If you are short on Stars, Telegram sells them in the same step.</span>
     </div>
   );
 }
@@ -171,10 +171,10 @@ export function StarsSheet(props: {
         if (mode === "adopt" && pending) {
           const s = session({ ...pending, order: j.order }, o);
           if (s) { saveSession(s); drop(j.order); props.onAdopted?.(s); }
-          setDone(`Welcome home, ${pending.name}! Pet #${o.result?.pet} is yours.`);
+          setDone(`${pending.name} is home. Pet #${o.result?.pet} is yours.`);
         } else {
           props.onFed?.();
-          setDone(`${pet?.name}'s bowl is full. Thank you!`);
+          setDone(`${pet?.name} has been fed. Thank you.`);
         }
       } else if (o.status === "refunded" || o.status === "failed") {
         if (pending) drop(j.order);

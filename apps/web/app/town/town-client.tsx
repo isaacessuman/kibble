@@ -11,7 +11,7 @@ import { PETS } from "@/lib/guest-sign";
 import { nearToYocto } from "@/lib/wallet";
 import type { Board } from "../api/town/board/route";
 import { useWallet } from "@/lib/wallet";
-import { FeedSheet } from "../pet/[id]/feed-sheet";
+import { FeedSheet, pct, useFeeBps } from "../pet/[id]/feed-sheet";
 import { markSeen } from "../pet/[id]/first-day";
 import type { Nft, Visitor } from "@/lib/visitors";
 import { W, H, SPRITE, SPEED, WANDER, PLACES, WATER, door, solid, placeById, NODES, NEXT, dist, nearestNode, routeTo, clear, toGround, unstickNode, RING, DINER_SIDE, ARENA_SIDE, hash, clamp, inside, blocked, placeAt, spawn, type PlaceId, type Place, type Body, type XY, reactionFor } from "@/lib/town-map";
@@ -84,10 +84,12 @@ const moodWord = (p: Pet) => (isGhost(p) ? "a ghost" : p.mood === "asleep" ? "as
 const moodTone = (p: Pet) => (p.trait ? "gold" : p.mood === "hungry" ? "coral" : p.mood === "asleep" ? "ink-soft" : p.mood === "sad" ? "lilac" : "mint");
 const moodLine = (p: Pet) => (isGhost(p) ? `${p.name} faded into a ghost after ${p.quietDays} days with an empty bowl. Food brings it back.` : p.mood === "asleep" ? `${p.name} is asleep. Feed it to wake it.` : p.mood === "hungry" ? `${p.name} is hungry.` : p.mood === "sad" ? `${p.name} misses its owner.` : `${p.name} is doing fine. Kept by ${p.owner ? p.owner.split(".")[0] : "a guest"}.`);
 const place = (p: Place) => `the ${p.name.toLowerCase()}`;
+// the places the postcard route can draw (app/api/postcard/[id]/route.tsx); it draws the Lawn for any other
+const POSTCARD_AT = new Set(["diner", "arena", "workshop", "market", "shelter", "lawn"]);
 
 // ------------------------------------------------------------------ the component
 export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: number }) {
-  const router = useRouter();
+  const router = useRouter(), fee = pct(useFeeBps());
   const routerRef = useRef(router);
   routerRef.current = router;
   const wallet = useWallet();
@@ -307,7 +309,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
       const r = await fetch("/api/meet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petA: aId, petB: bId, where }) });
       const d = (await r.json()) as { lines?: Meeting["lines"]; error?: string; repeat?: boolean };
       if (!r.ok || !d.lines) throw new Error(d.error ?? "They did not get a word out");
-      setMeeting({ ...m, lines: d.lines, note: d.repeat ? "They met earlier; this is what they said." : undefined });
+      setMeeting({ ...m, lines: d.lines, note: d.repeat ? "They met within the hour. This is what they said." : undefined });
     } catch (e) {
       setMeeting({ ...m, lines: [], note: e instanceof Error ? e.message : "They nodded and moved on." });
     }
@@ -663,7 +665,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
                   <b>The fountain</b>
                   {board.fountain ? (
                     <>
-                      <span className="small">A coin for <b>{board.fountain.name}</b>, asleep {board.fountain.days === 1 ? "1 day" : `${board.fountain.days} days`}: 0.01 NEAR to its bowl (less 2%), and {sel && selMine ? sel.name : "your pet"} makes a wish: one thought from its own bowl.</span>
+                      <span className="small">A coin for <b>{board.fountain.name}</b>, asleep {board.fountain.days === 1 ? "1 day" : `${board.fountain.days} days`}: 0.01 NEAR to its bowl (less {fee}), and {sel && selMine ? sel.name : "your pet"} makes a wish: one thought from its own bowl.</span>
                       {sel && selMine ? <Button size="sm" variant="secondary" onClick={() => dropCoin(sel.id)} disabled={wishing !== null}>{wishing ?? "Drop a coin · 0.01 NEAR"}</Button> : <span className="small muted">Pick one of your pets to make a wish.</span>}
                       {wishErr && <Strip tone="warn">{wishErr}</Strip>}
                     </>
@@ -680,7 +682,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
                 )}
               </div>
             )}
-            {curPlace.id === "shelter" && <span className="small muted">{(() => { const w = pets.filter((q) => q.abandoned).length; const g = pets.filter((q) => isGhost(q) && !q.abandoned).length; return `${w === 0 ? "Nobody waiting tonight" : `${w} waiting`}${g ? ` · ${g} ${g === 1 ? "ghost" : "ghosts"} on the lawn: feed one to bring it back` : ""}`; })()}</span>}
+            {curPlace.id === "shelter" && <span className="small muted">{(() => { const w = pets.filter((q) => q.abandoned).length; const g = pets.filter((q) => isGhost(q) && !q.abandoned).length; return `${w === 0 ? "Nobody waiting today" : `${w} waiting`}${g ? ` · ${g} ${g === 1 ? "ghost" : "ghosts"} on the lawn: feed one to bring it back` : ""}`; })()}</span>}
           </div>
         </div>
       )}
@@ -720,7 +722,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           {mine.length > 1 && (
             <div className="tw-mine" aria-label="Your pets">
               {mine.map((p) => (
-                <button key={p.id} type="button" className={`tw-mine__pet ${picked === p.id ? "is-on" : ""}`} onClick={() => pick(p.id)} aria-label={`${p.name}, ${whereIs.get(p.id) ? `at the ${whereIs.get(p.id)}` : bodies.current.get(p.id)?.moving ? "walking" : "out and about"}`}>
+                <button key={p.id} type="button" className={`tw-mine__pet ${picked === p.id ? "is-on" : ""}`} onClick={() => pick(p.id)} aria-label={`${p.name}, ${whereIs.get(p.id) ? `at ${place(placeById(whereIs.get(p.id) ?? null) ?? curPlace ?? PLACES[0])}` : bodies.current.get(p.id)?.moving ? "walking" : "out and about"}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={roomArt(p)} alt="" />
                 </button>
@@ -739,20 +741,21 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             ) : curPlace?.id === "diner" || (!curPlace && !selMine) ? (
               <Button onClick={() => openFeed(sel)} className="grow">Feed {sel.name}{sel.mood === "content" ? "" : " · it's " + moodWord(sel)}</Button>
             ) : curPlace ? (
-              <Button href={placeHref(curPlace)} className="grow">{curPlace.id === "arena" && opponentFor(curPlace) ? `Challenge ${opponentFor(curPlace)!.name}` : curPlace.id === "lawn" ? `Say hello to ${sel.name}` : curPlace.cta}</Button>
+              <Button href={placeHref(curPlace)} className="grow">{curPlace.id === "arena" && opponentFor(curPlace) ? `Challenge ${opponentFor(curPlace)!.name}` : curPlace.id === "lawn" ? `Open ${sel.name}'s page` : curPlace.cta}</Button>
             ) : (
               <Button href={`/pet/${sel.id}`} className="grow">Open {sel.name}&apos;s page</Button>
             )}
             {selMine && nearbyPet && !meeting && curPlace ? <Button variant="secondary" href={placeHref(curPlace)} className="grow">{curPlace.id === "diner" ? "Feed" : curPlace.cta}</Button>
               : (curPlace?.id === "diner" || (!curPlace && !selMine)) ? <Button variant="secondary" href={`/pet/${sel.id}`} className="grow">Open</Button>
               : curPlace && sel.mood !== "content" && !selMine ? <Button variant="secondary" onClick={() => openFeed(sel)} className="grow">Feed</Button>
-              : arrived && curPlace && arrived === curPlace.id ? <a className="kb-btn kb-btn--secondary grow" href={`/api/postcard/${sel.id}?at=${curPlace.id}`} target="_blank" rel="noreferrer">Postcard</a> : null}
+              : arrived && curPlace && arrived === curPlace.id && POSTCARD_AT.has(curPlace.id) ? <a className="kb-btn kb-btn--secondary grow" href={`/api/postcard/${sel.id}?at=${curPlace.id}`} target="_blank" rel="noreferrer">Postcard</a> : null}
           </div>
-          <span className="tw-fine">{selMine ? "Walking and nods are free. Saying hi is two thoughts from the bowl; feeding and anything behind a door is a transaction." : "Anyone may feed any pet: one transaction, 2% to Kibble's treasury."}</span>
+          <span className="tw-fine">{selMine ? "Walking and nods are free. Saying hi is two thoughts from the bowl. Feeding is a transaction." : `Anyone may feed any pet: one transaction, ${fee} to Kibble's treasury.`}</span>
         </div>
       ) : (
         <div className="tw-selpet tw-selpet--none">
-          <span className="small muted">{wallet.account || guest ? "Tap a pet or a place on the map, or call a pet over by name." : "Tap any pet to see it. Adopt one to drive it around."}</span>
+          <span className="small muted">{wallet.account || guest ? "Tap a pet or a place on the map, or call a pet over by name." : "Tap any pet to see it. Adopt one to walk it around."}</span>
+          <span className="small muted">This is the painted town. <a href="/town">The 3D town</a>, with its islands, go-karts and story, opens on a device that can draw it.</span>
           {!(wallet.account || guest) && <Button size="sm" href="/adopt">Adopt a pet</Button>}
         </div>
       )}
@@ -855,7 +858,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}><b>Bring an NFT into town</b><button type="button" className="tw-x" style={{ position: "static" }} onClick={() => setBring(null)} aria-label="Close">✕</button></div>
             <span className="small muted">An NFT from a listed NEAR collection steps off the boat and stands on the boardwalk for a day, in your name. One at a time.</span>
             {bring.nfts === null ? <span className="small muted">Reading your wallet…</span>
-              : bring.nfts.length === 0 ? <span className="small muted">No NFTs from the listed collections in {wallet.account}. The list grows: ask for a collection on X.</span>
+              : bring.nfts.length === 0 ? <span className="small muted">No NFTs from the listed collections in {wallet.account}.</span>
               : <div className="tw-bring__grid">{bring.nfts.map((n) => <button key={`${n.contract}:${n.tokenId}`} type="button" className="tw-bring__nft" disabled={bring.busy !== null} onClick={() => void bringIn(n)}>{n.media ? <img src={`/api/town/visitor-image?c=${encodeURIComponent(n.contract)}&t=${encodeURIComponent(n.tokenId)}`} alt="" loading="lazy" /> : <i>🖼️</i>}<b>{n.title}</b><span>{n.collection}</span>{bring.busy === `${n.contract}:${n.tokenId}` && <em>Boarding…</em>}</button>)}</div>}
             {bring.err && <span className="small" style={{ color: "var(--coral)" }}>{bring.err}</span>}
           </div>
@@ -870,7 +873,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             {finding && <span className="small muted" aria-live="polite">{finding}</span>}
           </form>
         )}
-        <div className="sr-only" aria-live="polite">{pot ? `${byId.get(pot.winner)?.name ?? "A pet"} won the pot` : wish ? `${byId.get(wish.pet)?.name ?? "Your pet"} wished: ${wish.text}` : arrived && sel ? `${sel.name} arrived at the ${arrived}` : ""}</div>
+        <div className="sr-only" aria-live="polite">{pot ? `${byId.get(pot.winner)?.name ?? "A pet"} won the pot` : wish ? `${byId.get(wish.pet)?.name ?? "Your pet"} wished: ${wish.text}` : arrived && sel ? `${sel.name} arrived at ${place(placeById(arrived) ?? PLACES[0])}` : ""}</div>
         <div className="tw-panelwrap tw-panelwrap--desk">{panel}</div>
         {feeding && <FeedSheet petId={feeding.id} petName={feeding.name} onClose={closeFeed} onFed={onFed} />}
       </div>

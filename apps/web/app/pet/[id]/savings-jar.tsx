@@ -77,7 +77,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
     try {
       if (mode === "save") await wallet.call(PETS, "save", { pet_id: petId, amount: toYocto(pick) }, "1", "100000000000000");
       else await wallet.call(PETS, "unsave", { pet_id: petId, amount: pick >= saved ? data.jar!.principal : toYocto(pick), to_wallet: toWallet }, "1", "30000000000000");
-      setNote({ tone: "money", text: mode === "save" ? `${fmt(pick)} NEAR is in ${petName}'s jar. It starts earning from the next count, which comes between payout cycles (up to about two days).` : `${fmt(pick)} NEAR is on its way ${toWallet ? `to ${wallet.account ?? "your wallet"}` : "back to the bowl"}. Validators release it in about two days, or about four if a payout cycle is already under way.` });
+      setNote({ tone: "money", text: mode === "save" ? `${fmt(pick)} NEAR is in ${petName}'s jar. It starts earning the next time the jars are counted, within about two days.` : `${fmt(pick)} NEAR is on its way ${toWallet ? `to ${wallet.account ?? "your wallet"}` : "back to the bowl"}. Validators release it in about two days, or about four if a payout cycle is already under way.` });
       setMode("");
       load();
     } catch (e) {
@@ -94,7 +94,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
       <div className="card kb-jar__card">
         <div className="kb-jar__head">
           <h3 className="display-sm">{petName}&apos;s savings jar</h3>
-          {feedsItself && <span className="kb-leaf"><Leaf />Self-sustaining</span>}
+          {feedsItself && <span className="kb-leaf"><Leaf />Feeds itself</span>}
         </div>
         <div className="kb-jar__body">
           <div className="kb-jar__art" aria-hidden="true">
@@ -116,7 +116,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
         </div>
         <p className="small muted" style={{ margin: 0 }}>
           {saved === 0
-            ? `Stake part of the bowl ${data.pool === "lst.rhealab.near" ? "through rNEAR, RHEA's liquid staking on NEAR, spread over more than a hundred validators" : "with a NEAR validator"}. The yield drips back into ${petName}'s bowl and pays for its thoughts. With about ${fmt(line, 1)} NEAR saved it feeds itself, a ${THOUGHT_NEAR} NEAR thought a day, for as long as the rate holds. A new jar starts at 1 NEAR.`
+            ? `Stake part of the bowl ${data.pool === "lst.rhealab.near" ? "through rNEAR, RHEA's liquid staking on NEAR, spread over more than a hundred validators" : "with a NEAR validator"}. The yield drips back into ${petName}'s bowl and pays for its thoughts. With about ${fmt(line, 1)} NEAR saved it earns the price of a level 1 thought (${THOUGHT_NEAR} NEAR) a day, for as long as the rate holds; thoughts cost more from levels 5 and 10. A new jar starts at 1 NEAR.`
             : feedsItself
               ? `${petName} feeds itself: the jar earns more than a thought a day. The savings stay ${petName}'s and sell with it.`
               : `${fmt(Math.max(0, line - saved), 1)} NEAR more and ${petName} feeds itself, a ${THOUGHT_NEAR} NEAR thought a day, for as long as the rate holds.`}
@@ -130,7 +130,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
                 {saved > 0 && <Button variant="secondary" onClick={() => open("unsave")}>Withdraw</Button>}
               </>
             ) : (
-              <span className="small muted">Only {petName}&apos;s owner can fill or empty the jar, from the owner&apos;s wallet.</span>
+              <span className="small muted">Only {petName}&apos;s owner can fill or empty the jar. With a wallet, do it here. With a guest pet, ask on its Errands page; cashing out needs a linked wallet.</span>
             )}
           </div>
         )}
@@ -153,7 +153,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
             <span className="small">{data.measured ? `At last week's rate, ${fmt(rate * 100, 1)}% a year.` : `An estimate at about ${fmt(SAVINGS_RATE_ESTIMATE * 100, 1)}% a year: what rNEAR pays, less Kibble's 10% of the yield. The real rate shows here after the first week.`} {mode === "unsave" ? "Validators release it in about two days, or about four if a cycle is already under way." : "It starts earning from the next count, within about two days."}</span>
           </div>
           {leavesTooLittle && <span className="small">A jar keeps at least 1 NEAR: take back {fmt(Math.max(0, saved - MIN_JAR))} NEAR or less, or all {fmt(saved)}.</span>}
-          {mode === "save" && saved === 0 && <span className="small muted">A new jar starts at 1 NEAR.</span>}
+          {mode === "save" && saved === 0 && <span className="small muted">A new jar starts at 1 NEAR. Food from a sponsor or Telegram Stars stays in the bowl for 30 days and can&apos;t be saved. A pet in an open Odds market saves once it settles.</span>}
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             <Button onClick={submit} disabled={busy || leavesTooLittle || pick < (mode === "save" ? minSave : 0.01) || pick > max + 1e-9}>{busy ? "Sign in your wallet" : mode === "save" ? `Stake ${fmt(pick)} NEAR` : `Withdraw ${fmt(pick)} NEAR`}</Button>
             <Button variant="secondary" onClick={() => setMode("")} disabled={busy}>Cancel</Button>

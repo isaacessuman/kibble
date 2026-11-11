@@ -7,7 +7,7 @@ import { townModel } from "@/lib/world/models";
 import { WorldClient } from "../world/world-client";
 import "../world/world.css";
 
-export const metadata: Metadata = { title: "The town · Kibble", description: "Kibble Harbour and the islands around it, walked in 3D as your own pet: every place, every pet." };
+export const metadata: Metadata = { title: "The town · Kibble", description: "Kibble Harbour and ten islands, walked in 3D as your own pet: go-karts, ferries, seaplanes, a go-kart race and a story to play." };
 export const dynamic = "force-dynamic";
 
 /* The same cast as the 2D town: the house pets, anyone who needs attention, and neighbours that rotate hourly. */

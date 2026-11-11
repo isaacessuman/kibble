@@ -139,7 +139,7 @@ export function TgHome() {
             </section>
             <section className="tg-streak" aria-label={`${pet.streak}-day streak`}>
               <div className="tg-streak__row">{pet.week.map((st, i) => <i key={i} className={`is-${st}`}>{st === "cared" ? "🔥" : st === "frozen" ? "🧊" : ""}</i>)}</div>
-              <span>{pet.next ? `${pet.next.left} more ${pet.next.left === 1 ? "day" : "days"} to the ${pet.next.name}` : "Every look earned. Keep the flame going."}{pet.friends ? ` · fed by ${pet.friends} ${pet.friends === 1 ? "friend" : "friends"} this week` : ""}</span>
+              <span>{pet.next ? `${pet.next.left} more ${pet.next.left === 1 ? "day" : "days"} to the ${pet.next.name}` : "Both streak looks earned. One missed day a week is forgiven."}{pet.friends ? ` · fed by ${pet.friends} ${pet.friends === 1 ? "friend" : "friends"} this week` : ""}</span>
             </section>
             <section className="tg-actions">
               {inTelegram ? (

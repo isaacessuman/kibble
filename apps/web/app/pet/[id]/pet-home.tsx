@@ -416,6 +416,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           </div>
         )}
         {refill === "done" && <Strip tone="money">The shelter dropped about 0.098 NEAR of kibble into {pet.name}&apos;s bowl. That was its one refill: next time it&apos;s on you.</Strip>}
+        {mood === "sad" && <Strip tone="warn">{pet.name} has gone three days or more without a thought. Talk to it: one reply clears this. Feeding alone does not.</Strip>}
         {mood === "hungry" && <Strip tone="warn">{pet.name} is hungry: under 3 of 8 kibble left. When the bowl is empty it falls asleep and can&apos;t talk until someone feeds it.</Strip>}
         {mood === "asleep" && (pet.abandoned && BigInt(pet.locked ?? "0") === 0n ? (
           // in the shelter: anyone may take it home; its owner can still feed it to keep it
@@ -430,7 +431,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
         ) : (
           // asleep: the 14-day clock to the shelter, and one feed by anyone resets it
           <div className="den__sleep" role="status">
-            <div className="den__sleep-row"><b>{isGhost({ ...pet, mood }) ? `${pet.name} is a ghost on the lawn` : `${pet.name} is asleep`}</b><span className="small muted">day {Math.min(14, pet.quietDays ?? 0)} of 14</span></div>
+            <div className="den__sleep-row"><b>{isGhost({ ...pet, mood }) ? `${pet.name} has faded to a ghost` : `${pet.name} is asleep`}</b><span className="small muted">day {Math.min(14, pet.quietDays ?? 0)} of 14</span></div>
             <span className="den__sleep-bar" role="meter" aria-label="Days asleep before the shelter" aria-valuemin={0} aria-valuemax={14} aria-valuenow={Math.min(14, pet.quietDays ?? 0)}><i style={{ width: `${Math.min(100, ((pet.quietDays ?? 0) / 14) * 100)}%` }} /></span>
             <span className="small muted">{isGhost({ ...pet, mood }) ? `It faded after ${pet.quietDays} quiet days and dreams one line a day. ` : "It dreams one line a day. "}On day 14 it goes to the shelter, where anyone may take it home (never a pet with savings or a used Base pocket). One feed, by anyone, wakes it and keeps it with {isOwner ? "you" : "its owner"}.</span>
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><Button onClick={() => setFeeding(true)}>Feed {pet.name} to wake it</Button></div>
@@ -507,7 +508,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                 </>
               ) : wallet.account ? (
                 <>
-                  <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR a message goes into its bowl (less the 2% feed fee). Its owner can read what you say; other visitors can&apos;t.</span>
+                  <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR a message goes into its bowl (less the 2% feed fee). Its owner can read what you say; other visitors can&apos;t. Paid messages work in this browser for 7 days.</span>
                   <div className="row" style={{ gap: 8 }}>
                     <Button size="sm" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 10).toFixed(4))} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : `10 messages for ${nearStr(visitorMessageNear(pet.level) * 10)} NEAR`}</Button>
                     <Button size="sm" variant="secondary" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 50).toFixed(4))} disabled={accessBusy}>{`50 for ${nearStr(visitorMessageNear(pet.level) * 50)} NEAR`}</Button>
@@ -559,7 +560,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           <div className="den__coins">
             <div className="den__coin"><span className="den__vlbl">In the bowl</span><b>{money(balance)}</b><span className="den__vsub">{bowlNear === null ? "…" : nearStr(bowlNear)} NEAR · ≈ {fmtInt(thoughtsLeft)} thoughts</span></div>
             <div className="den__coin"><span className="den__vlbl">In savings</span><b>{nearStr(pet.savingsNear ?? 0)} NEAR</b><span className="den__vsub">staked, earning for the bowl</span></div>
-            <div className="den__coin"><span className="den__vlbl">Earned so far</span><b>{money(pet.earnedUsd)}</b><span className="den__vsub">from duels, jobs, prizes and stud fees</span></div>
+            <div className="den__coin"><span className="den__vlbl">Earned so far</span><b>{money(pet.earnedUsd)}</b><span className="den__vsub">from duels, jobs, prizes and breeding fees</span></div>
           </div>
           <span className="small muted">{pet.name} pays {thoughtNear(level)} NEAR for each thought from its bowl, and at most {dailyCapNear(level).toFixed(2)} NEAR a day on thoughts. Anyone can feed it, from a NEAR wallet or with USDC on Base, Solana and other chains.</span>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>

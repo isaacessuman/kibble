@@ -71,7 +71,7 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
       {!down && (
         <ol className="sh-steps wrap" aria-label="How a pet ends up here">
           <li><b>🥣</b><span><strong>The bowl runs empty</strong> and the pet falls asleep. It dreams one line a day.</span></li>
-          <li><b>👻</b><span><strong>Day {GHOST_DAYS}</strong>: a ghost on the town lawn. One feed by anyone brings it back to its owner.</span></li>
+          <li><b>👻</b><span><strong>Day {GHOST_DAYS}</strong>: it fades to a ghost on its own page. One feed by anyone brings it back to its owner.</span></li>
           <li><b>🏠</b><span><strong>Day {SHELTER_DAYS}</strong>: the shelter. Anyone may take it home for its food. A pet with savings or a used Base pocket never comes here.</span></li>
         </ol>
       )}
@@ -108,10 +108,10 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
       )}
 
       {!down && (
-        <section className="wrap sh-ghosts" aria-label="Ghosts on the lawn">
-          <div className="sh-head"><h2 className="display-md">Ghosts on the lawn</h2><span className="small muted">{ghosts.length === 0 ? "none tonight" : `${ghosts.length} ${ghosts.length === 1 ? "pet has" : "pets have"} been asleep a week or more`}</span></div>
+        <section className="wrap sh-ghosts" aria-label="Ghosts: asleep a week or more">
+          <div className="sh-head"><h2 className="display-md">Ghosts: asleep a week or more</h2><span className="small muted">{ghosts.length === 0 ? "none today" : `${ghosts.length} ${ghosts.length === 1 ? "pet has" : "pets have"} been asleep a week or more`}</span></div>
           {ghosts.length === 0
-            ? <p className="body muted" style={{ margin: 0 }}>No pet is on its way here. A pet asleep for a week drifts on the town lawn as a ghost; it shows up here on day {SHELTER_DAYS} unless someone feeds it first.</p>
+            ? <p className="body muted" style={{ margin: 0 }}>No pet is on its way here. A pet asleep for a week fades to a ghost; it shows up here on day {SHELTER_DAYS} unless someone feeds it first.</p>
             : (
               <div className="sh-ghostrow">
                 {ghosts.map((p) => (
@@ -143,6 +143,8 @@ function TakeHome({ pet, minFood, feeBps, onClose }: { pet: Pet; minFood: string
   useEffect(() => { ref.current?.showModal(); }, []);
   const food = minFood ? BigInt(minFood) : null;
   const fee = food !== null ? (food * BigInt(feeBps)) / 10_000n : null;
+  // a wallet's first meal for a pet also sets aside 0.001 NEAR for the feeder's record (pets contract, FEEDER_STORAGE)
+  const RECORD = 10n ** 21n;
 
   const take = async () => {
     setErr(null);
@@ -174,8 +176,8 @@ function TakeHome({ pet, minFood, feeBps, onClose }: { pet: Pet; minFood: string
           <li><b>☀️</b><span>Wakes up the moment the food lands; its old owner can&apos;t take it back</span></li>
         </ul>
         <dl className="sh-bill">
-          <div><dt>Food into {pet.name}&apos;s bowl</dt><dd>{food !== null && fee !== null ? `about ${nearStr(food - fee)} NEAR` : "…"}</dd></div>
-          <div className="sh-bill__sub"><dt>Kibble&apos;s feed fee ({feeBps / 100}%), plus 0.001 NEAR feeder record</dt><dd>{fee !== null ? `${nearStr(fee)} NEAR` : "…"}</dd></div>
+          <div><dt>Food into {pet.name}&apos;s bowl</dt><dd>{food !== null && fee !== null ? `about ${nearStr(food - fee - RECORD)} NEAR` : "…"}</dd></div>
+          <div className="sh-bill__sub"><dt>Kibble&apos;s feed fee ({feeBps / 100}%) and the 0.001 NEAR feeder record</dt><dd>{fee !== null ? `${nearStr(fee + RECORD)} NEAR` : "…"}</dd></div>
           <div className="sh-bill__total"><dt>Total, one signature</dt><dd>{food !== null ? `${nearStr(food)} NEAR` : "…"}</dd></div>
         </dl>
         {err && <Strip tone="warn">{err}</Strip>}

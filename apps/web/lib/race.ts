@@ -28,7 +28,7 @@ const GRACE_MS = 5_000;
 
 /** Start today's race clock for a pet, once: a second start keeps the first time. */
 export async function startRace(petId: string): Promise<number> {
-  if (await getDoc<RaceResult>(`race-${dayIndex()}-${petId}`)) throw new Error("You already raced this pet today. Come back tomorrow.");
+  if (await getDoc<RaceResult>(`race-${dayIndex()}-${petId}`)) throw new Error("You already did today's riddle race with this pet. Come back tomorrow.");
   const at = Date.now();
   if (await insertDoc(startKey(petId), "misc", { at })) return at;
   return (await getDoc<{ at: number }>(startKey(petId)))?.at ?? at;
@@ -38,9 +38,9 @@ export async function startRace(petId: string): Promise<number> {
 export async function runRace(petId: string, humanAnswer: string): Promise<RaceResult> {
   const key = `race-${dayIndex()}-${petId}`;
   const done = await getDoc<RaceResult>(key);
-  if (done) throw new Error("You already raced this pet today. Come back tomorrow.");
+  if (done) throw new Error("You already did today's riddle race with this pet. Come back tomorrow.");
   const started = (await getDoc<{ at: number }>(startKey(petId)))?.at;
-  if (!started) throw new Error("Start the race first.");
+  if (!started) throw new Error("Start the clock first.");
   const humanMs = Date.now() - started;
   // past the minute (and its grace), the answer came too late to count
   const late = humanMs > RACE_SECONDS * 1000 + GRACE_MS;
@@ -50,7 +50,7 @@ export async function runRace(petId: string, humanAnswer: string): Promise<RaceR
   if (!pet) throw new Error("No such pet");
   if (pet.mood === "asleep") throw new Error(`${pet.name} is asleep`);
   // claim today's race before any work, so parallel requests cannot each earn the XP
-  if (!(await insertDoc(`${key}-claim`, "misc", { at: Date.now() }))) throw new Error("You already raced this pet today. Come back tomorrow.");
+  if (!(await insertDoc(`${key}-claim`, "misc", { at: Date.now() }))) throw new Error("You already did today's riddle race with this pet. Come back tomorrow.");
   const t0 = Date.now();
   // the pet's answer failing (the model didn't answer) frees the claim: the owner isn't locked out for the
   // day by our error. The clock still runs from the start, so a retry can't make the human faster

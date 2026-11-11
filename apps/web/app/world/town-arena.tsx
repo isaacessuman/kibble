@@ -71,7 +71,7 @@ export function ArenaStage({ api, onLeave, onHold }: { api: RefObject<WorldApi |
             <em>#{d.id} · {d.rounds.length} {d.rounds.length === 1 ? "round" : "rounds"} · {ago(d.at)}</em>
           </button>
         ))}
-        {bill && !bill.live && bill.past.length === 0 && <span className="wd-theatre-note">No duels yet. Challenge one from the arena page.</span>}
+        {bill && !bill.live && bill.past.length === 0 && <span className="wd-theatre-note">No duels yet. Start one from the arena page.</span>}
       </div>
       <div className="wd-theatre-bar">
         <Link className="wd-chip wd-chip--btn" href="/arena" data-leave>Start a duel</Link>

@@ -58,7 +58,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
       setLeft(seconds);
       setPhase("open");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The race could not start");
+      setError(e instanceof Error ? e.message : "The riddle race could not start");
     }
   };
 
@@ -74,7 +74,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
       setResult(d);
       setPhase("done");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The race failed");
+      setError(e instanceof Error ? e.message : "The riddle race failed");
       setPhase("idle");
     }
   };
@@ -82,10 +82,11 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
   const won = result?.winner === "you";
   return (
     <>
-      <PageHero compact eyebrow="Riddle race · today's riddle" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={pet ? `Can you beat ${pet.name}?` : "Can you beat your pet?"} lede={`One riddle a day, the same for every pet, and ${seconds} seconds on the clock. Answer right before your pet does and it earns 20 XP for cheering you on; if it gets there first, it earns 10. Its answer is thought in a NEAR AI enclave and not charged to its bowl.`}>
+      <PageHero compact eyebrow="Riddle race · today's riddle" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={pet ? `Beat ${pet.name} to today's riddle` : "Beat your pet to today's riddle"} lede={`One riddle a day (it changes at 00:00 UTC), the same for every pet, and ${seconds} seconds on the clock. You get one answer. Be right and quicker than your pet and it earns 20 XP for cheering you on; if it beats you, it earns 10. Its answer is thought in a NEAR AI enclave and not charged to its bowl.`}>
         <Badge tone="warn">{seconds} seconds on the clock</Badge>
-        <Badge tone="neutral">one race a day</Badge>
+        <Badge tone="neutral">one riddle race a day</Badge>
       </PageHero>
+      <section className="wrap" style={{ paddingBottom: 16 }}><span className="small muted">No answer in time is a miss. Your pet answers after you, and its time is how long its model takes. The go-kart race, the Kibble Grand Prix, is in <a href="/town">the town</a> on Kartwheel Cay.</span></section>
       {error && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone="warn">{error}</Strip></section>}
       <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 24, alignItems: "start", paddingBottom: 72 }}>
         <style>{`@media (min-width: 980px){ .race-cols { grid-template-columns: minmax(0,1fr) 320px !important; } }`}</style>
@@ -101,9 +102,9 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
             <p className="display-md" style={{ margin: 0, fontWeight: 500, lineHeight: 1.2, minHeight: 80 }}>{phase === "idle" ? "The riddle appears when you start the clock." : riddle.text}</p>
             {phase === "idle" && (
               !petId ? (
-                <div className="stack" style={{ gap: 8 }}><span className="body muted">You race the pet adopted in this browser. Adopt one here, or open Kibble in the browser where you adopted yours.</span><div className="row"><Button href="/adopt">Adopt a pet</Button></div></div>
+                <div className="stack" style={{ gap: 8 }}><span className="body muted">You race the pet adopted in this browser. A pet that lives on a wallet can&apos;t race here yet. Adopt one here, or open Kibble in the browser where you adopted yours.</span><div className="row"><Button href="/adopt">Adopt a pet</Button></div></div>
               ) : (
-                <div className="row"><Button onClick={start} disabled={!pet || pet.mood === "asleep"}>{pet?.mood === "asleep" ? `${pet.name} is asleep` : "Start the race"}</Button></div>
+                <div className="row"><Button onClick={start} disabled={!pet || pet.mood === "asleep"}>{pet?.mood === "asleep" ? `${pet.name} is asleep` : "Start the clock"}</Button></div>
               )
             )}
             {phase === "open" && (
@@ -118,7 +119,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
                 <div className="stack" style={{ gap: 6, background: won ? "var(--mint-soft)" : result.winner === "pet" ? "var(--coral-soft)" : "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "18px 22px" }}>
                   <span className="label" style={{ color: won ? "var(--mint)" : "var(--coral)" }}>{won ? "You won" : result.winner === "pet" ? `${pet?.name ?? "Your pet"} was faster` : "Nobody got it"}</span>
                   <span className="body">
-                    {won ? `You answered correctly in ${(result.human.ms / 1000).toFixed(1)} s. ${pet?.name ?? "Your pet"} earns ${result.xp} XP for cheering.` : result.winner === "pet" ? `${pet?.name ?? "Your pet"} got it in ${(result.pet.ms / 1000).toFixed(1)} s. It says you owe it a piece of kibble. It earns ${result.xp} XP.` : "Both of you missed it. Try again tomorrow."}
+                    {won ? `You answered correctly in ${(result.human.ms / 1000).toFixed(1)} s. ${pet?.name ?? "Your pet"} earns ${result.xp} XP for cheering (a pet takes at most 100 XP a day from games).` : result.winner === "pet" ? `${pet?.name ?? "Your pet"} got it in ${(result.pet.ms / 1000).toFixed(1)} s. It says you owe it a piece of kibble. It earns ${result.xp} XP.` : "Both of you missed it. Try again tomorrow."}
                   </span>
                   <span className="small muted">Your answer: “{result.human.answer || "(none)"}”{phase === "already" ? " · raced earlier today" : ""}</span>
                 </div>
@@ -136,7 +137,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
                 <PetSprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size="min(220px, 100%)" />
                 <span className="display-md">{pet.name}</span>
                 {phase === "open" || phase === "judging" ? (
-                  <><span className="label muted">Thinking in a sealed enclave</span><span className="kb-thinking" aria-label={`${pet.name} is thinking`}><span /><span /><span /></span></>
+                  <><span className="label muted">{phase === "judging" ? "Thinking in a sealed enclave" : "Waits for your answer, then answers itself"}</span><span className="kb-thinking" aria-label={`${pet.name} is thinking`}><span /><span /><span /></span></>
                 ) : result ? (
                   <><div className="body" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "12px 16px" }}>“{result.pet.answer}”</div><span className="num small muted">answered in {(result.pet.ms / 1000).toFixed(1)} s · not charged</span></>
                 ) : (

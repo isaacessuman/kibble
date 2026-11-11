@@ -75,9 +75,9 @@ export function RNearCard() {
     <section className="bk-card bk-rn" aria-labelledby="bk-rn-h">
       <div className="bk-row">
         <h2 id="bk-rn-h" className="bk-h2">Stake NEAR with RHEA</h2>
-        <span className="bk-rn__apy">{data?.apy ? `${n(data.apy, 2)}% APY` : "APY –"}</span>
+        <span className="bk-rn__apy">{data?.apy ? `RHEA's rate: ${n(data.apy, 2)}% APY` : "APY –"}</span>
       </div>
-      <p className="bk-muted">Not the pool above: plain staking, no market risk. rNEAR is RHEA Finance&apos;s liquid staking token on NEAR, staked across {data ? data.validators : "more than a hundred"} validators. It grows against NEAR as staking rewards come in, and it stays in your own wallet. Kibble takes no fee. Pet savings can stake through rNEAR too.</p>
+      <p className="bk-muted">Not the pool above: staking, with none of the pool&apos;s betting risk. Its own risks are RHEA&apos;s contract and validators, and a wait of about {data?.waitHours ?? 30} hours to unstake at full value. rNEAR is RHEA Finance&apos;s liquid staking token on NEAR, staked across {data ? data.validators : "more than a hundred"} validators. It grows against NEAR as staking rewards come in, and it stays in your own wallet. Kibble takes no fee. Pet savings can stake through rNEAR too.</p>
       <dl className="bk-dl">
         <div><dt>1 rNEAR is worth</dt><dd>{data ? `${n(data.price, 4)} NEAR` : "–"}</dd></div>
         <div><dt>Your rNEAR</dt><dd>{!account ? "connect to see" : mine ? `${n(mine.rnear, 4)} rNEAR (${n(String(Number(mine.rnear) * price), 4)} NEAR)` : "–"}</dd></div>

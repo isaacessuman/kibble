@@ -122,7 +122,7 @@ export function ProofStory({ duelId, names, steps, signed, settled, note, pets, 
               <div className={`pf-ring ${finished ? (failed ? "bad" : "ok") : ""}`} style={{ ["--p" as string]: `${pct}%` }} role="img" aria-label={`${done} of ${total} checked${failed ? `, ${failed} failed` : ""}`}>
                 <div><b>{done}/{total}</b><span>{finished ? (failed ? `${failed} didn't check` : "checked in your browser") : busy ? "checking on NEAR…" : "not checked yet"}</span></div>
               </div>
-              <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => void run()} disabled={busy}>{busy ? "Checking…" : done ? "Check again" : "Check in my browser"}</button>
+              <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => void run()} disabled={busy}>{busy ? "Checking…" : done ? "Check again" : "Check it in my browser"}</button>
               {err && <span className="pf-verdict bad" role="alert">{err}</span>}
               <p className="sr-only" aria-live="polite">{finished ? (failed ? `${failed} of ${total} did not check` : `All ${total} checks passed in your browser`) : ""}</p>
             </div>
@@ -196,7 +196,7 @@ export function ProofStory({ duelId, names, steps, signed, settled, note, pets, 
         <footer className="pf-foot">
           <span className="pf-fine">The browser checks above cover each signature (the signed text is the model and the hashes of the exact question and reply kept, it recovers to the key the arena pinned for that role and model) and each riddle draw of rounds 1 to 3. The arena itself checked all of this, and the request bytes, before it paid; the payout transaction is on NearBlocks.</span>
           <a className="pf-link" href={`/api/duel/${duelId}/proof`} target="_blank" rel="noreferrer">The raw proof file, to check with your own tools ↗</a>
-          <a className="pf-link" href="/prove?tab=duel">Prove another duel ↗</a>
+          <a className="pf-link" href="/prove?tab=duel">Prove another duel</a>
           <span className="pf-fine">{settled ? "Times: the chain's own clock for the challenge and each riddle draw, each enclave's own clock for its reply, and the payout as Kibble recorded it, seconds after it landed." : "This duel isn't finished, so there is nothing more to prove yet."}</span>
         </footer>
       </div>

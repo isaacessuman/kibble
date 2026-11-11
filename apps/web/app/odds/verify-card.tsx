@@ -100,7 +100,7 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
           <span className="ko-lbl">Resolution · {r.verdict} · from a signed verdict</span>
           <h3>Verify the resolution</h3>
         </div>
-        <button type="button" className="kv-btn" onClick={run} disabled={busy}>{busy ? "Checking…" : steps ? "Check again" : "Re-check all three ✓"}</button>
+        <button type="button" className="kv-btn" onClick={run} disabled={busy}>{busy ? "Checking…" : steps ? "Check again" : "Check all three"}</button>
       </div>
       <ol className="kv-steps">
         {items.map((s, i) => (
@@ -113,7 +113,7 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
         ))}
       </ol>
       {err && <p className="kv-err" role="alert">{err}</p>}
-      <p className="kv-trust"><b>One trust step, said openly:</b> we register which enclave keys are the judges, after checking NEAR AI&apos;s attestation report. Anyone can re-check that report. The checks above run in your browser against the contract, not our server.</p>
+      <p className="kv-trust"><b>One trust step, said openly:</b> Kibble registers which enclave keys are the judges, after checking NEAR AI&apos;s attestation report. Anyone can re-check that report. The checks above run in your browser against the contract, not Kibble&apos;s server.</p>
     </div>
   );
 }

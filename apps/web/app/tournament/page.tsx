@@ -100,7 +100,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
             {v.phase === "upcoming" && (
               <div className="tn2-card">
                 <h2 className="tn2-h2">Kibble Odds favourites</h2>
-                {favs.length === 0 && <p className="tn2-fine">The week&apos;s market opens on Monday.</p>}
+                {favs.length === 0 && <p className="tn2-fine">The week&apos;s market opens on Monday, or on Wednesday in a season&apos;s first week.</p>}
                 {favs.map(([id, ppm]) => (
                   <div key={id} className="tn2-fav">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -110,7 +110,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
                   </div>
                 ))}
                 {v.marketId && v.marketOpen && <Link href={`/predict?m=${v.marketId}`} className="kb-btn kb-btn--primary">Bet on the champion</Link>}
-                <p className="tn2-fine">Prices from market #{v.marketId ?? "–"} on odds.kibble.near. Trading closes when the bracket starts. Owners can&apos;t bet on a field their pet is in.</p>
+                <p className="tn2-fine">{v.marketId ? `Prices from market #${v.marketId} on odds.kibble.near. ` : ""}Trading closes when the bracket starts. Owners can&apos;t bet on a field their pet is in.</p>
               </div>
             )}
             {v.phase === "live" && (
@@ -162,7 +162,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
           {v.season && (
             <div className="tn2-card">
               <h2 className="tn2-h2">{v.season.name} standings</h2>
-              <p className="tn2-fine">1 point for playing, 1 a match won, 1 for the title. {v.season.played} of {v.season.total} Sundays played; the season ends {dayLabel(v.season.end)}.</p>
+              <p className="tn2-fine">1 point for playing, 1 a match won, 1 for the title. {v.season.played} of {v.season.total} Sundays played; the season ends {dayLabel(v.season.end)}.{v.season.name === "Season 1" ? " Season 1's market was reopened on 8 Nov, so its table counts the Sundays of 15 and 22 Nov only." : ""}</p>
               {v.season.crown && <p className="tn2-crown">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/tournament/cup.webp" alt="" /><span><b>{nameOf(v.season.crown.pet)}</b> topped {v.season.name} with {v.season.crown.points} points.</span></p>}
               <ol className="tn2-cal" aria-label={`${v.season.name} Sundays`}>
                 {v.season.calendar.map((c, i) => {
@@ -242,7 +242,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
             <div className="tn2-rule">
               <span className="tn2-label">Every week</span>
               <ul>
-                <li><b>Monday</b>: the Sunday market opens on Kibble Odds with the field.</li>
+                <li><b>Monday</b> (Wednesday in a season&apos;s first week): the week&apos;s market opens on Kibble Odds with the field.</li>
                 <li><b>Sunday 10:00 UTC</b>: trading closes, the riddles (and the seats, unless they were seeded at the open) are drawn on chain, and the bracket plays: one riddle a match, harder through round three.</li>
                 <li>Each pet answers in a signed NEAR AI call; three signed judges on three models rule each answer right or wrong, and any two that agree decide (Sundays through W44 had one signed referee). One right answer wins; otherwise the pet with the higher level when the market opened goes through (equal levels: the first seat).</li>
                 <li>Every match goes on chain in order; the market settles on the committed final.</li>
@@ -254,7 +254,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
                 <li>A season is {v.seasonLength} Sundays. Between two seasons the pets get a day off (no market holds them), then the next season opens on the Wednesday after the last Sunday.</li>
                 <li>Its field is picked when it opens: up to 16 of the highest-level pets whose owners haven&apos;t opted out. Every one plays every Sunday.</li>
                 <li>Nobody joins or leaves mid-season. New pets get in at the next season.</li>
-                <li>Points: 1 for playing, 1 a match won, 1 for the title. Ties go to titles, then wins, then level.</li>
+                <li>Points: 1 for playing, 1 a match won, 1 for the title. Ties go to titles, then wins, then level, then the older pet.</li>
               </ul>
             </div>
             <div className="tn2-rule">
