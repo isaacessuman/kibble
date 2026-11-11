@@ -387,3 +387,26 @@ export const MOORINGS = PIERS.flatMap((s) => {
   const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, len = hyp(dx, dz), ux = dx / len, uz = dz / len;
   return [[0.55, 1], [0.86, -1], [0.82, 1]].map(([t, side]) => ({ x: s.a.x + dx * t - uz * side * (s.hw + 2.1), z: s.a.z + dz * t + ux * side * (s.hw + 2.1), ry: Math.atan2(ux, uz) }));
 }).filter((m) => heightAt(m.x, m.z) <= 0.05 && landSd(m.x, m.z) > 1.5);
+
+// ------------------------------------------------------------------ go-karts
+/* Where the go-karts wait: two by the lawn where everyone starts, one past the far end of each bridge and one by each
+   landmark, so wherever the story sends a pet there is a kart to drive back in. Each stands beside a path, never on
+   it, on firm level ground clear of every wall, door and tree. */
+export const KART_SPOTS: Array<{ x: number; z: number; h: number }> = (() => {
+  const out: Array<{ x: number; z: number; h: number }> = [];
+  const ok = (x: number, z: number) => {
+    const q = pushOut(x, z, 1.9), m = pathMask(x, z), y = heightAt(x, z);
+    return hyp(q.x - x, q.z - z) < 0.01 && y > 1 && m > 0.02 && m < 0.3 && Math.abs(heightAt(x + 1.2, z) - heightAt(x - 1.2, z)) < 0.2 && Math.abs(heightAt(x, z + 1.2) - heightAt(x, z - 1.2)) < 0.2
+      && DOORS.every((d) => hyp(d.x - x, d.z - z) > 7) && hyp(FOUNTAIN.x - x, FOUNTAIN.z - z) > 9 && hyp(NOTICE.x - x, NOTICE.z - z) > 6 && out.every((k) => hyp(k.x - x, k.z - z) > 12);
+  };
+  const park = (x: number, z: number) => {
+    for (let r = 0; r <= 16; r += 1.5) for (let a = 0; a < 6.28; a += 0.45) {
+      const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+      if (ok(px, pz)) { out.push({ x: px, z: pz, h: Math.atan2(x - px, z - pz) }); return; }
+    }
+  };
+  park(SPAWN.x + 8, SPAWN.z + 4); park(SPAWN.x - 8, SPAWN.z + 4);
+  for (const b of BRIDGES.slice(0, 10)) { const dx = b.b.x - b.a.x, dz = b.b.z - b.a.z, l = hyp(dx, dz); park(b.b.x + (dx / l) * 8 - (dz / l) * (b.hw + 3), b.b.z + (dz / l) * 8 + (dx / l) * (b.hw + 3)); }
+  for (const l of LANDMARKS) park(l.x + l.r + 5, l.z + l.r + 4);
+  return out;
+})();

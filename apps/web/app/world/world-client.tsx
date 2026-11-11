@@ -135,7 +135,7 @@ function People({ list, reported, onMute, onReport, onLeave, onClose }: { list: 
 
 /** The whole map: a place's pin takes you there. */
 function WorldMap({ api, onGo, onClose }: { api: WorldApi; onGo: (x: number, z: number) => void; onClose: () => void }) {
-  const ref = useRef<HTMLCanvasElement>(null), B = WORLD_BOUNDS, W = B.x1 - B.x0, D = B.z1 - B.z0, s = api.stats();
+  const ref = useRef<HTMLCanvasElement>(null), B = WORLD_BOUNDS, W = B.x1 - B.x0, D = B.z1 - B.z0, s = api.stats(), ways = api.travel();
   const at = (x: number, z: number) => ({ left: `${((x - B.x0) / W) * 100}%`, top: `${((z - B.z0) / D) * 100}%` });
   useEffect(() => { const c = ref.current, img = api.mapImage(); if (!c) return; c.width = img.width; c.height = img.height; c.getContext("2d")!.drawImage(img, 0, 0); }, [api]);
   return (
@@ -146,9 +146,11 @@ function WorldMap({ api, onGo, onClose }: { api: WorldApi; onGo: (x: number, z: 
         {ISLANDS.map((i) => <span key={i.id} className="wd-region" style={at(i.cx, i.cz - i.rz * 0.72)}>{i.name}</span>)}
         {DOORS.map((d) => <button key={d.place.id} className="wd-pin" title={d.place.name} aria-label={`Go to ${d.place.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.place.icon}</button>)}
         {LANDMARKS.map((l) => <button key={l.id} className="wd-pin" title={l.name} aria-label={`Go to ${l.name}`} style={at(l.x, l.z)} onClick={() => onGo(l.x, l.z + l.r + 3)}>⭐</button>)}
+        {ways.docks.map((d) => <button key={d.id} className="wd-pin wd-pin--way" title={d.plane ? `Ferry and seaplane, ${d.name}` : `Ferry pier, ${d.name}`} aria-label={`Go to the ${d.plane ? "ferry and seaplane" : "ferry"} pier on ${d.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.plane ? "✈️" : "⛵"}</button>)}
+        {ways.karts.map((k, i) => <button key={i} className="wd-pin wd-pin--kart" title="Go-kart" aria-label="Go to this go-kart" style={at(k.x, k.z)} onClick={() => onGo(k.x + 2, k.z + 2)}>🏎️</button>)}
         <i className="wd-pin wd-pin--me" style={at(s.x, s.z)} aria-label="You are here" />
       </div>
-      <div className="wd-bigmap__foot"><span>Tap a place to go there</span><button className="wd-chip wd-chip--btn" onClick={onClose}>Close</button></div>
+      <div className="wd-bigmap__foot"><span>⛵ ferry · ✈️ seaplane<i className="wd-legend-kart"> · 🏎️ go-kart</i> · ⭐ landmark. Tap any to go there.</span><button className="wd-chip wd-chip--btn" onClick={onClose}>Close</button></div>
     </div>
   );
 }
@@ -185,6 +187,42 @@ function Readout({ api, canvas, lost }: { api: RefObject<WorldApi | null>; canva
     return () => clearInterval(t);
   }, [api, canvas, lost]);
   return <pre className="wd-readout" aria-hidden>{text}</pre>;
+}
+
+/* The way to the next thing: an arrow that turns to point along the paths from where the camera is looking, and how
+   far it is by road. The engine works the route out and lays the same route on the ground as a line of arrows; this
+   reads it nine times a second and writes straight to the page, so nothing else is drawn again. */
+function Wayfinder({ api }: { api: RefObject<WorldApi | null> }) {
+  const box = useRef<HTMLDivElement>(null), arrow = useRef<HTMLSpanElement>(null), far = useRef<HTMLElement>(null), to = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const read = () => {
+      const g = api.current?.guide() ?? null, el = box.current; if (!el) return;
+      el.hidden = !g || g.dist < 10; if (!g) return;
+      if (arrow.current) arrow.current.style.transform = `rotate(${(-g.turn).toFixed(2)}rad)`;
+      if (far.current) far.current.textContent = g.dist >= 995 ? `${(g.dist / 1000).toFixed(1)} km` : `${Math.max(5, Math.round(g.dist / 5) * 5)} m`;
+      if (to.current) to.current.textContent = !g.joined ? "over the water: take a ferry or the seaplane" : g.name ? `to ${g.name}` : "follow the arrows";
+    };
+    read(); const t = setInterval(read, 110);
+    return () => clearInterval(t);
+  }, [api]);
+  return <div ref={box} className="wd-way" hidden aria-hidden><span ref={arrow} className="wd-way-arrow"><svg viewBox="0 0 24 24"><path d="M12 2 20 21 12 16 4 21Z" /></svg></span><b ref={far} /><small ref={to} /></div>;
+}
+
+/* The quick ways round the islands, in one place, each with a button that points the way to the nearest. */
+function Travel({ phone, guiding, onShow, onStop, onMap, onClose }: { phone: boolean; guiding: boolean; onShow: (what: "kart" | "ferry" | "plane") => void; onStop: () => void; onMap: () => void; onClose: () => void }) {
+  return (
+    <aside className="wd-panel wd-travel">
+      <h2>🧭 Getting around</h2>
+      <ul className="wd-ways">
+        <li><b>🏎️ Go-karts</b><span>Parked beside the paths, under an orange sign. {phone ? "Tap the button" : "Press E"} beside one to hop in, then drive it the way you walk. Faster than running, fastest on a road.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("kart")}>Show me the nearest</button></li>
+        <li><b>⛵ Ferries</b><span>At every pier with a blue sign. Choose an island and the boat takes you there.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("ferry")}>Show me the nearest pier</button></li>
+        <li><b>✈️ Seaplanes</b><span>At the piers signed Seaplane. Fly one yourself, or let it take you to another pier.</span><button className="wd-btn wd-btn--2" onClick={() => onShow("plane")}>Show me the nearest</button></li>
+        <li><b>🗺️ The map</b><span>Tap the round map, then any place on it, to go straight there.</span><button className="wd-btn wd-btn--2" onClick={onMap}>Open the map</button></li>
+      </ul>
+      {guiding && <button className="wd-link" onClick={onStop}>Stop showing the way</button>}
+      <button className="wd-link" onClick={onClose}>Close</button>
+    </aside>
+  );
 }
 
 function Consent({ busy, onYes, onNo }: { busy: boolean; onYes: () => void; onNo: () => void }) {
@@ -542,12 +580,14 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   const startGame = (kind: "dash" | "lap") => {
     const a = api.current; if (!a) return;
     setPanel(null); embersRef.current = 0; setEmbers(0);
+    a.setKarts(false); a.guideTo(null); setGuiding(false); // the races are run on foot
     a.setObjective(null); a.setPickups([]);
     if (kind === "dash") { a.setPickups(DASH); setArcade({ kind: "dash", score: 0, left: DASH_SECONDS }); }
     else { a.setObjective(LAP[0]); setArcade({ kind: "lap", at: 0, time: 0 }); }
   };
   const endGame = useCallback((result: Say | null) => {
     setArcade(null); arcadeRef.current = null;
+    api.current?.setKarts(true);
     api.current?.setPickups([]); applyStory(doneRef.current, true);
     if (result) { NOTES.forEach((f, i) => setTimeout(() => tone(f, 0.3), i * 80)); setSay([result]); }
   }, [applyStory]);
@@ -578,7 +618,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   // the music: on by default, and started by the first key or tap, as browsers require
   const [nowPlaying, setNowPlaying] = useState<Track | null>(null), [songCard, setSongCard] = useState<Track | null>(null);
   // what just happened on NEAR: fireworks, a card, and the arena's scoreboard (./town-live.tsx)
-  const [showFeed, setShowFeed] = useState(false), [photo, setPhoto] = useState(false);
+  const [showFeed, setShowFeed] = useState(false), [photo, setPhoto] = useState(false), [showTravel, setShowTravel] = useState(false), [guiding, setGuiding] = useState(false), [tip, setTip] = useState(false);
   const openPhoto = () => { if (api.current?.photo(true)) { setPanel(null); setShowFeed(false); setPhoto(true); } else setLiveNote("Land or step off the ferry first, then take a photo."); };
   const closePhoto = useCallback(() => { api.current?.photo(false); setPhoto(false); }, []);
   const [arenaHold, setArenaHold] = useState(false);
@@ -602,6 +642,11 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   const step = current(done), over = finished(done);
   const goal = step ? (step.trigger.kind === "embers" ? `${step.goal} (${embers}/${EMBERS.length})` : step.goal) : null;
   const again = () => { if (!me) return; doneRef.current = []; embersRef.current = 0; setEmbers(0); setDone([]); saveDone(me.id, []); applyStory([], false); setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined }))); };
+  const kartNote = <span className="wd-goal-note">{phone ? "In a go-kart: steer with the stick, push it right out to go faster. Tap Hop out to leave it." : "In a go-kart: W and S drive, A and D steer, Shift goes faster, E hops out."}</span>;
+  const showWay = (what: "kart" | "ferry" | "plane") => {
+    const r = api.current?.guideTo(what) ?? null; setShowTravel(false); setGuiding(!!r);
+    setLiveNote(r ? `Follow the arrows to ${r.name}: about ${Math.max(5, Math.round(r.dist / 5) * 5)} m.` : "There isn't one to point to from here.");
+  };
   const promptLabel = (p: Prompt) => {
     if (p.kind === "player") return `Meet ${p.player.pet.name}`;
     if (p.kind === "pet") return `Say hello to ${p.pet.name}`;
@@ -610,6 +655,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     if (p.kind === "door") return p.door.place.id === "lawn" ? "The fountain" : `Enter ${p.door.place.name}`;
     if (p.kind === "dock") return p.plane ? (p.ready ? "Take the ferry or the seaplane" : "Take the seaplane") : p.ready ? "Take the ferry" : "The ferry is on its way back";
     if (p.kind === "flight") return state.flying?.to ? "Change course or land" : "Fly to a pier or land";
+    if (p.kind === "kart") return "Hop in the go-kart";
+    if (p.kind === "driving") return "Hop out";
     const t = step?.trigger;
     if (t && "landmark" in t && t.landmark === p.landmark.id) return t.kind === "relight" ? `Relight ${p.landmark.name}` : t.kind === "riddles" ? "Answer the stones" : "Sing with the shell";
     return `Look at ${p.landmark.name}`;
@@ -627,6 +674,21 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   // the stick goes away under a story line or a mini-game: let go of it, or the pet runs on by itself afterwards
   const stickGone = narrating || !!game;
   useEffect(() => { if (stickGone) stickEnd(); }, [stickGone]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // one panel at a time: something to act on in the town closes the travel card
+  useEffect(() => { if (panel) setShowTravel(false); }, [panel]);
+  // a kart starting up, and a way that was being shown ending when the pet gets there
+  useEffect(() => { if (state.driving) { tone(147, 0.16, "sawtooth", 0.05); setTimeout(() => tone(196, 0.22, "sawtooth", 0.05), 110); } }, [state.driving]);
+  useEffect(() => { if (!guiding) return; const t = setInterval(() => { if (!api.current?.guide()?.name) setGuiding(false); }, 1000); return () => clearInterval(t); }, [guiding]);
+  // the first time anyone is let loose in the town, a word about the karts, boats and planes: once, and gone after a while
+  const tipDone = useRef(false);
+  useEffect(() => {
+    if (!ready || narrating || game || tipDone.current) return;
+    tipDone.current = true;
+    try { if (localStorage.getItem("kibble.town.tip")) return; localStorage.setItem("kibble.town.tip", "1"); } catch { /* no storage: it shows on each visit, which is no harm */ }
+    setTip(true);
+  }, [ready, narrating, game]);
+  useEffect(() => { if (!tip) return; const t = setTimeout(() => setTip(false), 22_000); return () => clearTimeout(t); }, [tip]);
 
   /* Going through any link to another page remembers where you stood, so coming back starts there (lib/world/town-return.ts). */
   const leaving = (e: React.MouseEvent) => {
@@ -668,6 +730,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
             {nowPlaying && <button className="wd-chip wd-chip--btn" onClick={() => music.skip()} aria-label="Next song" title="Next song">{"⏭\uFE0E"}</button>}
             {!narrating && !game && !arcade && !inArena && !inRoom && <button className="wd-chip wd-chip--btn" onClick={openPhoto} aria-label="Photo mode" title="Photo mode">📷</button>}
             {!narrating && !game && !arcade && <button className="wd-chip wd-chip--btn" onClick={() => { setPanel(null); setShowFeed(true); }} aria-label="What just happened on NEAR" title="What just happened on NEAR">📡</button>}
+            {!narrating && !game && !arcade && !inArena && !inRoom && <button className={`wd-chip wd-chip--btn${showTravel ? " on" : ""}`} onClick={() => { setPanel(null); setTip(false); setShowTravel((v) => !v); }} aria-label="Ways to get around: go-karts, ferries, seaplanes" title="Ways to get around">🧭</button>}
           </div>
           {/* inside, the card stays mounted while the story speaks or a game runs (hidden, not closed), so a replay
               keeps its place and the room doesn't read the chain again */}
@@ -682,9 +745,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           ) : !narrating && arcade ? (
             <div className="wd-goal"><small>{arcade.kind === "dash" ? "Kibble Dash" : "Harbour Lap"}</small>{arcade.kind === "dash" ? `${arcade.score} kibble · ${Math.ceil(arcade.left)}s left` : `${arcade.time.toFixed(1)}s · next: ${LAP[arcade.at].name}`}<button className="wd-link wd-link--on" onClick={() => endGame(null)}>Stop</button></div>
           ) : !narrating && (goal ? (
-            <div className="wd-goal"><small>Chapter {step!.chapter} · {chapterOf(step!.chapter).title}</small>{goal}{askMemory && <button className="wd-link wd-link--on" onClick={() => void loadBeat(step!.chapter, true)}>Let {mine?.name} tell it in its own words (one wallet signature)</button>}</div>
+            <div className="wd-goal"><small>Chapter {step!.chapter} · {chapterOf(step!.chapter).title}</small>{goal}{state.driving && kartNote}{askMemory && <button className="wd-link wd-link--on" onClick={() => void loadBeat(step!.chapter, true)}>Let {mine?.name} tell it in its own words (one wallet signature)</button>}</div>
           ) : over && (
-            <div className="wd-goal"><small>The Lamps of Kibble Harbour</small>Every lamp is lit.
+            <div className="wd-goal"><small>The Lamps of Kibble Harbour</small>Every lamp is lit.{state.driving && kartNote}
               {mine && (reward.state === "done" ? <span className="wd-goal-note">The Lamplighter frame is on {mine.name}&apos;s NFT. Wear it from the <Link href="/shop">Shop</Link>.</span> : <button className="wd-link wd-link--on" disabled={reward.state === "busy"} onClick={() => void claimReward()}>{reward.state === "busy" ? "Writing it to the NFT…" : "Claim the Lamplighter frame (free, stays on the NFT)"}</button>)}
               {reward.note && <span className="wd-goal-note">{reward.note}</span>}
               <button className="wd-link wd-link--on" onClick={again}>Play the story again</button></div>
@@ -696,6 +759,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {showFeed && !narrating && !game && <FeedPanel feed={chain.feed} onClose={() => setShowFeed(false)} />}
           {songCard && !chain.flash && !narrating && !game && <div key={songCard.title} className="wd-now" role="status"><small>Now playing</small><b>{songCard.title}</b><span>Kibble Town Radio</span></div>}
           {liveNote && !narrating && <button className="wd-toast" onClick={() => setLiveNote(null)}>{liveNote}</button>}
+          {!narrating && !game && !photo && !showMap && <Wayfinder api={api} />}
+          {showTravel && !narrating && !game && !panel && <Travel phone={phone} guiding={guiding} onShow={showWay} onStop={() => { api.current?.guideTo(null); setGuiding(false); setShowTravel(false); }} onMap={() => { setShowTravel(false); setShowMap(true); }} onClose={() => setShowTravel(false)} />}
+          {tip && !liveNote && !narrating && !game && !arcade && !panel && !showTravel && !inArena && !inRoom && <button className="wd-toast wd-toast--tip" onClick={() => setTip(false)}><b>Quick ways round the islands</b>🏎️ go-karts under the orange signs · ⛵ ferries and ✈️ seaplanes at the piers · 🧭 shows the way to the nearest</button>}
           {live === "on" && !narrating && !game && !feeding && !people && !panel && <button className={`wd-talk${micOn ? " on" : ""}`} aria-pressed={micOn} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}><span aria-hidden>🎙️</span>{micOn ? "Talking" : phone ? "Hold to talk" : "Hold T to talk"}</button>}
           {(live === "asking" || live === "joining") && !narrating && !game && <Consent busy={live === "joining"} onYes={() => void joinLive()} onNo={() => setLive("off")} />}
           {people && live === "on" && !narrating && !game && <People list={livePlayers} reported={reported} onMute={muteLive} onReport={(id) => void reportLive(id)} onLeave={leaveLive} onClose={() => setPeople(false)} />}
@@ -752,7 +818,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
               {!state.flying && <button className="wd-jump" onPointerDown={() => api.current?.jump()} aria-label="Jump">⤒</button>}
             </>
           ) : !phone && !narrating && !game && (
-            <p className="wd-keys">WASD to walk · Shift to run · Space to jump · drag to look · E to interact{live === "on" ? " · hold T to talk" : ""}</p>
+            <p className="wd-keys">{state.driving ? "W and S to drive · A and D to steer · Shift to go faster · E to hop out" : "WASD to walk · Shift to run · Space to jump · drag to look · E to interact"}{live === "on" ? " · hold T to talk" : ""}</p>
           )}
           {narrating && (
             <button className="wd-say-box" onClick={next}>

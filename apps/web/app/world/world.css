@@ -173,3 +173,26 @@
 .wd-chip--go, .wd-theatre a.wd-chip--go { background: #ffd27a; color: #33291f; font-weight: 800; }
 /* /town?fps: the readout for checking a device (see Readout). Out of the way of every control, and never in the way of a tap. */
 .wd-readout { position: absolute; left: max(10px, env(safe-area-inset-left)); top: 40%; z-index: 5; margin: 0; padding: 7px 9px; border-radius: 8px; background: rgba(12,10,20,.78); color: #e9f6e2; font: 600 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; pointer-events: none; max-width: calc(100vw - 20px); overflow: hidden; }
+
+/* The way-finder: an arrow that turns to point the way along the paths, and how far it is. It sits just over the prompt,
+   near the pet, where the eye already is; the notes that pop up there move up to make room. */
+.wd-way { position: absolute; left: 50%; bottom: max(150px, calc(env(safe-area-inset-bottom) + 150px)); transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 6px 15px 6px 7px; border-radius: 99px; background: rgba(20,24,44,.8); color: #fff; font-size: 16px; font-weight: 800; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.28); max-width: calc(100vw - 24px); }
+.wd-way[hidden] { display: none; }
+.wd-way-arrow { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: #ffd27a; transition: transform .14s linear; }
+.wd-way-arrow svg { width: 17px; height: 17px; fill: #33291f; display: block; }
+.wd-way small { font-size: 13px; font-weight: 700; opacity: .85; overflow: hidden; text-overflow: ellipsis; }
+.wd-toast { bottom: max(204px, calc(env(safe-area-inset-bottom) + 204px)); }
+@media (pointer: coarse) { .wd-way { bottom: max(222px, calc(env(safe-area-inset-bottom) + 222px)); } .wd-toast { bottom: max(276px, calc(env(safe-area-inset-bottom) + 276px)); } .wd--live .wd-way { bottom: max(268px, calc(env(safe-area-inset-bottom) + 268px)); } .wd--live .wd-toast { bottom: max(322px, calc(env(safe-area-inset-bottom) + 322px)); } }
+.wd-toast--tip { text-align: left; font-weight: 600; line-height: 1.45; }
+.wd-toast--tip b { display: block; color: #ffd27a; font-weight: 800; }
+/* The travel card: each way of getting about, with a button that points the way to the nearest. */
+.wd-ways { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 12px; }
+.wd-ways li { display: grid; gap: 3px; }
+.wd-ways b { font-size: 16px; font-weight: 800; }
+.wd-ways span { font-size: 14px; line-height: 1.4; opacity: .85; }
+.wd-ways .wd-btn { justify-self: start; flex: none; margin-top: 4px; padding: 8px 13px; font-size: 14px; }
+.wd-pin--way { background: rgba(214,236,255,.95); }
+.wd-pin--kart { width: 22px; height: 22px; font-size: 12px; background: rgba(255,226,196,.95); }
+.wd-legend-kart { font-style: normal; }
+/* a phone's map is too small for fifteen kart pins on top of the doors, piers and landmarks: the karts are left off it */
+@media (max-width: 700px) { .wd-pin--kart, .wd-legend-kart { display: none; } .wd-bigmap__foot { flex-wrap: wrap; padding: 0 12px; text-align: center; font-size: 13px; } }

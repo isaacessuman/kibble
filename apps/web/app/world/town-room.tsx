@@ -15,12 +15,15 @@ export function RoomStage({ api, place, onLeave }: { api: RefObject<WorldApi | n
   useEffect(() => {
     let on = true;
     setBill(null); setErr(false); setPick(null);
-    void fetch(`/api/town/room?place=${place}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((b: RoomBill | null) => {
+    // The first read after the server has been idle can miss (the chain is slow to answer a cold start, and the room
+    // won't show bare stalls as if it were empty). One more try a moment later nearly always has it.
+    const read = (again: boolean) => void fetch(`/api/town/room?place=${place}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((b: RoomBill | null) => {
       if (!on) return;
-      if (!b?.spots) { setErr(true); return; }
+      if (!b?.spots) { if (again) setTimeout(() => { if (on) read(false); }, 1800); else setErr(true); return; }
       setBill(b);
       api.current?.setRoomPets(b.spots.map((s) => ({ pet: s.pet, badge: s.badge, title: s.title })));
-    }).catch(() => { if (on) setErr(true); });
+    });
+    read(true);
     return () => { on = false; };
   }, [api, place]);
 

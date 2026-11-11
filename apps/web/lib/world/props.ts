@@ -120,8 +120,9 @@ export function makeLamps(look: Look) {
   const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.32, 12, 8), bulbMat, n);
   LAMPS.forEach((l, i) => { const y = heightAt(l.x, l.z); o.position.set(l.x, y, l.z); o.updateMatrix(); posts.setMatrixAt(i, o.matrix); o.position.y = y + 4.2; o.updateMatrix(); bulbs.setMatrixAt(i, o.matrix); });
   group.add(posts, bulbs);
-  if (look.glow > 0.5) {
-    // pools of lamplight on the ground, cheaper than real lights
+  if (look.stars > 0) {
+    // pools of lamplight on the ground, cheaper than real lights: by night only (under a sun that is still up they
+    // were yellow blotches thirteen metres across)
     const cv = document.createElement("canvas"); cv.width = cv.height = 128; const g = cv.getContext("2d")!, gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, "rgba(255,214,140,.8)"); gr.addColorStop(0.5, "rgba(255,190,110,.22)"); gr.addColorStop(1, "rgba(255,180,100,0)"); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
     const plane = new THREE.PlaneGeometry(1, 1); plane.rotateX(-Math.PI / 2);
