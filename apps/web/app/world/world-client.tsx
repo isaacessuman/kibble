@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { markSeen } from "../pet/[id]/first-day";
@@ -153,6 +153,40 @@ function WorldMap({ api, onGo, onClose }: { api: WorldApi; onGo: (x: number, z: 
   );
 }
 
+/* /town?fps: what the town is doing on this device, written on the screen. A phone has no console, and a real phone
+   is the one place the town has never been measured; it reads the same on a computer. Read once a second from the
+   engine's own counters: the pace now, the worst second and how much of the time was under 50 (the first seconds
+   after opening and any time in the background left out), the level and picture size, what is drawn, the graphics
+   chip as the browser names it, how long the town took to open, how many times this tab has loaded the page (a
+   phone short of memory reloads it without a word) and how many times the graphics were taken away. */
+let loadCounted = false;
+function Readout({ api, canvas, lost }: { api: RefObject<WorldApi | null>; canvas: RefObject<HTMLCanvasElement | null>; lost: RefObject<number> }) {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const t0 = performance.now();
+    let low = Infinity, under = 0, n = 0, chip = "", loads = 1;
+    try { loads = Number(sessionStorage.getItem("kibble.town.loads") ?? 0) + (loadCounted ? 0 : 1); sessionStorage.setItem("kibble.town.loads", String(loads)); } catch { /* a private window: counted as one */ }
+    loadCounted = true;
+    const read = () => {
+      const a = api.current, c = canvas.current; if (!a || !c) return;
+      const s = a.stats(), secs = (performance.now() - t0) / 1000;
+      if (!chip) try { const gl = c.getContext("webgl2"), x = gl?.getExtension("WEBGL_debug_renderer_info"); chip = String((gl && (x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))) || "unnamed").replace(/^ANGLE \((?:[^,]+, )?(?:ANGLE Metal Renderer: )?([^,)]+).*$/, "$1").slice(0, 34); } catch { chip = "unnamed"; }
+      if (secs > 6 && !document.hidden) { n++; low = Math.min(low, s.fps); if (s.fps < 50) under++; }
+      const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+      setText([
+        `${Math.round(s.fps)} a second · worst ${n ? Math.round(low) : "-"} · under 50 for ${n ? Math.round((under / n) * 100) : 0}%`,
+        `${s.phone ? "phone" : `level ${s.rung}`} ×${s.ratio} · ${c.width}×${c.height} px`,
+        `${s.calls} draws · ${(s.tris / 1e6).toFixed(2)}M triangles`,
+        chip,
+        `opened at ${(t0 / 1000).toFixed(1)} s · ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")} in · loads ${loads} · lost ${lost.current}${heap ? ` · ${Math.round(heap / 1048576)} MB` : ""}`,
+      ].join("\n"));
+    };
+    read(); const t = setInterval(read, 1000);
+    return () => clearInterval(t);
+  }, [api, canvas, lost]);
+  return <pre className="wd-readout" aria-hidden>{text}</pre>;
+}
+
 function Consent({ busy, onYes, onNo }: { busy: boolean; onYes: () => void; onNo: () => void }) {
   return (
     <aside className="wd-panel">
@@ -169,8 +203,8 @@ const keyOf = (p: Prompt) => p.kind === "dock" ? `dock:${p.dock.id}` : p.kind ==
 
 export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boolean }) {
   const router = useRouter();
-  const q = useSearchParams(), look = lookOf(q.get("look")), debug = q.get("debug") === "1";
-  const canvas = useRef<HTMLCanvasElement>(null), map = useRef<HTMLCanvasElement>(null), api = useRef<WorldApi | null>(null);
+  const q = useSearchParams(), look = lookOf(q.get("look")), debug = q.get("debug") === "1", showFps = q.has("fps");
+  const canvas = useRef<HTMLCanvasElement>(null), map = useRef<HTMLCanvasElement>(null), api = useRef<WorldApi | null>(null), lostTotal = useRef(0);
   const wallet = useWallet();
   const [progress, setProgress] = useState(0), [failed, setFailed] = useState(false), [ready, setReady] = useState(false), [state, setState] = useState<WorldState>({ area: "Kibble Harbour", prompt: null });
   const [panel, setPanel] = useState<Prompt | null>(null), [hello, setHello] = useState(""), [mine, setMine] = useState<Pet | null | undefined>(undefined), [phone, setPhone] = useState(false);
@@ -273,7 +307,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
       onLost: () => {
         if (!on) return;
         // three times in a minute and this device can't keep a 3D picture: the painted town, not a loop of rebuilding
-        const t = Date.now(); losses.current = [...losses.current.filter((x) => t - x < 60_000), t];
+        const t = Date.now(); losses.current = [...losses.current.filter((x) => t - x < 60_000), t]; lostTotal.current++;
         if (losses.current.length >= 3) { setFailed(true); return; }
         lostAt.current = api.current?.view() ?? null;
         if (session.current) setLiveNote("The town had to redraw itself, so you're offline. Go online again to rejoin.");
@@ -606,6 +640,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   return (
     <main className={`wd${live === "on" ? " wd--live" : ""}${photo ? " wd--photo" : ""}`} onClickCapture={leaving}>
       <canvas key={gen} ref={canvas} className="wd-canvas" aria-label="Kibble Town, a 3D world you walk around as your pet" />
+      {showFps && ready && <Readout api={api} canvas={canvas} lost={lostTotal} />}
       {!ready && !failed && (
         <div className="wd-load">
           {/* the town itself from above, a render of this world; a taller crop on phones */}

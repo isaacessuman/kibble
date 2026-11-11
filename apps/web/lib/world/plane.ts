@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Kit } from "./buildings";
 import { DOCKS, type Dock } from "./ferry";
 import { BOAT_LEN } from "./boat";
-import { LANDMARKS, SOLIDS, WORLD_BOUNDS as B, heightAt, landSd } from "./layout";
+import { LANDMARKS, SOLIDS, WORLD_BOUNDS as B, heightAt, landSd, hyp } from "./layout";
 
 /* The seaplane (11 Nov): a little clay biplane on floats, moored beside the ferry at most piers. A pet climbs into the
    open cockpit and either flies it (turn, climb, dive, boost) or picks a pier and lets it fly there on its own; it takes
@@ -15,7 +15,7 @@ const TALL: Partial<Record<string, number>> = { lighthouse: 36, summit: 16, mill
 export function floorAt(x: number, z: number) {
   let f = Math.max(heightAt(x, z), 0) + 5;
   for (const s of SOLIDS) if (x > s.x0 - 4 && x < s.x1 + 4 && z > s.z0 - 4 && z < s.z1 + 4) { f = Math.max(f, 18); break; }
-  for (const l of LANDMARKS) if (Math.hypot(l.x - x, l.z - z) < l.r + 10) f = Math.max(f, heightAt(l.x, l.z) + (TALL[l.id] ?? 10) + 4);
+  for (const l of LANDMARKS) if (hyp(l.x - x, l.z - z) < l.r + 10) f = Math.max(f, heightAt(l.x, l.z) + (TALL[l.id] ?? 10) + 4);
   return f;
 }
 export const CEILING = 150, CRUISE = 46, BOOST = 1.65;
@@ -67,7 +67,7 @@ function guestFor(spot: { x: number; z: number }, u: { x: number; z: number }, a
   return null;
 }
 function hangarOf(d: Dock): Hangar | null {
-  const ux = d.out.x - d.berth.x, uz = d.out.z - d.berth.z, ul = Math.hypot(ux, uz), u = { x: ux / ul, z: uz / ul };
+  const ux = d.out.x - d.berth.x, uz = d.out.z - d.berth.z, ul = hyp(ux, uz), u = { x: ux / ul, z: uz / ul };
   const side = { x: Math.sin(d.berth.ry), z: Math.cos(d.berth.ry) };
   // either side of the ferry, far enough that the wings miss it; the take-off run straight out to sea has to be open water
   for (const off of [-(BOAT_LEN / 2 + 7.5), BOAT_LEN * 1.5 + 8.5, -(BOAT_LEN / 2 + 11)]) {
@@ -142,7 +142,7 @@ export function step(f: Flight, input: Input | null, dt: number): boolean {
     // down on the water: slowing along it to the spot, as a boat would
     const h = f.auto;
     if (!h) { f.stage = "park"; f.t = 0; f.speed = 0; f.y = 0; f.leg = null; return true; } // nowhere to go: stop where it is
-    const dx = h.spot.x - f.x, dz = h.spot.z - f.z, dist = Math.hypot(dx, dz);
+    const dx = h.spot.x - f.x, dz = h.spot.z - f.z, dist = hyp(dx, dz);
     f.speed = Math.min(f.speed, Math.max(2.5, dist * 0.55));
     if (dist > 0.6) { f.yaw = ang(f.yaw + ang(Math.atan2(dx, dz) - f.yaw) * Math.min(1, 2.5 * dt)); const s = Math.min(dist, f.speed * dt); f.x += (dx / dist) * s; f.z += (dz / dist) * s; }
     f.y = damp(f.y, 0, 5, dt); f.pitch = damp(f.pitch, 0, 4, dt); f.roll = damp(f.roll, 0, 4, dt);
@@ -163,7 +163,7 @@ export function step(f: Flight, input: Input | null, dt: number): boolean {
       const rx = f.x - h.spot.x, rz = f.z - h.spot.z, along = rx * h.app.x + rz * h.app.z, side = rx * h.app.z - rz * h.app.x;
       if (f.leg === "approach") {
         // first out to the far end of the line, at a safe height
-        const a = approachOf(h), dx = a.x - f.x, dz = a.z - f.z, d = Math.hypot(dx, dz);
+        const a = approachOf(h), dx = a.x - f.x, dz = a.z - f.z, d = hyp(dx, dz);
         turn = clampIn(ang(Math.atan2(dx, dz) - f.yaw) * 1.6, -1, 1);
         vyWant = clampIn((Math.max(h.appD * 0.24 + 4, floorAt(f.x, f.z) + 14) - f.y) * 0.6, -10, 12);
         // onto the line only pointing roughly the right way; otherwise it circles the point once more until it is
@@ -216,10 +216,10 @@ export function step(f: Flight, input: Input | null, dt: number): boolean {
 /** Seconds left to the pier on autopilot, roughly, for the card on screen. */
 export function eta(f: Flight) {
   if (!f.auto) return null;
-  const h = f.auto, a = approachOf(h), d = f.leg === "approach" ? Math.hypot(a.x - f.x, a.z - f.z) + h.appD : Math.hypot(h.spot.x - f.x, h.spot.z - f.z);
+  const h = f.auto, a = approachOf(h), d = f.leg === "approach" ? hyp(a.x - f.x, a.z - f.z) + h.appD : hyp(h.spot.x - f.x, h.spot.z - f.z);
   return Math.max(1, Math.round(d / Math.max(14, f.speed || CRUISE) + (f.stage === "touch" ? 3 : 4)));
 }
-export const nearestHangar = (x: number, z: number) => HANGARS.reduce((b, h) => (Math.hypot(h.spot.x - x, h.spot.z - z) < Math.hypot(b.spot.x - x, b.spot.z - z) ? h : b), HANGARS[0]);
+export const nearestHangar = (x: number, z: number) => HANGARS.reduce((b, h) => (hyp(h.spot.x - x, h.spot.z - z) < hyp(b.spot.x - x, b.spot.z - z) ? h : b), HANGARS[0]);
 
 // ------------------------------------------------------------------ the model
 export const SEAT = { y: 1.55, z: -0.35 };

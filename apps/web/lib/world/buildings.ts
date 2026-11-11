@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { BOXES, BRIDGES, DOORS, FOUNTAIN, HOUSES, LANDMARKS, NOTICE, TOWN_Y, heightAt, type House, type Landmark, type WorldPlaceId } from "./layout";
+import { BOXES, BRIDGES, DOORS, FOUNTAIN, HOUSES, LANDMARKS, NOTICE, TOWN_Y, heightAt, type House, type Landmark, type WorldPlaceId, hyp } from "./layout";
 import type { Look } from "./looks";
 import { clay, clayLevel } from "./clay";
 
@@ -275,7 +275,7 @@ function noticeBoard(k: Kit) {
 }
 
 function bridge(k: Kit, a: { x: number; z: number }, b: { x: number; z: number }, hw: number) {
-  const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz), ry = Math.atan2(dx, dz), n = Math.round(len / 1.05), nx = dz / len, nz = -dx / len;
+  const dx = b.x - a.x, dz = b.z - a.z, len = hyp(dx, dz), ry = Math.atan2(dx, dz), n = Math.round(len / 1.05), nx = dz / len, nz = -dx / len;
   for (let i = 0; i <= n; i++) {
     const t = i / n, x = a.x + dx * t, z = a.z + dz * t;
     k.box(hw * 2 + 0.6, 0.26, 0.92, i % 2 ? 0xa97748 : 0xbb8656, x, 1.26, z, ry);

@@ -1,4 +1,4 @@
-import { BRIDGES, FERRY_PIERS, PIERS, WORLD_BOUNDS as B, islandName, landSd, type Span } from "./layout";
+import { BRIDGES, FERRY_PIERS, PIERS, WORLD_BOUNDS as B, islandName, landSd, type Span, hyp } from "./layout";
 
 /* The ferry (11 Nov): a boat waits at the end of a pier on every island, and a pet who steps aboard is sailed to any
    other pier it can reach by water, round the coasts and never under a bridge. No three.js here, so a test can prove
@@ -19,13 +19,13 @@ const CELL = 3, X0 = B.x0 + 6, Z0 = B.z0 + 6, NX = Math.floor((B.x1 - 6 - X0) / 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const spanDist = (s: Span, x: number, z: number) => {
   const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * dx + (z - s.a.z) * dz) / (dx * dx + dz * dz));
-  return Math.hypot(x - (s.a.x + dx * t), z - (s.a.z + dz * t));
+  return hyp(x - (s.a.x + dx * t), z - (s.a.z + dz * t));
 };
 
 // the harbour's north pier stays for the moored boats: the bay it faces is closed off by bridges
 const allPiers: Span[] = [...PIERS.slice(1), ...FERRY_PIERS];
 const dockOf = (p: Span, i: number): Dock => {
-  const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+  const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = hyp(dx, dz), ux = dx / len, uz = dz / len;
   const name = islandName(p.a.x, p.a.z);
   return {
     id: `dock-${i}`, name, pier: p,
@@ -70,7 +70,7 @@ function nearestOpen(x: number, z: number) {
   let best = -1, bd = Infinity;
   for (let r = 0; r <= 4 && best < 0; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
     const c = cellOf(x + di * CELL, z + dj * CELL); if (c < 0 || !grid![c]) continue;
-    const p = ctr(c), d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = c; }
+    const p = ctr(c), d = hyp(p.x - x, p.z - z); if (d < bd) { bd = d; best = c; }
   }
   return best;
 }
@@ -84,7 +84,7 @@ export function destinations(from: Dock) {
 
 /** A straight line a boat can follow without touching land or a bridge. */
 function clearLine(a: { x: number; z: number }, b: { x: number; z: number }) {
-  const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 1.5);
+  const n = Math.ceil(hyp(b.x - a.x, b.z - a.z) / 1.5);
   for (let k = 1; k < n; k++) { const t = k / n; if (!sailable(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return false; }
   return true;
 }
@@ -95,7 +95,7 @@ export function route(from: Dock, to: Dock): Array<{ x: number; z: number }> | n
   const s = nearestOpen(from.out.x, from.out.z), e = nearestOpen(to.out.x, to.out.z);
   if (s < 0 || e < 0 || comp![s] !== comp![e]) return null;
   const g = new Float64Array(grid!.length).fill(Infinity), prev = new Int32Array(grid!.length).fill(-1), done = new Uint8Array(grid!.length);
-  const goal = ctr(e), hcost = (c: number) => { const p = ctr(c); return Math.hypot(p.x - goal.x, p.z - goal.z); };
+  const goal = ctr(e), hcost = (c: number) => { const p = ctr(c); return hyp(p.x - goal.x, p.z - goal.z); };
   // a small binary heap keyed on g + h
   const heap: Array<[number, number]> = [];
   const push = (f: number, c: number) => { heap.push([f, c]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
@@ -106,7 +106,7 @@ export function route(from: Dock, to: Dock): Array<{ x: number; z: number }> | n
     const pc = ctr(c);
     for (const nb of around(c)) {
       if (!grid![nb] || done[nb]) continue;
-      const pn = ctr(nb), coast = landSd(pn.x, pn.z), step = Math.hypot(pn.x - pc.x, pn.z - pc.z) * (coast < 12 ? 1.25 : 1); // keep a little off the coast
+      const pn = ctr(nb), coast = landSd(pn.x, pn.z), step = hyp(pn.x - pc.x, pn.z - pc.z) * (coast < 12 ? 1.25 : 1); // keep a little off the coast
       if (g[c] + step < g[nb]) { g[nb] = g[c] + step; prev[nb] = c; push(g[nb] + hcost(nb), nb); }
     }
   }
@@ -127,7 +127,7 @@ export function smooth(pts: Array<{ x: number; z: number }>, step = 1, ok: (x: n
   const out: Array<{ x: number; z: number }> = [pts[0]];
   for (let i = 1; i < pts.length - 1; i++) {
     const a = i === 1 ? pts[0] : mid(pts[i - 1], pts[i]), b = pts[i], c = i === pts.length - 2 ? pts[i + 1] : mid(pts[i], pts[i + 1]);
-    const n = Math.max(2, Math.ceil((Math.hypot(b.x - a.x, b.z - a.z) + Math.hypot(c.x - b.x, c.z - b.z)) / step)), curve: Array<{ x: number; z: number }> = [];
+    const n = Math.max(2, Math.ceil((hyp(b.x - a.x, b.z - a.z) + hyp(c.x - b.x, c.z - b.z)) / step)), curve: Array<{ x: number; z: number }> = [];
     for (let k = 1; k <= n; k++) { const t = k / n, u = 1 - t; curve.push({ x: u * u * a.x + 2 * u * t * b.x + t * t * c.x, z: u * u * a.z + 2 * u * t * b.z + t * t * c.z }); }
     // a corner that would clip a coast or a pier when rounded is taken sharp; the ends of the route stay as given
     const inner = i > 1 && i < pts.length - 2;
@@ -135,7 +135,7 @@ export function smooth(pts: Array<{ x: number; z: number }>, step = 1, ok: (x: n
   }
   if (pts.length === 2) out.push(pts[1]);
   const len: number[] = [0];
-  for (let i = 1; i < out.length; i++) len.push(len[i - 1] + Math.hypot(out[i].x - out[i - 1].x, out[i].z - out[i - 1].z));
+  for (let i = 1; i < out.length; i++) len.push(len[i - 1] + hyp(out[i].x - out[i - 1].x, out[i].z - out[i - 1].z));
   return { pts: out, len, total: len[len.length - 1] };
 }
 

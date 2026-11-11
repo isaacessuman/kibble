@@ -27,3 +27,16 @@
   for = "/brand/town-aerial-*"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+# The models were going out as "application/octet-stream", which the CDN sends as it is: 3.4 MB of a first visit's
+# 4.1 MB, uncompressed, where Brotli would take a fifth to a third off. Named for what they are (the registered
+# type for binary glTF), in case that is what the CDN goes by. It can't be told without a deploy: check with
+#   curl -sI -H "Accept-Encoding: br" https://playkibble.com/world/pets/cat.glb | grep -i "content-encoding\|content-length"
+[[headers]]
+  for = "/world/pets/*.glb"
+  [headers.values]
+    Content-Type = "model/gltf-binary"
+[[headers]]
+  for = "/pets/3d/*.glb"
+  [headers.values]
+    Content-Type = "model/gltf-binary"

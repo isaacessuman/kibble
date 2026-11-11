@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Kit } from "./buildings";
-import { BOAT_LOOPS, ISLANDS, LANDMARKS, MOORINGS, PROPS, heightAt, type PropKind } from "./layout";
+import { BOAT_LOOPS, ISLANDS, LANDMARKS, MOORINGS, PROPS, heightAt, type PropKind, hyp, hyp3 } from "./layout";
 import type { Look } from "./looks";
 import { clay } from "./clay";
 import { FLY, GULL, butterflyGeometry, flapMaterial, flock, gullGeometry } from "./creatures";
@@ -86,12 +86,12 @@ export function makeLife(look: Look, phone: boolean) {
     gulls.forEach((g, i) => {
       const a = g.a + t * g.sp; let x = g.f.x + Math.cos(a) * g.r + g.ox, y = g.h + Math.sin(t * 0.4 + g.ph) * 1.6 + g.oy, z = g.f.z + Math.sin(a) * g.r + g.oz;
       for (const p of planes) {
-        const dx = x - p.x, dy = y - p.y, dz = z - p.z, d = Math.hypot(dx, dy, dz);
+        const dx = x - p.x, dy = y - p.y, dz = z - p.z, d = hyp3(dx, dy, dz);
         if (d < 34 && d > 0.01) { const push = ((34 - d) / 34) * 70 * dt / d; g.ox += dx * push; g.oy += (dy + 6) * push * 0.6; g.oz += dz * push; g.fright = 2.5; }
       }
       // drift back to the circle once the plane has gone
       const back = Math.exp(-dt * (g.fright > 0 ? 0.05 : 0.35)); g.ox *= back; g.oy *= back; g.oz *= back; g.fright = Math.max(0, g.fright - dt);
-      const far = Math.hypot(g.ox, g.oy, g.oz); if (far > 60) { const k = 60 / far; g.ox *= k; g.oy *= k; g.oz *= k; }
+      const far = hyp3(g.ox, g.oy, g.oz); if (far > 60) { const k = 60 / far; g.ox *= k; g.oy *= k; g.oz *= k; }
       x = g.f.x + Math.cos(a) * g.r + g.ox; z = g.f.z + Math.sin(a) * g.r + g.oz; y = Math.max(g.h + Math.sin(t * 0.4 + g.ph) * 1.6 + g.oy, heightAt(x, z) + 3);
       o.position.set(x, y, z);
       // heading along the circle, banked into the turn, nose dipping a touch as it climbs and sinks
@@ -107,7 +107,7 @@ export function makeLife(look: Look, phone: boolean) {
       flyBeat.array[i] = 0.25 + Math.sin(t * 17 + f.ph) * 1.05;
     });
     flyMesh.instanceMatrix.needsUpdate = true; flyBeat.needsUpdate = true;
-    sparkMesh.visible = Math.hypot(fen.cx - px, fen.cz - pz) < 170;
+    sparkMesh.visible = hyp(fen.cx - px, fen.cz - pz) < 170;
     if (sparkMesh.visible) { sparks.forEach((s, i) => { sparkPos[i * 3] = s.x + Math.sin(t * 0.3 + s.ph) * 2.4; sparkPos[i * 3 + 1] = s.y + Math.sin(t * 0.7 + s.ph * 2) * 0.7; sparkPos[i * 3 + 2] = s.z + Math.cos(t * 0.25 + s.ph) * 2.4; }); sparkGeo.attributes.position.needsUpdate = true; }
   };
   return { group, patches, tick };

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BOXES, FOUNTAIN, ISLANDS, PATHS, SOLIDS, WORLD_BOUNDS as B, fbm, heightAt, landSd } from "./layout";
+import { BOXES, FOUNTAIN, ISLANDS, PATHS, SOLIDS, WORLD_BOUNDS as B, fbm, heightAt, landSd, hyp, hyp3 } from "./layout";
 import type { Look } from "./looks";
 
 /* The ground, the sea and the sky, all made in code. The ground's colour is painted once into a canvas (grass,
@@ -15,7 +15,7 @@ function paintBase(look: Look, width: number) {
   const small = document.createElement("canvas"); small.width = width; small.height = Math.round(width * (D / W));
   const sg = small.getContext("2d")!, img = sg.createImageData(small.width, small.height);
   const grassA = c3(look.grassA), grassB = c3(look.grassB), sand = c3(look.sand), rock = c3(look.rock), wood = c3(look.grassA).multiplyScalar(0.72), moss = c3(look.grassA).lerp(c3(0x3d6a55), 0.62), heather = c3(look.grassB).lerp(c3(0xa77f9a), 0.34), crop = c3(look.grassB).lerp(c3(0xe8c15a), 0.55), snow = c3(0xfff3e6), tmp = new THREE.Color();
-  const inI = (i: (typeof ISLANDS)[number], x: number, z: number) => Math.hypot((x - i.cx) / i.rx, (z - i.cz) / i.rz) < 1.1;
+  const inI = (i: (typeof ISLANDS)[number], x: number, z: number) => hyp((x - i.cx) / i.rx, (z - i.cz) / i.rz) < 1.1;
   const isle = (id: string) => ISLANDS.find((i) => i.id === id)!, woodI = isle("wood"), peak = isle("peak"), fen = isle("fen"), coral = isle("coral"), orchard = isle("orchard");
   for (let j = 0; j < small.height; j++) for (let i = 0; i < small.width; i++) {
     const x = B.x0 + (i + 0.5) * (W / small.width), z = B.z0 + (j + 0.5) * (D / small.height), h = heightAt(x, z), n = fbm(x * 0.09, z * 0.09);
@@ -56,7 +56,7 @@ function paintRect(look: Look, base: HTMLCanvasElement, width: number, r: Rect) 
   if (sx >= 3) {
     const q = rnd(77), fleck = Math.min(1, sx / 12);
     for (const p of here) {
-      const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = Math.hypot(dx, dz), nx = -dz / len, nz = dx / len;
+      const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = hyp(dx, dz), nx = -dz / len, nz = dx / len;
       for (let n = Math.round(len * p.hw * 12 * fleck); n > 0; n--) {
         const t = q(), o = (q() - 0.5) * 2 * p.hw * 0.95, x = p.a.x + dx * t + nx * o, z = p.a.z + dz * t + nz * o, v = q();
         g.fillStyle = v < 0.5 ? "rgba(255,255,255,.16)" : "rgba(70,50,30,.15)";
@@ -113,7 +113,7 @@ export function makeGround(look: Look, opts: { cell: number; paint: number; anis
     for (let j = 0; j < v; j++) for (let i = 0; i < v; i++) {
       const k = i + j * v, h = (a: number, c: number) => hs[i + 1 + a + (j + 1 + c) * row], x = cx + i * cell, z = cz + j * cell;
       pos[k * 3] = x; pos[k * 3 + 1] = h(0, 0); pos[k * 3 + 2] = z;
-      const nx = h(-1, 0) - h(1, 0), ny = 2 * cell, nz = h(0, -1) - h(0, 1), l = Math.hypot(nx, ny, nz);
+      const nx = h(-1, 0) - h(1, 0), ny = 2 * cell, nz = h(0, -1) - h(0, 1), l = hyp3(nx, ny, nz);
       nor[k * 3] = nx / l; nor[k * 3 + 1] = ny / l; nor[k * 3 + 2] = nz / l;
       uv[k * 2] = (x - r.x0) / rw; uv[k * 2 + 1] = 1 - (z - r.z0) / rh;
     }

@@ -12,7 +12,7 @@ import { BASE_HUE_3D, paletteTint } from "@/lib/palette";
 import { patchTint } from "@/lib/pet3d-tint";
 import { buildItem, cleanWear } from "@/lib/pet3d-items";
 import { outfitsOf, type Worn } from "@/lib/looks";
-import { BOXES, DOORS, FOUNTAIN, LANDMARKS, NOTICE, SOLIDS, SPAWN, TOWN_Y, VISITOR_SPOTS, WORLD_BOUNDS as B, heightAt, insideBox, islandName, pushOut, walkable, type Doorway, type Landmark } from "./layout";
+import { BOXES, DOORS, FOUNTAIN, LANDMARKS, NOTICE, SOLIDS, SPAWN, TOWN_Y, VISITOR_SPOTS, WORLD_BOUNDS as B, heightAt, insideBox, islandName, pushOut, walkable, type Doorway, type Landmark, hyp } from "./layout";
 import { makeGround, makeSea, makeSky, paintMap } from "./terrain";
 import { makeTown } from "./buildings";
 import { makeLife } from "./life";
@@ -40,7 +40,7 @@ export type WorldApi = {
   setJoy: (x: number, y: number) => void; jump: () => void; setSprint: (on: boolean) => void; act: () => void;
   drawMap: (g: CanvasRenderingContext2D, w: number, h: number) => void; dispose: () => void; pose: (x: number, z: number, yaw: number, pitch: number, dist: number, heading?: number) => void;
   /** for /town?debug only: the scene and camera, to look at one thing up close */
-  peek: () => { scene: THREE.Scene; camera: THREE.PerspectiveCamera; passes: { bloom: { enabled: boolean }; ao: { enabled: boolean }; rays: { enabled: boolean } }; /** read the quality rung, or hold the town on one (for checking each by eye and by the clock) */ rung: (n?: number) => number };
+  peek: () => { scene: THREE.Scene; camera: THREE.PerspectiveCamera; passes: { bloom: { enabled: boolean }; ao: { enabled: boolean }; rays: { enabled: boolean } }; /** read the quality rung, or hold the town on one (for checking each by eye and by the clock) */ rung: (n?: number) => number; /** read how hard the last pass is sharpening, or set the most it may (0 none to 1), to judge it by eye */ sharp: (n?: number) => number };
   setObjective: (at: { x: number; z: number } | null) => void; setPickups: (spots: Array<{ x: number; z: number }>) => void; setLit: (ids: LandmarkId[]) => void; setEvening: (on: boolean, instant?: boolean) => void; setLamps: (on: boolean) => void; freeze: (on: boolean) => void; setVisitors: (list: WorldVisitor[]) => void;
   addPlayer: (p: WorldPlayer) => void; removePlayer: (id: string) => void; movePlayer: (id: string, x: number, z: number, heading: number, moving: boolean, air?: number | null) => void; setTalking: (ids: string[]) => void; playerSpot: (id: string) => { x: number; z: number } | null;
   teleport: (x: number, z: number) => void;
@@ -48,7 +48,7 @@ export type WorldApi = {
   destinations: (dockId: string) => Array<{ id: string; name: string }>; sail: (fromId: string, toId: string) => boolean;
   /** The seaplane: take off from this pier (flying it yourself, or to a pier on its own), steer to a pier mid-air or take back the stick, land at the nearest. */
   fly: (dockId: string, toId: string | null) => boolean; flyTo: (dockId: string | null) => void; land: () => void; airports: () => Array<{ id: string; name: string }>; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
-  stats: () => { fps: number; calls: number; tris: number; tier: number; /** the rung of the quality ladder (0 best), the picture's pixel ratio, and what a frame costs in ms */ rung: number; ratio: number; cost: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; heading: number; moving: boolean };
+  stats: () => { fps: number; calls: number; tris: number; tier: number; /** drawn the phone's way: one level, straight to the screen */ phone: boolean; /** the rung of the quality ladder (0 best), the picture's pixel ratio, and what a frame costs in ms */ rung: number; ratio: number; cost: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; heading: number; moving: boolean };
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
   /** Fireworks over a place in town (something just happened there on chain). */
@@ -133,6 +133,23 @@ const GLOW = `uniform sampler2D tDiffuse; uniform float luminosityThreshold, uKn
   void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; float v = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float k = v > 1e-4 ? smoothstep(luminosityThreshold, luminosityThreshold + uKnee, v) * min(v, uCap) / v : 0.0;
     gl_FragColor = vec4(c * k, 1.0); }`;
+/* Crispness won back in the last pass. A computer that can't draw every pixel of a dense screen draws fewer and the
+   browser stretches them, which is soft. Here e is this pixel and b d f h the ones above, left, right and below, all
+   tone-mapped (0 to 1) and taken to roughly how the eye weighs them (a square root: the true screen curve is five
+   times the sums for no gain). The pixel is pushed away from its neighbours by a lobe that the brightest and
+   darkest of them cap, so nothing is driven past white or black and a flat colour stays exactly as flat. uSharp
+   scales the lobe: 0 leaves the picture as it was, 1 is the filter's own limit. A lone speck (the grain of the clay
+   catching the light) is not an edge, and gets half. (The sharpening half of AMD's FidelityFX Super Resolution 1,
+   "RCAS", with its noise check, published under the MIT licence. It wants a picture already smoothed and
+   tone-mapped, which is why it lives in the last pass and tone-maps each of its five pixels.) */
+const SHARPEN = `e = sqrt(e);
+  vec3 b = sqrt(toned(vUv - vec2(0.0, uPx.y))), d = sqrt(toned(vUv - vec2(uPx.x, 0.0))), f = sqrt(toned(vUv + vec2(uPx.x, 0.0))), h = sqrt(toned(vUv + vec2(0.0, uPx.y)));
+  vec3 lo = min(min(b, d), min(f, h)), hi = max(max(b, d), max(f, h));
+  vec3 lobes = max(-min(lo, e) / max(4.0 * hi, 1e-4), (1.0 - max(hi, e)) / min(4.0 * lo - 4.0, -1e-4));
+  const vec3 Y = vec3(0.5, 1.0, 0.5); float bl = dot(b, Y), dl = dot(d, Y), el = dot(e, Y), fl = dot(f, Y), hl = dot(h, Y);
+  float speck = clamp(abs(0.25 * (bl + dl + fl + hl) - el) / max(max(max(max(bl, dl), max(fl, hl)), el) - min(min(min(bl, dl), min(fl, hl)), el), 1e-4), 0.0, 1.0);
+  float lobe = max(-0.1875, min(max(lobes.r, max(lobes.g, lobes.b)), 0.0)) * uSharp * (1.0 - 0.5 * speck);
+  e = clamp((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0), 0.0, 1.0); e *= e;`;
 /** The layer of flat things that face the camera (name tags, speech bubbles, glows, the scoreboard): drawn, but left
     out of the soft shading, which took each for a solid slab and darkened the air under it. */
 const FLAT = 1;
@@ -149,8 +166,9 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // to the screen. A computer draws through the composer on every rung, so the colour grade, the glow and the
   // vignette never change; going down the ladder it gives up, in this order: the soft shading and sun rays (the
   // dearest thing for the least seen), then picture size, and last of all the shadows. The rung is chosen behind the
-  // loading screen by timing real frames (`settle`), so the town doesn't open one way and change a few seconds in;
-  // if it must step down later, what changes fades over a second.
+  // loading screen by timing real frames (`settle`), a little on the safe side. A machine with room to spare steps
+  // up once it has settled, which shows only as the picture getting crisper; one that turns out to be behind steps
+  // down, and what changes fades over a second.
   const LADDER = [
     { fx: true, shade: true, ratio: 1.75, mp: 4.5 }, { fx: true, shade: true, ratio: 1.35, mp: 3 },
     { fx: false, shade: true, ratio: 1.5, mp: 3.2 }, { fx: false, shade: true, ratio: 1.2, mp: 2.2 }, { fx: false, shade: true, ratio: 1, mp: 1.6 },
@@ -160,9 +178,19 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // end: more than the gap between frames, since in play the two overlap), and always a frame that draws the shadows
   // (they are drawn every other frame, and it is the dearer frames that have to fit). Measured on a MacBook: frames
   // timed under about 22 came 60 a second and evenly, at 24 to 28 they came unevenly, at 30 to 50 they came 30, at
-  // 60 they came 20. A rung fits at FITS; the shadows are only given up by a machine that can't hold about 40 a
-  // second with them.
-  const FITS = 21, KEEP_SHADOWS = 40;
+  // 60 they came 20. So a rung holds at PLAY, and the shadows are only given up by a machine that can't hold about
+  // 40 a second with them (KEEP_SHADOWS).
+  // Behind the loading screen the same frame often reads cheaper than it will be, by as much as half: the page has
+  // just been working flat out, a laptop's processor stays wound up for a second or two after that, and everything
+  // is quick until it winds down (measured: 17 ms straight after 1.5 s of work, then 45, then 25 for good, the same
+  // frame). Taken at face value that opened the town a rung or two too high about every other first visit, at 30 to
+  // 45 a second, until the watch below stepped it down. Going down shows (a stutter first, then the change); going
+  // up doesn't (the picture just gets crisper). So behind the loading screen a rung above the plainest one with
+  // shadows is only taken if it would fit even at nearly twice its reading (FITS), and the watch steps the town up
+  // from there on readings taken once things have settled.
+  const PLAY = 22, FITS = 12, KEEP_SHADOWS = 40;
+  // how hard a computer's last pass sharpens at most (0 none, 1 the filter's limit): see SHARPEN
+  const SHARP = 0.8;
   let rung = 0, phoneRatio = 1.25;
   setClayLevel(phone ? 0 : 2); // the clay finish: colour only on a phone, the full surface on a computer
   // a computer's picture is smoothed in the scene's own buffer; smoothing the screen's too would be a second, wasted pass
@@ -173,11 +201,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   canvas.addEventListener("webglcontextlost", lostEarly);
   // the picture's size: the screen's own density up to the rung's cap, and never more pixels than the rung allows (a
   // 4K or 5K screen would otherwise draw several times a laptop's)
-  const pixelRatio = () => {
-    if (phone) return Math.min(window.devicePixelRatio || 1, phoneRatio);
-    const L = LADDER[rung], w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
-    return Math.max(0.6, Math.min(window.devicePixelRatio || 1, L.ratio, Math.sqrt((L.mp * 1e6) / Math.max(1, w * h))));
-  };
+  const ratioAt = (L: (typeof LADDER)[number]) => { const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight; return Math.max(0.6, Math.min(window.devicePixelRatio || 1, L.ratio, Math.sqrt((L.mp * 1e6) / Math.max(1, w * h)))); };
+  const pixelRatio = () => (phone ? Math.min(window.devicePixelRatio || 1, phoneRatio) : ratioAt(LADDER[rung]));
   renderer.setPixelRatio(pixelRatio());
   renderer.info.autoReset = false;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = look.exposure;
@@ -380,7 +405,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const inRing = (x: number, z: number, e: { rx: number; rz: number }) => ((x - ARENA_C.x) / e.rx) ** 2 + ((z - ARENA_C.z) / e.rz) ** 2 <= 1;
   /** how high the arena is under a spot inside its ring: the sand, then each stand going up and back */
   const standAt = (x: number, z: number) => {
-    const q = Math.hypot(x - ARENA_C.x, (z - ARENA_C.z) / 0.7956);
+    const q = hyp(x - ARENA_C.x, (z - ARENA_C.z) / 0.7956);
     return q < 8 ? ARENA_FLOOR : q < 9.5 ? TOWN_Y + 3.7 : q < 11 ? TOWN_Y + 5.2 : q < 12.4 ? TOWN_Y + 6.7 : TOWN_Y + 8;
   };
   /** the gatehouse at the south end, solid all the way up: the camera stays out of it */
@@ -389,7 +414,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const groundAt = (x: number, z: number) => (inRing(x, z, { rx: 8, rz: 6.4 }) ? ARENA_FLOOR : heightAt(x, z));
   /** a spot kept on the sand; `out` is set when it pushes through the gate */
   const onSand = (x: number, z: number) => {
-    const dx = (x - ARENA_C.x) / SAND.rx, dz = (z - ARENA_C.z) / SAND.rz, l = Math.hypot(dx, dz);
+    const dx = (x - ARENA_C.x) / SAND.rx, dz = (z - ARENA_C.z) / SAND.rz, l = hyp(dx, dz);
     if (l <= 1) return { x, z, out: false };
     return { x: ARENA_C.x + (dx / l) * SAND.rx, z: ARENA_C.z + (dz / l) * SAND.rz, out: dz > 0.75 && Math.abs(x - ARENA_C.x) < 2.4 };
   };
@@ -588,12 +613,27 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const rays = new ShaderPass(RAYS); rays.enabled = !phone;
   // the last pass: the grade for the screen (tone mapping and colour space, three's own), then the vignette and a touch
   // of colour in the same pass (they were a pass of their own), and every pixel opaque whatever came before
-  const out = new OutputPass();
-  { const m = out.material as THREE.RawShaderMaterial, end = m.fragmentShader.lastIndexOf("}");
-    m.fragmentShader = `${m.fragmentShader.slice(0, end).replace("uniform sampler2D tDiffuse;", "uniform sampler2D tDiffuse; uniform float uAmt;")}
-      vec2 vd = vUv - 0.5; float vv = smoothstep(0.32, 0.86, length(vd)); gl_FragColor.rgb *= 1.0 - vv * uAmt;
-      float vl = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(vec3(vl), gl_FragColor.rgb, 1.08); gl_FragColor.a = 1.0; }`;
-    m.uniforms.uAmt = { value: 0.28 }; m.needsUpdate = true; }
+  // It sharpens too (SHARPEN), by `sharpen`: all of SHARP where the browser stretches the picture over a denser
+  // screen, half of it where every pixel is drawn, and none at 0, which is the picture exactly as it was.
+  const out = new OutputPass(), sharpen = { value: 0 }, texel = { value: new THREE.Vector2(1, 1) };
+  let sharpMax = SHARP;
+  const sharpFor = (pr: number) => sharpMax * THREE.MathUtils.clamp((window.devicePixelRatio || 1) / pr - 0.5, 0.5, 1);
+  // three's last pass does the grade under switches for every kind of tone mapping; here it is written out for the
+  // one the town uses (neutral, then the screen's sRGB curve: `renderer.toneMapping` above), from the same pieces,
+  // so a pixel's neighbours can be tone-mapped too
+  { const m = out.material as THREE.RawShaderMaterial;
+    m.fragmentShader = `precision highp float;
+      uniform sampler2D tDiffuse; uniform float uAmt, uSharp; uniform vec2 uPx; varying vec2 vUv;
+      #include <tonemapping_pars_fragment>
+      #include <colorspace_pars_fragment>
+      vec3 toned(vec2 at) { return clamp(NeutralToneMapping(texture2D(tDiffuse, at).rgb), 0.0, 1.0); }
+      void main() {
+        vec3 e = toned(vUv);
+        if (uSharp > 0.0) { ${SHARPEN} }
+        e = sRGBTransferOETF(vec4(e, 1.0)).rgb;
+        vec2 vd = vUv - 0.5; float vv = smoothstep(0.32, 0.86, length(vd)); e *= 1.0 - vv * uAmt;
+        float vl = dot(e, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(mix(vec3(vl), e, 1.08), 1.0); }`;
+    Object.assign(m.uniforms, { uAmt: { value: 0.28 }, uSharp: sharpen, uPx: texel }); m.needsUpdate = true; }
   composer.addPass(ao); composer.addPass(bloom); composer.addPass(rays); composer.addPass(out);
   const raysU = rays.uniforms as typeof RAYS.uniforms, sunScreen = new THREE.Vector3(), camFwd = new THREE.Vector3();
   const raysMax = look.stars > 0 ? 0.35 : look.id === "golden" ? 1.25 : 0.9;
@@ -606,6 +646,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       sceneRT.setSize(W, H); composer.setPixelRatio(pr); composer.setSize(w, h);
       ao.setSize(Math.round(W * 0.5), Math.round(H * 0.5)); // the shading is soft anyway: half the pixels
       bloom.setSize(Math.round(W * 0.5), Math.round(H * 0.5)); // and the glow softer still: it works from a quarter
+      texel.value.set(1 / W, 1 / H); sharpen.value = sharpFor(pr);
     }
     camera.aspect = w / h; baseFov = w < h ? 66 : 52; if (!chaseCam) camera.fov = baseFov; camera.updateProjectionMatrix(); renderer.getDrawingBufferSize(size);
   };
@@ -652,7 +693,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let clock = 0, last = performance.now(), raf = 0, alive = true, vy = 0, grounded = true, speedNow = 0, vx = 0, vz = 0, leanNow = 0, landed = 0, frozen = false;
   let lastState = "", promptNow: Prompt | null = null;
-  let fps = 60, calmFrom = 6; // the first seconds, and those after a jump, are new shaders and new patches: not a slow machine
+  let fps = 60, calmFrom = 4.5; // the first seconds are a machine winding down from loading (quick, then a sag, then itself), and those after a jump are new patches: neither is a slow machine
 
   // ------------------------------------------------------------------ riding the ferry
   type Ride = { ferry: Ferry; to: Dock; path: ReturnType<typeof smooth>; d: number; speed: number; stage: "board" | "sail" | "land"; t: number; from: { x: number; z: number; y: number } };
@@ -698,7 +739,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const stepFerries = (dt: number) => {
     let wakeOn: Ferry | null = null;
     for (const f of ferries) {
-      const near = Math.hypot(f.x - me.x, f.z - me.z) < 260; f.boat.visible = near;
+      const near = hyp(f.x - me.x, f.z - me.z) < 260; f.boat.visible = near;
       if (f.away && ride?.ferry !== f) {
         f.away.d += 30 * Math.min(1, 0.3 + f.away.d / 20) * dt; const p = along(f.away.path, f.away.d); f.x = p.x; f.z = p.z; f.ry = dampAngle(f.ry, p.ry, 3, dt);
         if (f.away.d >= f.away.path.total) { f.away = null; f.x = f.dock.berth.x; f.z = f.dock.berth.z; }
@@ -770,7 +811,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       const f = p.f;
       if (f.stage !== "park") { const target = f.auto; if (flyStep(f, null, dt) && target) { p.at = target; if (p.at !== p.home) p.back = 2.5; } }
       else if (p.back > 0 && (p.back -= dt) <= 0) takeOff(f, p.at, landingAt(p.home, p));
-      const near = Math.hypot(f.x - me.x, f.z - me.z) < (f.y > 5 ? 700 : 300); p.group.visible = near;
+      const near = hyp(f.x - me.x, f.z - me.z) < (f.y > 5 ? 700 : 300); p.group.visible = near;
       if (near) placePlane(p);
     }
     // the smoke: a puff every few metres while boosting, swelling and fading away
@@ -782,7 +823,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
 
   /** Other pets and the visitors' stands are solid too: a pet walks round them, not through. */
   const others = (p: { x: number; z: number }) => {
-    const push = (x: number, z: number, min: number) => { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (d < min && d > 1e-4) { p.x = x + (dx / d) * min; p.z = z + (dz / d) * min; } };
+    const push = (x: number, z: number, min: number) => { const dx = p.x - x, dz = p.z - z, d = hyp(dx, dz); if (d < min && d > 1e-4) { p.x = x + (dx / d) * min; p.z = z + (dz / d) * min; } };
     for (const n of npcs) if (n.root.visible) push(n.x, n.z, 1.25);
     for (const r of remotes.values()) if (r.root.visible) push(r.x, r.z, 1.3);
     if (!room) for (const g of guests) push(g.x, g.z, 1.55); // the room is over the lawn: the stands are down there
@@ -791,8 +832,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const stepMove = (dt: number) => {
     const ix = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + joy.x;
     const iz = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) + joy.y;
-    const mag = Math.min(1, Math.hypot(ix, iz)), run = sprint || keys.has("ShiftLeft") || keys.has("ShiftRight"), sn = Math.sin(cam.yaw), cs = Math.cos(cam.yaw);
-    const len = Math.hypot(ix, iz) || 1, dx = (ix / len) * cs - (iz / len) * sn, dz = -(ix / len) * sn - (iz / len) * cs, want = mag * (run ? 15 : 9.5);
+    const mag = Math.min(1, hyp(ix, iz)), run = sprint || keys.has("ShiftLeft") || keys.has("ShiftRight"), sn = Math.sin(cam.yaw), cs = Math.cos(cam.yaw);
+    const len = hyp(ix, iz) || 1, dx = (ix / len) * cs - (iz / len) * sn, dz = -(ix / len) * sn - (iz / len) * cs, want = mag * (run ? 15 : 9.5);
     const k = mag > 0.02 ? (grounded ? 11 : 3.5) : grounded ? 13 : 1.2;
     vx = damp(vx, dx * want, k, dt); vz = damp(vz, dz * want, k, dt);
     let gate = false;
@@ -804,7 +845,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     const fx = me.x + vx * dt, fz = me.z + vz * dt;
     const p = moved(fx, fz) ?? moved(fx, me.z) ?? moved(me.x, fz);
     if (p) { me.x = THREE.MathUtils.clamp(p.x, B.x0, B.x1); me.z = THREE.MathUtils.clamp(p.z, B.z0, B.z1); } else { vx *= 0.5; vz *= 0.5; }
-    speedNow = Math.hypot(vx, vz);
+    speedNow = hyp(vx, vz);
     if (speedNow > 0.4) {
       const before = me.heading; me.heading = angle(dampAngle(me.heading, Math.atan2(vx, vz), 13, dt));
       leanNow = damp(leanNow, THREE.MathUtils.clamp(angle(me.heading - before) / Math.max(dt, 0.001) * 0.05, -0.32, 0.32), 10, dt);
@@ -829,12 +870,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
 
   const stepNpcs = (dt: number) => {
     for (const n of npcs) {
-      const d = Math.hypot(n.x - me.x, n.z - me.z), near = d < 130 && !room;
+      const d = hyp(n.x - me.x, n.z - me.z), near = d < 130 && !room;
       n.root.visible = n.blob.visible = near && !liveNpc.has(n.pet.id); if (!near) continue;
       if (n.asleep) { n.moving = false; n.inner.rotation.x = 0.3; animate(n, false, 0, dt * 0.4); continue; }
       if (d < 5) { n.moving = false; n.heading = dampAngle(n.heading, Math.atan2(me.x - n.x, me.z - n.z), 6, dt); animate(n, false, 0, dt); continue; }
       if (n.moving) {
-        const dx = n.tx - n.x, dz = n.tz - n.z, l = Math.hypot(dx, dz);
+        const dx = n.tx - n.x, dz = n.tz - n.z, l = hyp(dx, dz);
         if (l < 0.25) { n.moving = false; n.wait = 1.5 + Math.random() * 5; }
         else {
           const p = pushOut(n.x + (dx / l) * 2.3 * dt, n.z + (dz / l) * 2.3 * dt, 0.7);
@@ -848,7 +889,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const rideBoats = new Map<string, THREE.Group>(), ridePlanes = new Map<string, ReturnType<typeof makePlane>>();
   const stepRemotes = (dt: number) => {
     for (const r of remotes.values()) {
-      const roomPet = r.player.id.startsWith("room:"), near = r.placed && Math.hypot(r.tx - me.x, r.tz - me.z) < 130 && (room ? roomPet : !roomPet);
+      const roomPet = r.player.id.startsWith("room:"), near = r.placed && hyp(r.tx - me.x, r.tz - me.z) < 130 && (room ? roomPet : !roomPet);
       r.root.visible = r.blob.visible = near;
       if (!near) { const pl = ridePlanes.get(r.player.id), b = rideBoats.get(r.player.id); if (pl) pl.group.visible = false; if (b) b.visible = false; continue; }
       r.x = damp(r.x, r.tx, 9, dt); r.z = damp(r.z, r.tz, 9, dt); r.heading = dampAngle(r.heading, r.th, 10, dt);
@@ -945,18 +986,18 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
 
   const updatePrompt = () => {
     let p: Prompt | null = null, best = Infinity;
-    for (const n of npcs) { const d = Math.hypot(n.x - me.x, n.z - me.z); if (d < 3.3 && d < best && !liveNpc.has(n.pet.id)) { best = d; p = { kind: "pet", pet: n.pet }; } }
-    for (const r of remotes.values()) { const d = Math.hypot(r.x - me.x, r.z - me.z); if (r.placed && !r.player.id.startsWith("duel:") && d < 3.6 && d < best) { best = d; p = r.player.id.startsWith("called:") ? { kind: "pet", pet: r.player.pet } : { kind: "player", player: r.player }; } }
-    for (const v of guests) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 3.6 && d < best) { best = d; p = { kind: "visitor", visitor: v.visitor }; } }
-    if (!p && Math.hypot(NOTICE.x - me.x, NOTICE.z - me.z) < 4.4) p = { kind: "board" };
-    if (!p) for (const f of ferries) if (Math.hypot(f.dock.stand.x - me.x, f.dock.stand.z - me.z) < 4.2) { const pl = planeOf(f.dock.id); p = { kind: "dock", dock: f.dock, ready: !f.away, plane: pl ? !pl.busy && pl.at === pl.home && pl.f.stage === "park" : null }; break; }
+    for (const n of npcs) { const d = hyp(n.x - me.x, n.z - me.z); if (d < 3.3 && d < best && !liveNpc.has(n.pet.id)) { best = d; p = { kind: "pet", pet: n.pet }; } }
+    for (const r of remotes.values()) { const d = hyp(r.x - me.x, r.z - me.z); if (r.placed && !r.player.id.startsWith("duel:") && d < 3.6 && d < best) { best = d; p = r.player.id.startsWith("called:") ? { kind: "pet", pet: r.player.pet } : { kind: "player", player: r.player }; } }
+    for (const v of guests) { const d = hyp(v.x - me.x, v.z - me.z); if (d < 3.6 && d < best) { best = d; p = { kind: "visitor", visitor: v.visitor }; } }
+    if (!p && hyp(NOTICE.x - me.x, NOTICE.z - me.z) < 4.4) p = { kind: "board" };
+    if (!p) for (const f of ferries) if (hyp(f.dock.stand.x - me.x, f.dock.stand.z - me.z) < 4.2) { const pl = planeOf(f.dock.id); p = { kind: "dock", dock: f.dock, ready: !f.away, plane: pl ? !pl.busy && pl.at === pl.home && pl.f.stage === "park" : null }; break; }
     if (ride || flight) p = flight?.stage === "air" ? { kind: "flight" } : null;
     if (inArena || room) p = null;
     const between = !!(ride || flight || inArena || room);
     // a door beats a pet that's further away than it is: a resident standing by the Odds door doesn't block the way in
-    if (!between && (!p || p.kind === "pet" || p.kind === "player" || p.kind === "visitor")) for (const d of DOORS) { const q = Math.hypot(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
-    if (!p && !between) { const q = Math.hypot(FOUNTAIN.x - me.x, FOUNTAIN.z - me.z); if (q < 7) p = { kind: "door", door: DOORS.find((d) => d.place.id === "lawn")! }; }
-    if (!p && !between) for (const l of LANDMARKS) { const q = Math.hypot(l.x - me.x, l.z - me.z); if (q < l.r + 5) { p = { kind: "landmark", landmark: l }; break; } }
+    if (!between && (!p || p.kind === "pet" || p.kind === "player" || p.kind === "visitor")) for (const d of DOORS) { const q = hyp(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
+    if (!p && !between) { const q = hyp(FOUNTAIN.x - me.x, FOUNTAIN.z - me.z); if (q < 7) p = { kind: "door", door: DOORS.find((d) => d.place.id === "lawn")! }; }
+    if (!p && !between) for (const l of LANDMARKS) { const q = hyp(l.x - me.x, l.z - me.z); if (q < l.r + 5) { p = { kind: "landmark", landmark: l }; break; } }
     promptNow = p;
     const sailing = ride ? { to: ride.to.name, left: Math.max(0, Math.ceil((ride.path.total - ride.d) / ride.speed)) } : null;
     const fl = flight?.stage === "air" ? flight.plane.f : null, flying = fl ? { to: fl.auto?.dock.name ?? null, left: eta(fl), alt: Math.round(fl.y) } : null;
@@ -999,10 +1040,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (sweep) sweep.rotation.y = clock * 0.45;
     if (eve !== eveTo) { eve = eveTo > eve ? Math.min(eveTo, eve + dt / 6) : Math.max(eveTo, eve - dt / 6); }
     applyEve();
-    if (objective) { const d = Math.hypot(objective.x - me.x, objective.z - me.z); beamMat.opacity = (0.45 + Math.sin(clock * 2.4) * 0.12) * Math.min(1, Math.max(0, (d - 6) / 12)); }
+    if (objective) { const d = hyp(objective.x - me.x, objective.z - me.z); beamMat.opacity = (0.45 + Math.sin(clock * 2.4) * 0.12) * Math.min(1, Math.max(0, (d - 6) / 12)); }
     for (let i = pickups.length - 1; i >= 0; i--) {
       const p = pickups[i]; p.mesh.position.y = p.y + 1.1 + Math.sin(clock * 2.6 + i) * 0.22; p.mesh.rotation.y = clock * 2;
-      if (!flight && !room && Math.hypot(p.x - me.x, p.z - me.z) < 2.4) { scene.remove(p.mesh); pickups.splice(i, 1); opts.onPickup?.(pickups.length); }
+      if (!flight && !room && hyp(p.x - me.x, p.z - me.z) < 2.4) { scene.remove(p.mesh); pickups.splice(i, 1); opts.onPickup?.(pickups.length); }
     }
     if (!reduced) {
       for (const o of moving) {
@@ -1041,31 +1082,73 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1);
   const timed = (dt: number) => { shadowDue = true; const t = performance.now(); step(dt); sync(); return performance.now() - t; };
   // Keeping up, once the town is open. Counted in real time, a second at a go (the engine's own clock never admits to
-  // fewer than 20 frames a second, which hid a machine doing 9). One frame a second is also timed for what it costs,
-  // so a screen that is only capped (30 a second on battery saver) isn't taken for a slow machine. Three bad seconds
-  // running and the town steps down a rung: before the next frame is drawn, never after one (that showed an emptied
-  // canvas, the page's blue, for a frame or far longer). With room to spare for a good while it steps back up, once.
-  let winT = 0, winN = 0, slowFor = 0, easyFor = 0, cost = 0, probe = false, sinceProbe = 0, shiftRung = 0, wentUp = -1e9, noUp = false, held = false; // held: /town?debug has pinned the rung
+  // fewer than 20 frames a second, which hid a machine doing 9). A few bad seconds running and the town steps down:
+  // before the next frame is drawn, never after one (that showed an emptied canvas, the page's blue, for a frame or
+  // far longer). With room to spare for a good while it steps up, a rung at a time.
+  // What a frame costs would answer most questions here, and finding it out is not free: timing a frame makes the
+  // graphics card finish all it has queued, which holds the picture for two or three frames, and for ten on a
+  // machine that is struggling (50 to 230 ms, measured). Asked every few seconds that was a stutter of its own, on
+  // every machine below the top rung, worst on the ones that could least afford it. So the pace decides whether to
+  // move, and a frame is timed only when the answer changes something: once when a step down has been decided, to
+  // know how far (the stutter is already there); once for an even, slow pace, to tell a cap from a slow machine (and
+  // again now and then); and after a good spell, to see if a better rung fits (twice, and less and less often when
+  // the answer is no).
+  let winT = 0, winN = 0, slowFor = 0, poorFor = 0, easyFor = 0, cost = 0, probe = false, sinceProbe = 99, askedUp = 0, askedDown = false, upWait = 10, shiftRung = 0, wentUp = -1e9, noUp = false, held = false; // held: /town?debug has pinned the rung
+  const gaps: number[] = [];
+  // Whether another rung should hold, from what a frame costs on this one: by the pixels it draws, dearer where the
+  // soft shading (1.4 times, measured) or the shadows (about 1.5: from 1.1 in a small window to 2 on a dense screen)
+  // are on, and comfortably inside PLAY.
+  const fitsAt = (r: number) => { const a = LADDER[rung], b = LADDER[r], k = ratioAt(b) / ratioAt(a); return cost * k * k * (b.fx === a.fx ? 1 : b.fx ? 1.4 : 1 / 1.4) * (b.shade === a.shade ? 1 : b.shade ? 1.5 : 1 / 1.5) <= PLAY * 0.85; };
+  // A step down has been decided and a frame timed for it: down to the first rung that should hold, in one step (two
+  // fades and twice the wait is the worse way down). The shadows never go in a jump, only as a step of their own.
+  const lastShade = LADDER.findIndex((l) => !l.shade) - 1;
+  const stepDown = () => {
+    askedDown = false; if (rung >= LADDER.length - 1) return;
+    const stop = rung < lastShade ? lastShade : rung === lastShade ? rung + 1 : LADDER.length - 1; let to = rung + 1; while (to < stop && !fitsAt(to)) to++;
+    shiftRung = to - rung; calmFrom = clock + 5; if (clock - wentUp < 30) noUp = true;
+  };
   const watch = (real: number) => {
-    if (real > 250 || document.hidden) { winT = 0; winN = 0; slowFor = 0; easyFor = 0; return; } // a stall or a tab switch is not a slow machine
-    winN++; winT += real; if (winT < 1000) return;
-    fps = (winN * 1000) / winT; winT = 0; winN = 0;
-    // timing a frame holds it up a little, so it is only done when it can change something: every second while frames
-    // are slow, every fourth while they are fine and there is a better rung to go back to, otherwise never
-    probe = fps < 45 || (!phone && !noUp && !held && rung > 0 && ++sinceProbe >= 4); if (probe) sinceProbe = 0;
-    if (held || clock < calmFrom) { slowFor = 0; easyFor = 0; return; }
-    const lastShaded = !phone && LADDER[rung].shade && rung < LADDER.length - 1 && !LADDER[rung + 1].shade;
-    const behind = fps < 24 || (fps < (lastShaded ? 38 : 45) && cost > 16); // slow frames that cost little: the screen is capped (battery saver), not the machine
-    slowFor = behind ? slowFor + 1 : 0; easyFor = !phone && fps > 56 && cost > 0 && cost < FITS * 0.5 ? easyFor + 1 : 0;
-    if (slowFor >= 3 && (phone ? phoneRatio > 1 : rung < LADDER.length - 1)) { slowFor = 0; shiftRung = 1; calmFrom = clock + 5; if (clock - wentUp < 30) noUp = true; }
-    else if (easyFor >= 8 && rung > 0 && !noUp) { easyFor = 0; shiftRung = -1; wentUp = clock; calmFrom = clock + 5; }
+    if (real > 250 || document.hidden) { winT = 0; winN = 0; slowFor = 0; poorFor = 0; easyFor = 0; gaps.length = 0; return; } // a stall or a tab switch is not a slow machine
+    winN++; winT += real; gaps.push(real); if (winT < 1000) return;
+    // how even the second was: frames a capped screen hands out come like a metronome, a machine that can't keep up
+    // gives a ragged mix of short gaps and long ones
+    const gap = winT / winN; let off = 0; for (const g of gaps) off += Math.abs(g - gap); const steady = off / winN < gap * 0.12; gaps.length = 0;
+    fps = (winN * 1000) / winT; winT = 0; winN = 0; sinceProbe++;
+    if (held || clock < calmFrom) { slowFor = 0; poorFor = 0; easyFor = 0; askedUp = 0; askedDown = false; return; }
+    const canDown = phone ? phoneRatio > 1 : rung < LADDER.length - 1, lastShaded = !phone && rung === lastShade;
+    if (askedDown) return; // a step down is decided and its frame about to be timed
+    // An even, slow pace is a pace set from outside if the frame's work fits well inside it: a screen capped at 30 a
+    // second (battery saver on a laptop, Low Power Mode on a phone), where a lower rung would buy nothing, cost the
+    // shadows and be remembered for a fortnight. It is a slow machine keeping a slower beat if the work fills the
+    // gap. (The work is weighed against nine tenths of the gap, not a fixed number: a capped machine idles down, and
+    // the same frame was timed at 17 ms free and 24 ms capped.) A ragged slow pace is a slow machine, no question.
+    const slow = fps < (lastShaded ? 38 : 45), filled = sinceProbe <= 16 && cost >= gap * 0.9;
+    const behind = fps < 24 || (slow && (!steady || filled));
+    // poor: behind, or most of 60 but ragged (a mix of whole and doubled gaps, which reads as judder). The shadows
+    // are not given up for the second.
+    const poor = behind || (!lastShaded && !steady && fps < 52);
+    slowFor = behind ? slowFor + 1 : 0; poorFor = poor ? poorFor + 1 : 0; easyFor = !phone && fps > 56 ? easyFor + 1 : 0;
+    // A better rung was asked about a second ago: the answer. One reading can be a fluke, so it is asked twice.
+    let goUp = false;
+    if (askedUp && sinceProbe <= 1) {
+      if (!(rung > 0 && fitsAt(rung - 1))) { askedUp = 0; upWait = Math.min(300, upWait * 2); } else if (askedUp === 1) askedUp = 2; else { askedUp = 0; goUp = true; }
+    } else if (askedUp && fps <= 56) askedUp = 0; // the good spell ended between the two askings
+    if ((slowFor >= 3 || poorFor >= 5) && canDown) {
+      slowFor = 0; poorFor = 0; askedUp = 0;
+      if (phone) { shiftRung = 1; calmFrom = clock + 5; } else { askedDown = true; probe = true; }
+      return;
+    }
+    if (goUp && !noUp) { easyFor = 0; upWait = 10; shiftRung = -1; wentUp = clock; calmFrom = clock + 5; return; }
+    // whether the next frame is timed
+    const cap = canDown && slow && steady && sinceProbe >= 15, up = !phone && !noUp && rung > 0 && (askedUp === 2 ? sinceProbe >= 3 : easyFor >= 8 && sinceProbe >= upWait);
+    probe = cap || up; if (up && !askedUp) askedUp = 1;
   };
   const frame = (now: number) => {
     if (!alive) return;
     raf = requestAnimationFrame(frame);
     const real = now - last, dt = Math.min(0.05, real / 1000); last = now;
     if (shiftRung) { if (phone) { phoneRatio = 1; resize(); } else { rung += shiftRung; applyLevel(false); remember(); } shiftRung = 0; }
-    if (probe) { probe = false; sync(); const c = timed(dt); cost = cost ? cost * 0.5 + c * 0.5 : c; } else step(dt);
+    if (probe) { probe = false; sync(); cost = timed(dt); sinceProbe = 0; if (askedDown) stepDown(); } else step(dt);
     watch(real);
   };
   // Behind the loading screen: the town is drawn for real, so every shader and texture is on the graphics card before
@@ -1087,18 +1170,19 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (phone || !alive) return;
     // what a frame costs at this rung: six timed, the first two (new buffers) set aside, the middle of the rest
     const weigh = async () => { const xs: number[] = []; for (let i = 0; i < 6 && alive; i++) { xs.push(timed(1 / 60)); await tick0(); } const ys = xs.slice(2).sort((x, y) => x - y); return ((ys[1] ?? 0) + (ys[2] ?? ys[1] ?? 0)) / 2; };
-    const began = performance.now(); let c = await weigh();
+    const began = performance.now(); let c = await weigh(), proven = known;
     while (alive && rung < LADDER.length - 1 && performance.now() - began < 3000) {
       const here = LADDER[rung], lastShaded = here.shade && !LADDER[rung + 1].shade;
-      if (c <= (lastShaded ? KEEP_SHADOWS : FITS)) break;
+      // a rung remembered from an earlier visit was found in play, and so is a rung without shadows (there is nothing
+      // plainer but blur): both are held to PLAY, not to the stricter FITS
+      const fit = lastShaded ? KEEP_SHADOWS : proven || !here.shade ? PLAY : FITS; proven = false;
+      if (c <= fit) break;
       // far off, more than one rung goes at once (but never the shadows in a jump)
-      const before = pixelRatio(), to = Math.min(rung + (c > FITS * 2.6 ? 3 : c > FITS * 1.7 ? 2 : 1), here.shade ? LADDER.findIndex((l) => !l.shade) - 1 : LADDER.length - 1);
+      const before = pixelRatio(), to = Math.min(rung + (c > fit * 2.6 ? 3 : c > fit * 1.7 ? 2 : 1), here.shade ? LADDER.findIndex((l) => !l.shade) - 1 : LADDER.length - 1);
       rung = Math.max(rung + 1, to); const now = LADDER[rung]; applyLevel(true);
       if (now.fx === here.fx && now.shade === here.shade && Math.abs(pixelRatio() - before) < 0.02) continue; // the same picture on this screen: not timed twice
       c = await weigh();
     }
-    // remembered from last time and now with plenty to spare: one rung better is tried, and kept if it fits
-    if (alive && known && rung > 0 && c < FITS * 0.6) { rung--; applyLevel(true); const up = await weigh(); if (up > FITS) { rung++; applyLevel(true); } else c = up; }
     cost = c; remember();
   };
 
@@ -1130,7 +1214,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       const door = DOORS.find((q) => q.place.id === place), box = BOXES.find((b) => b.place === place);
       if (!door || !box) return false;
       // the way out: a step out of the door, away from the building
-      const cx = (box.x0 + box.x1) / 2, cz = (box.z0 + box.z1) / 2, ox = door.x - cx, oz = door.z - cz, l = Math.hypot(ox, oz) || 1;
+      const cx = (box.x0 + box.x1) / 2, cz = (box.z0 + box.z1) / 2, ox = door.x - cx, oz = door.z - cz, l = hyp(ox, oz) || 1;
       const out = pushOut(door.x + (ox / l) * 2.5, door.z + (oz / l) * 2.5);
       if (room) clearRoomPets();
       room = { place, look, door: { x: out.x, z: out.z, h: Math.atan2(ox, oz) } };
@@ -1210,18 +1294,18 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       g.restore();
       if (objective) {
         // the goal on the map, held to the rim when it's further off than the map shows
-        const dx = (objective.x - me.x) * s, dz = (objective.z - me.z) * s, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), rim = w / 2 - 9; let mx = dx * c - dz * sn, my = dx * sn + dz * c; const l = Math.hypot(mx, my); if (l > rim) { mx *= rim / l; my *= rim / l; }
+        const dx = (objective.x - me.x) * s, dz = (objective.z - me.z) * s, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), rim = w / 2 - 9; let mx = dx * c - dz * sn, my = dx * sn + dz * c; const l = hyp(mx, my); if (l > rim) { mx *= rim / l; my *= rim / l; }
         g.fillStyle = "#ffd27a"; g.strokeStyle = "rgba(60,30,10,.8)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 7, 0, 7); g.fill(); g.stroke();
       }
       // the ferry piers: a little anchor dot
       for (const d of DOCKS) {
         const dx = (d.stand.x - me.x) * s, dz = (d.stand.z - me.z) * s, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), mx = dx * c - dz * sn, my = dx * sn + dz * c;
-        if (Math.hypot(mx, my) < w / 2 - 6) { g.fillStyle = "#8fd6ff"; g.strokeStyle = "rgba(10,30,60,.85)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 4.5, 0, 7); g.fill(); g.stroke(); }
+        if (hyp(mx, my) < w / 2 - 6) { g.fillStyle = "#8fd6ff"; g.strokeStyle = "rgba(10,30,60,.85)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 4.5, 0, 7); g.fill(); g.stroke(); }
       }
       for (const r of remotes.values()) {
         if (!r.placed) continue;
         const dx = (r.x - me.x) * s, dz = (r.z - me.z) * s, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), mx = dx * c - dz * sn, my = dx * sn + dz * c;
-        if (Math.hypot(mx, my) < w / 2 - 6) { g.fillStyle = "#7cffb0"; g.strokeStyle = "rgba(10,40,30,.8)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 5, 0, 7); g.fill(); g.stroke(); }
+        if (hyp(mx, my) < w / 2 - 6) { g.fillStyle = "#7cffb0"; g.strokeStyle = "rgba(10,40,30,.8)"; g.lineWidth = 2; g.beginPath(); g.arc(w / 2 + mx, h / 2 + my, 5, 0, 7); g.fill(); g.stroke(); }
       }
       g.save(); g.translate(w / 2, h / 2); g.rotate(cam.yaw - me.heading + Math.PI); g.fillStyle = "#fff"; g.strokeStyle = "rgba(30,30,50,.7)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 7); g.lineTo(0, 3.5); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
     },
@@ -1238,7 +1322,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       for (const pass of composer.passes) (pass as { dispose?: () => void }).dispose?.();
       composer.dispose(); target.dispose(); sceneRT.dispose(); guard.dispose(); (guard.material as THREE.Material).dispose(); env.dispose(); renderer.dispose(); renderer.forceContextLoss();
     },
-    peek: () => ({ scene, camera, passes: { bloom, ao, rays }, rung: (n) => { if (n !== undefined && !phone) { rung = THREE.MathUtils.clamp(Math.round(n), 0, LADDER.length - 1); held = true; applyLevel(true); } return rung; } }),
+    peek: () => ({ scene, camera, passes: { bloom, ao, rays }, rung: (n) => { if (n !== undefined && !phone) { rung = THREE.MathUtils.clamp(Math.round(n), 0, LADDER.length - 1); held = true; applyLevel(true); } return rung; },
+      sharp: (n) => { if (n !== undefined && !phone) { sharpMax = THREE.MathUtils.clamp(n, 0, 1); sharpen.value = sharpFor(pixelRatio()); } return sharpen.value; } }),
     photo: (on) => {
       if (on && (ride || flight || inArena || room)) return false;
       if (on && !photo) { photo = { x: me.x, y: me.y + 1.5, z: me.z }; cam.dist = Math.max(cam.dist, 9); cam.lastDrag = clock + 9999; keys.clear(); }
@@ -1355,7 +1440,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       me.x = s.x; me.z = s.z; me.y = heightAt(s.x, s.z); me.heading = s.heading; vx = vz = 0; speedNow = 0;
       cam.yaw = s.yaw; cam.pitch = s.pitch; cam.dist = s.dist; cam.actual = s.dist; cam.tx = s.x; cam.tz = s.z; cam.ty = me.y + 1.5;
     },
-    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier: phone ? 0 : LADDER[rung].fx ? 2 : LADDER[rung].shade ? 1 : 0, rung, ratio: +pixelRatio().toFixed(2), cost: +cost.toFixed(1), x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, heading: me.heading, moving: speedNow > 0.5 && grounded }),
+    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier: phone ? 0 : LADDER[rung].fx ? 2 : LADDER[rung].shade ? 1 : 0, phone, rung, ratio: +pixelRatio().toFixed(2), cost: +cost.toFixed(1), x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };
   updatePrompt(); stream(); life.tick(0, me.x, me.z);
   // every material built now, behind the loading screen, rather than in the first seconds of walking: built for the

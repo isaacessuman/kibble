@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Kit } from "./buildings";
-import { LAMPS, SOLIDS, TREES, WORLD_BOUNDS as B, heightAt, pathMask, type TreeKind } from "./layout";
+import { LAMPS, SOLIDS, TREES, WORLD_BOUNDS as B, heightAt, pathMask, type TreeKind, hyp3 } from "./layout";
 import type { Look } from "./looks";
 import { clay } from "./clay";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -213,7 +213,7 @@ export function makeLowClouds(look: Look, bounds: { x0: number; x1: number; z0: 
   /** How deep in a cloud a point is: 0 clear of them all, 1 in the thick of one. */
   const mistAt = (x: number, y: number, z: number) => {
     let m = 0;
-    for (const c of spots) { const dx = x - c.x - mesh.position.x, dy = (y - c.y) * 1.6, dz = z - c.z - mesh.position.z, d = Math.hypot(dx, dy, dz) / c.s; if (d < 24) m = Math.max(m, 1 - THREE.MathUtils.smoothstep(d, 7, 20)); }
+    for (const c of spots) { const dx = x - c.x - mesh.position.x, dy = (y - c.y) * 1.6, dz = z - c.z - mesh.position.z, d = hyp3(dx, dy, dz) / c.s; if (d < 24) m = Math.max(m, 1 - THREE.MathUtils.smoothstep(d, 7, 20)); }
     return m;
   };
   return { mesh, mistAt, tick: (t: number) => { mesh.position.x = Math.sin(t * 0.01 + 2) * 60; mesh.position.z = Math.cos(t * 0.008 + 1) * 40; } };

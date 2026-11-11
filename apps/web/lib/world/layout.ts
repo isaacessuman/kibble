@@ -74,15 +74,21 @@ export function noise2(x: number, z: number) {
   return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
 }
 export const fbm = (x: number, z: number) => noise2(x, z) * 0.6 + noise2(x * 2.1 + 7, z * 2.1 + 3) * 0.28 + noise2(x * 4.3 + 11, z * 4.3 + 5) * 0.12;
+/* The length of (x, z), and of (x, y, z). Not Math.hypot: in Chrome and Safari that builds a small array on every call
+   to hold its arguments, and the ground's height alone asks for about fifty lengths. Called for every pet, every
+   frame, it came to 6 MB of rubbish a second, and the browser stopping to clear it out every few seconds was a
+   dip in the pace that came round like clockwork. Nothing here is big or small enough to need hypot's care. */
+export const hyp = (x: number, z: number) => Math.sqrt(x * x + z * z);
+export const hyp3 = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const ease = (t: number) => t * t * (3 - 2 * t);
 
 // ------------------------------------------------------------------ land
 const mainSd = (x: number, z: number) => {
   const qx = Math.abs(x - MAIN.cx) - (MAIN.hx - MAIN.r), qz = Math.abs(z - MAIN.cz) - (MAIN.hz - MAIN.r);
-  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - MAIN.r;
+  return hyp(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - MAIN.r;
 };
-const islandSd = (i: Island, x: number, z: number) => (Math.hypot((x - i.cx) / i.rx, (z - i.cz) / i.rz) - 1) * Math.min(i.rx, i.rz);
+const islandSd = (i: Island, x: number, z: number) => (hyp((x - i.cx) / i.rx, (z - i.cz) / i.rz) - 1) * Math.min(i.rx, i.rz);
 /** Signed distance to the coast: negative on land. */
 export function landSd(x: number, z: number) {
   let sd = mainSd(x, z);
@@ -91,7 +97,7 @@ export function landSd(x: number, z: number) {
 }
 const spanDist = (s: Span, x: number, z: number) => {
   const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * dx + (z - s.a.z) * dz) / (dx * dx + dz * dz));
-  return Math.hypot(x - (s.a.x + dx * t), z - (s.a.z + dz * t));
+  return hyp(x - (s.a.x + dx * t), z - (s.a.z + dz * t));
 };
 // ------------------------------------------------------------------ ferry piers
 /* One pier for each island that has none, reaching out to open water, so the ferry can call there (lib/world/ferry.ts).
@@ -121,7 +127,7 @@ const mountain = (x: number, z: number) => 21 * Math.exp(-((x - 150) ** 2 + (z +
 const hillsAt = (x: number, z: number) => {
   let best = 0;
   for (const i of ISLANDS) {
-    const k = clamp01((1 - Math.hypot((x - i.cx) / i.rx, (z - i.cz) / i.rz)) * 2.4);
+    const k = clamp01((1 - hyp((x - i.cx) / i.rx, (z - i.cz) / i.rz)) * 2.4);
     if (k > 0) best = Math.max(best, k * (i.hills * fbm(x * 0.045 + 31, z * 0.045 + 17) + (i.id === "peak" ? mountain(x, z) : 0)));
   }
   return best;
@@ -129,7 +135,7 @@ const hillsAt = (x: number, z: number) => {
 const flatAt = (x: number, z: number) => {
   // landmarks and the bridgeheads stand on flat ground
   let k = 1;
-  for (const l of LANDMARKS) if (l.id !== "summit") k = Math.min(k, clamp01((Math.hypot(x - l.x, z - l.z) - l.r - 5) / 10));
+  for (const l of LANDMARKS) if (l.id !== "summit") k = Math.min(k, clamp01((hyp(x - l.x, z - l.z) - l.r - 5) / 10));
   return k;
 };
 export function heightAt(x: number, z: number) {
@@ -156,7 +162,7 @@ const toBridges: Path[] = [
 /** Kibble Quay's street: down from its bridge to a promenade, with the doors on both sides of it. */
 const QUAY_Z = 102;
 const quayPaths: Path[] = [{ a: BRIDGES[4].b, b: { x: 6, z: QUAY_Z }, hw: 2.4 }, { a: { x: -68, z: QUAY_Z }, b: { x: 68, z: QUAY_Z }, hw: 3 }];
-const nearestTown = (p: { x: number; z: number }) => Object.values(NODES).map(toWorld).reduce((best, n) => (Math.hypot(n.x - p.x, n.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? n : best));
+const nearestTown = (p: { x: number; z: number }) => Object.values(NODES).map(toWorld).reduce((best, n) => (hyp(n.x - p.x, n.z - p.z) < hyp(best.x - p.x, best.z - p.z) ? n : best));
 /** How the far islands join up: on from the nearer islands, or along from the town's roads, with a pier at the end of a few. */
 const outerLinks: Path[] = [
   { a: { x: 152, z: -26 }, b: BRIDGES[5].a, hw: 1.8 }, { a: { x: 152, z: -26 }, b: BRIDGES[9].a, hw: 1.8 },
@@ -228,15 +234,15 @@ export const HOUSES: House[] = (() => {
     if (lo < 1.05 || hi - lo > 2.4) return false;
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, near = (o: { x0: number; z0: number; x1: number; z1: number }, m: number) => x1 > o.x0 - m && x0 < o.x1 + m && z1 > o.z0 - m && z0 < o.z1 + m;
     if (BOXES.some((b) => near(b, 3)) || out.some((b) => near(b, 2.2))) return false;
-    if (Math.hypot(cx - FOUNTAIN.x, cz - FOUNTAIN.z) < 26 || Math.hypot(cx - NOTICE.x, cz - NOTICE.z) < 12) return false;
-    return !DOORS.some((d) => Math.hypot(cx - d.x, cz - d.z) < 11) && !LANDMARKS.some((l) => Math.hypot(cx - l.x, cz - l.z) < l.r + 12) && !VISITOR_SPOTS.some((v) => Math.hypot(cx - v.x, cz - v.z) < 9);
+    if (hyp(cx - FOUNTAIN.x, cz - FOUNTAIN.z) < 26 || hyp(cx - NOTICE.x, cz - NOTICE.z) < 12) return false;
+    return !DOORS.some((d) => hyp(cx - d.x, cz - d.z) < 11) && !LANDMARKS.some((l) => hyp(cx - l.x, cz - l.z) < l.r + 12) && !VISITOR_SPOTS.some((v) => hyp(cx - v.x, cz - v.z) < 9);
   };
   const add = (x: number, z: number, fx: number, fz: number, style: IslandId, w: number, d: number) => {
     const turn = (Math.abs(fz) >= Math.abs(fx) ? (fz >= 0 ? 0 : 2) : fx >= 0 ? 1 : 3) as House["turn"], hx = (turn % 2 ? d : w) / 2, hz = (turn % 2 ? w : d) / 2;
     if (clear(x - hx, z - hz, x + hx, z + hz)) out.push({ x, z, w, d, turn, style, seed: r(), x0: x - hx, z0: z - hz, x1: x + hx, z1: z + hz });
   };
   for (const p of villagePaths) {
-    const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+    const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = hyp(dx, dz), ux = dx / len, uz = dz / len;
     for (let t = 11; t < len - 5; t += 12.5) for (const side of [-1, 1]) for (const row of [0, 1]) {
       const w = 8 + r() * 3.5, d = 7 + r() * 2.5, off = p.hw * 2 + 7.2 + row * 13.5;
       add(p.a.x + ux * t - uz * off * side, p.a.z + uz * t + ux * off * side, uz * side, -ux * side, p.style, w, d);
@@ -245,7 +251,7 @@ export const HOUSES: House[] = (() => {
   // the harbour's side streets: every gap the town's map leaves, facing the nearest road
   for (let x = -96; x <= 96; x += 14.5) for (let z = -50; z <= 34; z += 12.5) {
     const px = x + (r() - 0.5) * 3, pz = z + (r() - 0.5) * 3; let bx = 0, bz = 0, bd = Infinity;
-    for (const q of townPaths) { const ex = q.b.x - q.a.x, ez = q.b.z - q.a.z, t = clamp01(((px - q.a.x) * ex + (pz - q.a.z) * ez) / (ex * ex + ez * ez)), cx = q.a.x + ex * t, cz = q.a.z + ez * t, dd = Math.hypot(px - cx, pz - cz); if (dd < bd) { bd = dd; bx = cx; bz = cz; } }
+    for (const q of townPaths) { const ex = q.b.x - q.a.x, ez = q.b.z - q.a.z, t = clamp01(((px - q.a.x) * ex + (pz - q.a.z) * ez) / (ex * ex + ez * ez)), cx = q.a.x + ex * t, cz = q.a.z + ez * t, dd = hyp(px - cx, pz - cz); if (dd < bd) { bd = dd; bx = cx; bz = cz; } }
     add(px, pz, bx - px, bz - pz, "harbour", 8 + r() * 3, 7 + r() * 2);
   }
   return out;
@@ -257,7 +263,7 @@ const inBox = (x: number, z: number, m: number) => SOLIDS.some((b) => x > b.x0 -
 
 export type TreeKind = "round" | "pine" | "palm" | "mushroom" | "willow" | "apple";
 export type Tree = { x: number; z: number; s: number; kind: TreeKind; hue: number };
-const islandOf = (x: number, z: number): IslandId => { for (const i of ISLANDS) if (Math.hypot((x - i.cx) / i.rx, (z - i.cz) / i.rz) < 1.15) return i.id; return "harbour"; };
+const islandOf = (x: number, z: number): IslandId => { for (const i of ISLANDS) if (hyp((x - i.cx) / i.rx, (z - i.cz) / i.rz) < 1.15) return i.id; return "harbour"; };
 const DENSITY: Record<IslandId, number> = { harbour: 0.16, wood: 0.62, lantern: 0.22, cove: 0.3, shell: 0.3, quay: 0.09, peak: 0.34, fen: 0.42, coral: 0.17, orchard: 0.3 };
 const KIND: Record<IslandId, (r: number) => TreeKind> = {
   harbour: (r) => (r < 0.75 ? "round" : "pine"), wood: (r) => (r < 0.5 ? "pine" : r < 0.88 ? "round" : "mushroom"),
@@ -271,8 +277,8 @@ export const TREES: Tree[] = (() => {
     const px = x + rnd() * step, pz = z + rnd() * step, roll = rnd(), kindRoll = rnd(), s = 0.8 + rnd() * 0.75, hue = rnd();
     const island = islandOf(px, pz);
     if (roll > DENSITY[island] || heightAt(px, pz) < 0.9 || pathMask(px, pz) > 0.02 || inBox(px, pz, 2.5)) continue;
-    if (DOORS.some((d) => Math.hypot(px - d.x, pz - d.z) < 6) || Math.hypot(px - FOUNTAIN.x, pz - FOUNTAIN.z) < 9) continue;
-    if (LANDMARKS.some((l) => Math.hypot(px - l.x, pz - l.z) < l.r + 6) || Math.hypot(px - NOTICE.x, pz - NOTICE.z) < 4 || VISITOR_SPOTS.some((v) => Math.hypot(px - v.x, pz - v.z) < 3)) continue;
+    if (DOORS.some((d) => hyp(px - d.x, pz - d.z) < 6) || hyp(px - FOUNTAIN.x, pz - FOUNTAIN.z) < 9) continue;
+    if (LANDMARKS.some((l) => hyp(px - l.x, pz - l.z) < l.r + 6) || hyp(px - NOTICE.x, pz - NOTICE.z) < 4 || VISITOR_SPOTS.some((v) => hyp(px - v.x, pz - v.z) < 3)) continue;
     out.push({ x: px, z: pz, s, kind: KIND[island](kindRoll), hue });
   }
   return out;
@@ -283,16 +289,16 @@ export const LAMPS: Array<{ x: number; z: number }> = (() => {
   const out: Array<{ x: number; z: number }> = [];
   let side = 1;
   for (const p of [...townPaths, ...toBridges, ...outerLinks, ...villagePaths]) {
-    const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = Math.hypot(dx, dz), nx = -dz / len, nz = dx / len;
+    const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = hyp(dx, dz), nx = -dz / len, nz = dx / len;
     for (let d = 7; d < len - 3; d += 17) {
       const x = p.a.x + (dx / len) * d + nx * (p.hw + 0.9) * side, z = p.a.z + (dz / len) * d + nz * (p.hw + 0.9) * side;
       side = -side;
-      if (heightAt(x, z) < 1.1 || pathMask(x, z) > 0.32 || inBox(x, z, 1.2) || DOORS.some((q) => Math.hypot(x - q.x, z - q.z) < 3.5) || out.some((l) => Math.hypot(x - l.x, z - l.z) < 8)) continue;
+      if (heightAt(x, z) < 1.1 || pathMask(x, z) > 0.32 || inBox(x, z, 1.2) || DOORS.some((q) => hyp(x - q.x, z - q.z) < 3.5) || out.some((l) => hyp(x - l.x, z - l.z) < 8)) continue;
       out.push({ x, z });
     }
   }
   // on the quay they stand between the shop fronts, clear of every door
-  for (const z of [97.8, 106.2]) for (let x = -60; x <= 60; x += 20) if (!DOORS.some((q) => Math.hypot(x - q.x, z - q.z) < 5) && !(z < 100 && Math.abs(x - 6) < 8)) out.push({ x, z });
+  for (const z of [97.8, 106.2]) for (let x = -60; x <= 60; x += 20) if (!DOORS.some((q) => hyp(x - q.x, z - q.z) < 5) && !(z < 100 && Math.abs(x - 6) < 8)) out.push({ x, z });
   return out;
 })();
 
@@ -301,11 +307,11 @@ export type PropKind = "bench" | "barrel" | "crate" | "planter" | "cart";
 export const PROPS: Array<{ x: number; z: number; ry: number; kind: PropKind }> = (() => {
   const r = mulberry(4040), out: Array<{ x: number; z: number; ry: number; kind: PropKind }> = [], kinds: PropKind[] = ["bench", "planter", "barrel", "crate", "planter", "bench", "cart"];
   for (const p of [...townPaths, ...quayPaths, ...villagePaths]) {
-    const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+    const dx = p.b.x - p.a.x, dz = p.b.z - p.a.z, len = hyp(dx, dz), ux = dx / len, uz = dz / len;
     for (let t = 5; t < len - 3; t += 6 + r() * 7) {
       const side = r() < 0.5 ? -1 : 1, off = p.hw + 1.3, x = p.a.x + ux * t - uz * off * side, z = p.a.z + uz * t + ux * off * side, kind = kinds[Math.floor(r() * kinds.length)];
-      if (heightAt(x, z) < 1.1 || inBox(x, z, 1) || Math.hypot(x - FOUNTAIN.x, z - FOUNTAIN.z) < 8 || Math.hypot(x - NOTICE.x, z - NOTICE.z) < 4) continue;
-      if (DOORS.some((d) => Math.hypot(x - d.x, z - d.z) < 5) || LAMPS.some((l) => Math.hypot(x - l.x, z - l.z) < 2) || out.some((o) => Math.hypot(x - o.x, z - o.z) < 4) || VISITOR_SPOTS.some((v) => Math.hypot(x - v.x, z - v.z) < 3) || LANDMARKS.some((l) => Math.hypot(x - l.x, z - l.z) < l.r + 2)) continue;
+      if (heightAt(x, z) < 1.1 || inBox(x, z, 1) || hyp(x - FOUNTAIN.x, z - FOUNTAIN.z) < 8 || hyp(x - NOTICE.x, z - NOTICE.z) < 4) continue;
+      if (DOORS.some((d) => hyp(x - d.x, z - d.z) < 5) || LAMPS.some((l) => hyp(x - l.x, z - l.z) < 2) || out.some((o) => hyp(x - o.x, z - o.z) < 4) || VISITOR_SPOTS.some((v) => hyp(x - v.x, z - v.z) < 3) || LANDMARKS.some((l) => hyp(x - l.x, z - l.z) < l.r + 2)) continue;
       out.push({ x, z, kind, ry: Math.atan2(ux, uz) + (side > 0 ? Math.PI / 2 : -Math.PI / 2) });
     }
   }
@@ -353,16 +359,16 @@ export function pushOut(x: number, z: number, r = PLAYER_R) {
     }
   }
   for (const c of circles.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
-    const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), min = c.r + r;
+    const dx = x - c.x, dz = z - c.z, d = hyp(dx, dz), min = c.r + r;
     if (d < min && d > 1e-6) { x = c.x + (dx / d) * min; z = c.z + (dz / d) * min; }
   }
   return { x, z };
 }
 /** The name a chat at this spot goes by in a pet's memory: only the town's own places, as lib/meet.ts allows. */
 export function placeNear(x: number, z: number) {
-  if (Math.hypot(x - FOUNTAIN.x, z - FOUNTAIN.z) < 20) return "the lawn";
+  if (hyp(x - FOUNTAIN.x, z - FOUNTAIN.z) < 20) return "the lawn";
   const known: Record<string, string> = { diner: "the diner", arena: "the arena", workshop: "the workshop", market: "the market", shelter: "the shelter" };
-  for (const d of DOORS) if (known[d.place.id] && Math.hypot(x - d.x, z - d.z) < 14) return known[d.place.id];
+  for (const d of DOORS) if (known[d.place.id] && hyp(x - d.x, z - d.z) < 14) return known[d.place.id];
   return "the path";
 }
 export const walkable = (x: number, z: number) => heightAt(x, z) > 0.12;
@@ -372,12 +378,12 @@ const pierRoot = (x: number, z: number) => { for (const p of [...PIERS, ...FERRY
 export const islandName = (x: number, z: number) => { const root = pierRoot(x, z); const id = root ? islandOf(root.x, root.z) : islandOf(x, z); return id === "harbour" ? "Kibble Harbour" : ISLANDS.find((i) => i.id === id)!.name; };
 
 // ------------------------------------------------------------------ boats
-const clearOfBridges = (x: number, z: number, m: number) => BRIDGES.every((s) => { const ex = s.b.x - s.a.x, ez = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * ex + (z - s.a.z) * ez) / (ex * ex + ez * ez)); return Math.hypot(x - s.a.x - ex * t, z - s.a.z - ez * t) > s.hw + m; });
+const clearOfBridges = (x: number, z: number, m: number) => BRIDGES.every((s) => { const ex = s.b.x - s.a.x, ez = s.b.z - s.a.z, t = clamp01(((x - s.a.x) * ex + (z - s.a.z) * ez) / (ex * ex + ez * ez)); return hyp(x - s.a.x - ex * t, z - s.a.z - ez * t) > s.hw + m; });
 const openWater = (x: number, z: number) => landSd(x, z) > 7 && clearOfBridges(x, z, 5);
 /** The loops boats sail, each one checked to stay in open water and away from every bridge. */
 export const BOAT_LOOPS = [{ x: 150, z: 165, r: 24 }, { x: 225, z: 125, r: 16 }, { x: -225, z: 5, r: 16 }, { x: 300, z: -110, r: 22 }, { x: 30, z: 215, r: 18 }, { x: -60, z: -150, r: 18 }, { x: 260, z: 200, r: 26 }, { x: -240, z: 160, r: 20 }].filter((l) => { for (let a = 0; a < 6.28; a += 0.2) if (!openWater(l.x + Math.cos(a) * l.r, l.z + Math.sin(a) * l.r)) return false; return true; });
 /** Boats tied up alongside the piers. */
 export const MOORINGS = PIERS.flatMap((s) => {
-  const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+  const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, len = hyp(dx, dz), ux = dx / len, uz = dz / len;
   return [[0.55, 1], [0.86, -1], [0.82, 1]].map(([t, side]) => ({ x: s.a.x + dx * t - uz * side * (s.hw + 2.1), z: s.a.z + dz * t + ux * side * (s.hw + 2.1), ry: Math.atan2(ux, uz) }));
 }).filter((m) => heightAt(m.x, m.z) <= 0.05 && landSd(m.x, m.z) > 1.5);
