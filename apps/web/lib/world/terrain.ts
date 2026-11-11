@@ -153,7 +153,7 @@ export function makeSea(look: Look) {
         g += near * vec2(vnoise(p * 0.9 + uT * 0.35) - 0.5, vnoise(p * 0.9 - uT * 0.3 + 17.0) - 0.5) * 0.16;
         g += near * vec2(vnoise(p * 2.7 - uT * 0.7 + 5.0) - 0.5, vnoise(p * 2.7 + uT * 0.6 + 31.0) - 0.5) * 0.08;
         vec3 N = normalize(vec3(-g.x, 1.0, -g.y)); vec3 V = normalize(cameraPosition - vW);
-        float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+        float fres = pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 4.0);
         float patchy = vnoise(p * 0.018 + uT * 0.01);
         vec3 c = mix(uShallow, uDeep * (0.82 + patchy * 0.36), smoothstep(0.0, 22.0, sd));
         c = mix(c, uShallow * 1.25, smoothstep(5.0, 0.2, sd) * 0.45);
@@ -180,7 +180,9 @@ export function makeSea(look: Look) {
       }`,
   });
   const geo = new THREE.PlaneGeometry(3600, 3600); geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false;
+  // drawn after the land: the sea lies under every island, and drawn first its whole dear shader ran for pixels the land
+  // then covered
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 1;
   return { mesh, uniforms, tick: (t: number) => { uniforms.uT.value = t; } };
 }
 
@@ -195,7 +197,9 @@ export function makeSky(look: Look) {
     fragmentShader: `uniform vec3 uZ, uH, uSun, uDir, uWarm; uniform float uGlow, uHaze; varying vec3 vD;
       void main(){ vec3 d = normalize(vD); float k = pow(clamp(d.y, 0.0, 1.0), 0.55); vec3 c = mix(uH, uZ, k);
         float s = max(dot(d, uDir), 0.0), low = 1.0 - smoothstep(-0.02, 0.3, d.y);
-        float side = dot(normalize(d.xz + vec2(1e-4)), normalize(uDir.xz + vec2(1e-4))) * 0.5 + 0.5;
+        // clamped: on the line of sky exactly towards or away from the sun, rounding puts this a hair outside 0..1, and a
+        // power of a negative number is not a number; one such pixel, smeared by the glow, blanked half the screen
+        float side = clamp(dot(normalize(d.xz + vec2(1e-4)), normalize(uDir.xz + vec2(1e-4))) * 0.5 + 0.5, 0.0, 1.0);
         // the haze: a milky band along the horizon, a little brighter on the sun's side
         c = mix(c, mix(uH, vec3(1.0), 0.4 + side * 0.2), pow(low, 2.4) * uHaze);
         // dawn and dusk: orange low on the sun's side, a dusty pink belt opposite, a warm wash across the lower sky
@@ -210,7 +214,7 @@ export function makeSky(look: Look) {
         #include <colorspace_fragment>
       }`,
   });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(1700, 32, 20), mat); dome.frustumCulled = false; dome.renderOrder = -1;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1700, 32, 20), mat); dome.frustumCulled = false; dome.renderOrder = 2; // last of the solid things: it sits at the far end of the picture, so only the pixels nothing else covered are shaded
   const group = new THREE.Group(); group.add(dome); group.userData.u = uniforms;
   if (look.stars > 0) {
     const r = rnd(5), n = 1400, p = new Float32Array(n * 3);

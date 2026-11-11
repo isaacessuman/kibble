@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { Pass, FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
@@ -24,6 +25,7 @@ import { clay, setClayLevel } from "./clay";
 import { BOOST, HANGARS, PLANE_PAINT, SEAT, eta, nearestHangar, parked, planeGeometry, setAuto, step as flyStep, takeOff, visit, type Flight, type Hangar } from "./plane";
 import type { LandmarkId } from "./campaign";
 import { roomSpots, type RoomLook, type RoomPlace } from "./rooms";
+import { modelSpecies as species, ownModel, townModel } from "./models";
 
 /* The 3D world: a third-person walk around Kibble Town. Raw three.js, everything but the pets made in code, all
    assets from this site. The React page around it (app/world) draws the buttons and panels; this file only says what
@@ -38,7 +40,7 @@ export type WorldApi = {
   setJoy: (x: number, y: number) => void; jump: () => void; setSprint: (on: boolean) => void; act: () => void;
   drawMap: (g: CanvasRenderingContext2D, w: number, h: number) => void; dispose: () => void; pose: (x: number, z: number, yaw: number, pitch: number, dist: number, heading?: number) => void;
   /** for /town?debug only: the scene and camera, to look at one thing up close */
-  peek: () => { scene: THREE.Scene; camera: THREE.PerspectiveCamera; passes: { bloom: { enabled: boolean }; ao: { enabled: boolean }; rays: { enabled: boolean } } };
+  peek: () => { scene: THREE.Scene; camera: THREE.PerspectiveCamera; passes: { bloom: { enabled: boolean }; ao: { enabled: boolean }; rays: { enabled: boolean } }; /** read the quality rung, or hold the town on one (for checking each by eye and by the clock) */ rung: (n?: number) => number };
   setObjective: (at: { x: number; z: number } | null) => void; setPickups: (spots: Array<{ x: number; z: number }>) => void; setLit: (ids: LandmarkId[]) => void; setEvening: (on: boolean, instant?: boolean) => void; setLamps: (on: boolean) => void; freeze: (on: boolean) => void; setVisitors: (list: WorldVisitor[]) => void;
   addPlayer: (p: WorldPlayer) => void; removePlayer: (id: string) => void; movePlayer: (id: string, x: number, z: number, heading: number, moving: boolean, air?: number | null) => void; setTalking: (ids: string[]) => void; playerSpot: (id: string) => { x: number; z: number } | null;
   teleport: (x: number, z: number) => void;
@@ -46,7 +48,7 @@ export type WorldApi = {
   destinations: (dockId: string) => Array<{ id: string; name: string }>; sail: (fromId: string, toId: string) => boolean;
   /** The seaplane: take off from this pier (flying it yourself, or to a pier on its own), steer to a pier mid-air or take back the stick, land at the nearest. */
   fly: (dockId: string, toId: string | null) => boolean; flyTo: (dockId: string | null) => void; land: () => void; airports: () => Array<{ id: string; name: string }>; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
-  stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; heading: number; moving: boolean };
+  stats: () => { fps: number; calls: number; tris: number; tier: number; /** the rung of the quality ladder (0 best), the picture's pixel ratio, and what a frame costs in ms */ rung: number; ratio: number; cost: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; heading: number; moving: boolean };
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
   /** Fireworks over a place in town (something just happened there on chain). */
@@ -74,7 +76,6 @@ export type WorldApi = {
 export type CelebrateAt = "arena" | "shelter" | "fountain" | "diner" | "market" | "workshop" | "trophy";
 type Opts = { look: Look; cast: WorldPet[]; me: WorldPet; phone: boolean; onState: (s: WorldState) => void; onAct: (p: Prompt) => void; onProgress: (n: number) => void; onPickup?: (left: number) => void; onLost?: () => void };
 
-const SPECIES = new Set(["blob", "bot", "cat", "frog", "owl", "pup"]);
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const dampAngle = (a: number, b: number, k: number, dt: number) => a + angle(b - a) * (1 - Math.exp(-k * dt));
@@ -114,27 +115,76 @@ const RAYS = {
       gl_FragColor = c; }`,
 };
 
-const VIGNETTE = {
-  uniforms: { tDiffuse: { value: null }, uAmt: { value: 0.28 } },
+/* The scene's picture copied into the buffers the effects work in, with one check on the way. A pixel that isn't a
+   number (one bad sum in a shader: the sky had one, on the line of sky straight towards the sun) or is brighter than
+   anything real would be smeared by the glow across half the screen and come out see-through, the page's dark blue
+   showing through the town. Here it is put out before any effect can touch it. */
+const GUARD = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uAmt; varying vec2 vUv;
-    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - 0.5; float v = smoothstep(0.32, 0.86, length(d)); c.rgb *= 1.0 - v * uAmt;
-      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = mix(vec3(l), c.rgb, 1.08); gl_FragColor = c; }`,
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; bool ok = abs(c.r) < 60000.0 && abs(c.g) < 60000.0 && abs(c.b) < 60000.0;
+      gl_FragColor = vec4(ok ? clamp(c, 0.0, 64.0) : vec3(0.0), 1.0); }`,
 };
+/* What glows. Only what is brighter than anything the sun does to a wall, eased in over a knee, and no pixel counts
+   for more than a cap: a glint on a glossy cap lights its own neighbourhood, it can't wash the whole picture milky
+   (which it did: three's own filter passes a glint at its full strength, and they run to hundreds). */
+const GLOW = `uniform sampler2D tDiffuse; uniform float luminosityThreshold, uKnee, uCap; varying vec2 vUv;
+  void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; float v = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float k = v > 1e-4 ? smoothstep(luminosityThreshold, luminosityThreshold + uKnee, v) * min(v, uCap) / v : 0.0;
+    gl_FragColor = vec4(c * k, 1.0); }`;
+/** The layer of flat things that face the camera (name tags, speech bubbles, glows, the scoreboard): drawn, but left
+    out of the soft shading, which took each for a solid slab and darkened the air under it. */
+const FLAT = 1;
+/** The layer of the town itself (land, sea, buildings, trees, boats). The camera and the sun's shadow camera stop looking
+    at it while you are inside a room, where none of it can be seen and all of it was still being drawn. */
+const OUT = 2;
 
 export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promise<WorldApi> {
   const { look, phone } = opts;
-  let tier = phone ? 0 : 2; // 2 full, 1 no bloom, 0 no shadows and a smaller picture
+  // every model is asked for now, together, and arrives while the town is being built (they used to be asked for one
+  // after another once it was, and the loading bar sat at 75% for as long as the connection took)
+  for (const u of new Set([ownModel(opts.me.species), ...opts.cast.map((p) => townModel(p.species))])) void loadModel(u).catch(() => undefined);
+  // What the picture costs, and what a machine that can't keep up gives up. A phone has one level and draws straight
+  // to the screen. A computer draws through the composer on every rung, so the colour grade, the glow and the
+  // vignette never change; going down the ladder it gives up, in this order: the soft shading and sun rays (the
+  // dearest thing for the least seen), then picture size, and last of all the shadows. The rung is chosen behind the
+  // loading screen by timing real frames (`settle`), so the town doesn't open one way and change a few seconds in;
+  // if it must step down later, what changes fades over a second.
+  const LADDER = [
+    { fx: true, shade: true, ratio: 1.75, mp: 4.5 }, { fx: true, shade: true, ratio: 1.35, mp: 3 },
+    { fx: false, shade: true, ratio: 1.5, mp: 3.2 }, { fx: false, shade: true, ratio: 1.2, mp: 2.2 }, { fx: false, shade: true, ratio: 1, mp: 1.6 },
+    { fx: false, shade: false, ratio: 1, mp: 1.6 }, { fx: false, shade: false, ratio: 0.8, mp: 1.1 },
+  ];
+  // What a frame may cost, timed with the graphics card made to finish (so the page's work and the card's laid end to
+  // end: more than the gap between frames, since in play the two overlap), and always a frame that draws the shadows
+  // (they are drawn every other frame, and it is the dearer frames that have to fit). Measured on a MacBook: frames
+  // timed under about 22 came 60 a second and evenly, at 24 to 28 they came unevenly, at 30 to 50 they came 30, at
+  // 60 they came 20. A rung fits at FITS; the shadows are only given up by a machine that can't hold about 40 a
+  // second with them.
+  const FITS = 21, KEEP_SHADOWS = 40;
+  let rung = 0, phoneRatio = 1.25;
   setClayLevel(phone ? 0 : 2); // the clay finish: colour only on a phone, the full surface on a computer
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  const pixelRatio = () => Math.min(window.devicePixelRatio || 1, tier === 2 ? 1.75 : tier === 1 ? 1.5 : 1.25);
+  // a computer's picture is smoothed in the scene's own buffer; smoothing the screen's too would be a second, wasted pass
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: phone, powerPreference: "high-performance" });
+  // the graphics context can be taken away while the town is still being built (a phone switching apps mid-load): the
+  // page is told at once and builds again, rather than lifting the loading screen onto an empty canvas
+  let gone = false; const lostEarly = (e: Event) => { e.preventDefault(); if (gone) return; gone = true; opts.onLost?.(); };
+  canvas.addEventListener("webglcontextlost", lostEarly);
+  // the picture's size: the screen's own density up to the rung's cap, and never more pixels than the rung allows (a
+  // 4K or 5K screen would otherwise draw several times a laptop's)
+  const pixelRatio = () => {
+    if (phone) return Math.min(window.devicePixelRatio || 1, phoneRatio);
+    const L = LADDER[rung], w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+    return Math.max(0.6, Math.min(window.devicePixelRatio || 1, L.ratio, Math.sqrt((L.mp * 1e6) / Math.max(1, w * h))));
+  };
   renderer.setPixelRatio(pixelRatio());
   renderer.info.autoReset = false;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = look.exposure;
-  renderer.shadowMap.enabled = tier > 0; renderer.shadowMap.type = THREE.PCFShadowMap; // the soft mode is gone from three.js; shadow.radius still softens these
+  renderer.shadowMap.enabled = !phone; renderer.shadowMap.autoUpdate = false; /* drawn when asked: every other frame, see `step` */ renderer.shadowMap.type = THREE.PCFShadowMap; // the soft mode is gone from three.js; shadow.radius still softens these
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(look.fog, look.fogD);
-  const camera = new THREE.PerspectiveCamera(52, 1, 0.3, 2600);
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.3, 2600); camera.layers.enable(FLAT); camera.layers.enable(OUT);
   // the light that fills every shadow comes from this world's own sky above and its warm ground below, not a studio
   const envScene = new THREE.Scene(); envScene.add(makeSky(look));
   { const g = new THREE.Mesh(new THREE.CircleGeometry(1500, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(look.grassA).lerp(new THREE.Color(look.sand), 0.45).multiplyScalar(0.55) })); g.rotation.x = -Math.PI / 2; g.position.y = -40; envScene.add(g); }
@@ -144,17 +194,22 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
 
   const hemi = new THREE.HemisphereLight(look.hemiSky, look.hemiGround, look.hemiI); scene.add(hemi);
   const sun = new THREE.DirectionalLight(look.sun, look.sunI), sunDir = new THREE.Vector3(...look.sunDir).normalize();
-  sun.castShadow = tier > 0; sun.shadow.mapSize.set(tier === 2 ? 4096 : 2048, tier === 2 ? 4096 : 2048); sun.shadow.radius = 3; const sc = sun.shadow.camera; sc.left = -62; sc.right = 62; sc.top = 62; sc.bottom = -62; sc.near = 10; sc.far = 320; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; scene.add(sun, sun.target);
+  sun.castShadow = !phone; sun.shadow.camera.layers.enable(OUT); sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3; const sc = sun.shadow.camera; sc.left = -62; sc.right = 62; sc.top = 62; sc.bottom = -62; sc.near = 10; sc.far = 320; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; scene.add(sun, sun.target);
 
-  const tick0 = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+  // a breath between the heavy steps, so the loading bar can move. In a tab nobody is looking at, animation frames
+  // never come: a timer stands in there, so a town opened in the background still loads
+  const outside = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => c.layers.set(OUT)); return o; };
+  /** inside a room the town is neither drawn nor made to cast shadows; back outside, it is again */
+  const showOutside = (on: boolean) => { if (on) { camera.layers.enable(OUT); sun.shadow.camera.layers.enable(OUT); } else { camera.layers.disable(OUT); sun.shadow.camera.layers.disable(OUT); } };
+  const tick0 = () => new Promise<void>((r) => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); window.setTimeout(go, document.hidden ? 0 : 150); });
   const sky = makeSky(look); scene.add(sky); await tick0(); opts.onProgress(0.2);
-  const sea = makeSea(look); scene.add(sea.mesh); await tick0(); opts.onProgress(0.35);
-  const ground = makeGround(look, { cell: phone ? 2.5 : 1.25, paint: phone ? 1024 : Math.min(4096, renderer.capabilities.maxTextureSize), aniso }); scene.add(ground); await tick0(); opts.onProgress(0.5);
-  const town = makeTown(look); scene.add(town); await tick0(); opts.onProgress(0.65);
-  const forest = makeForest(look, tier > 0); const lamps = makeLamps(look); const growth = makeGrowth(look, phone ? 0.35 : 1); scene.add(forest.group, lamps.group, growth.group); await tick0(); opts.onProgress(0.75);
-  const life = makeLife(look, phone); scene.add(life.group);
-  const clouds = makeClouds(look); scene.add(clouds.mesh);
-  const lowClouds = makeLowClouds(look, B, phone ? 9 : 16); scene.add(lowClouds.mesh);
+  const sea = makeSea(look); scene.add(outside(sea.mesh)); await tick0(); opts.onProgress(0.35);
+  const ground = makeGround(look, { cell: phone ? 2.5 : 1.25, paint: phone ? 1024 : Math.min(4096, renderer.capabilities.maxTextureSize), aniso }); scene.add(outside(ground)); await tick0(); opts.onProgress(0.5);
+  const town = makeTown(look); scene.add(outside(town)); await tick0(); opts.onProgress(0.65);
+  const forest = makeForest(look, !phone); const lamps = makeLamps(look); const growth = makeGrowth(look, phone ? 0.35 : 1); scene.add(outside(forest.group), outside(lamps.group), outside(growth.group)); await tick0(); opts.onProgress(0.75);
+  const life = makeLife(look, phone); scene.add(outside(life.group));
+  const clouds = makeClouds(look); scene.add(outside(clouds.mesh));
+  const lowClouds = makeLowClouds(look, B, phone ? 9 : 16); scene.add(outside(lowClouds.mesh));
   // inside a cloud: a white-out laid over the picture, thickest in the middle of one
   const mistMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(look.id === "lantern" ? 0x8a96bc : 0xf4f6fa), transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false });
   const mist = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), mistMat); mist.position.z = -0.9; mist.renderOrder = 999; mist.frustumCulled = false; mist.visible = false;
@@ -163,7 +218,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // ------------------------------------------------------------------ the ferry: a boat at every pier
   const boatParts = boatGeometry(), boatMats = { base: clay(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), { bump: 0.9, freq: 3 }), glow: town.userData.glow as THREE.Material, shiny: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.8 }) };
   type Ferry = { dock: Dock; boat: THREE.Group; x: number; z: number; ry: number; phase: number; away: null | { path: ReturnType<typeof smooth>; d: number } };
-  const ferries: Ferry[] = DOCKS.map((d, i) => { const boat = makeBoat(boatParts, boatMats, BOAT_PAINT[i % BOAT_PAINT.length], tier > 0); scene.add(boat); return { dock: d, boat, x: d.berth.x, z: d.berth.z, ry: d.berth.ry, phase: i * 1.3, away: null }; });
+  const ferries: Ferry[] = DOCKS.map((d, i) => { const boat = makeBoat(boatParts, boatMats, BOAT_PAINT[i % BOAT_PAINT.length], !phone); scene.add(outside(boat)); return { dock: d, boat, x: d.berth.x, z: d.berth.z, ry: d.berth.ry, phase: i * 1.3, away: null }; });
   const dropOf = (d: Dock) => ({ x: d.berth.x + Math.sin(d.berth.ry) * (BOAT_LEN + 0.8), z: d.berth.z + Math.cos(d.berth.ry) * (BOAT_LEN + 0.8) });
   // a soft wake behind a moving boat
   const wakeCv = document.createElement("canvas"); wakeCv.width = 64; wakeCv.height = 128; { const g = wakeCv.getContext("2d")!; g.filter = "blur(5px)"; const gr = g.createLinearGradient(0, 128, 0, 0); gr.addColorStop(0, "rgba(255,255,255,.9)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.strokeStyle = gr; g.lineWidth = 9; g.beginPath(); g.moveTo(26, 124); g.lineTo(6, 4); g.moveTo(38, 124); g.lineTo(58, 4); g.stroke(); }
@@ -181,7 +236,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     return { group, prop, disc, paint: paintMat };
   };
   type Plane = { home: Hangar; at: Hangar; f: Flight; group: THREE.Group; prop: THREE.Mesh; disc: THREE.Mesh; busy: boolean; back: number; phase: number };
-  const planes: Plane[] = HANGARS.map((h, i) => { const p = makePlane(PLANE_PAINT[(i * 3) % PLANE_PAINT.length], tier > 0); scene.add(p.group); return { home: h, at: h, f: parked(h), ...p, busy: false, back: 0, phase: i * 1.9 }; });
+  const planes: Plane[] = HANGARS.map((h, i) => { const p = makePlane(PLANE_PAINT[(i * 3) % PLANE_PAINT.length], !phone); scene.add(outside(p.group)); return { home: h, at: h, f: parked(h), ...p, busy: false, back: 0, phase: i * 1.9 }; });
   const planeOf = (dockId: string) => planes.find((p) => p.home.dock.id === dockId);
   /** Where a plane lands at a pier: its own place if it lives there or the pier's plane is out, else the guest place beside it. */
   const landingAt = (h: Hangar, p: Plane) => { const own = planeOf(h.dock.id); return own && own !== p && own.at === own.home && own.f.stage === "park" ? visit(h) : h; };
@@ -208,12 +263,48 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
   const moving: THREE.Object3D[] = [];
   /** The fitted pet with its outfit on, in the model's own units, so the pieces land where the pet's home page puts them. */
+  /* An accessory as few draws as it has kinds of surface. A crown is some ninety little pieces of one gold: drawn piece
+     by piece it was ninety draws in the picture, ninety more in the shadows and ninety more for the soft shading, for
+     every pet wearing one (the player's own pet was half of everything the town drew). The pieces of one surface
+     become one shape. Pieces that move by themselves (a bobbing halo, twinkling stars) are left as they are. */
+  const flatten = (it: THREE.Object3D) => {
+    it.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(it.matrixWorld).invert(), rel = new THREE.Matrix4();
+    const kinds = new Map<string, { mat: THREE.Material; from: THREE.Mesh[] }>();
+    const still = (o: THREE.Object3D) => { for (let q: THREE.Object3D | null = o; q && q !== it; q = q.parent) if (q.userData.anim || !q.visible) return false; return true; };
+    it.traverse((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.SkinnedMesh).isSkinnedMesh || Array.isArray(m.material) || !still(m)) return;
+      const t = m.material as THREE.MeshPhysicalMaterial;
+      const key = [t.type, t.color?.getHex(), t.roughness, t.metalness, t.clearcoat, t.clearcoatRoughness, t.sheen, t.sheenRoughness, t.sheenColor?.getHex(), t.emissive?.getHex(), t.emissiveIntensity, t.side, t.transparent, t.opacity, t.map?.uuid, t.flatShading, t.depthWrite, t.toneMapped, t.blending, m.renderOrder, m.receiveShadow].join("|");
+      const k = kinds.get(key); if (k) k.from.push(m); else kinds.set(key, { mat: t, from: [m] });
+    });
+    for (const { mat, from } of kinds.values()) {
+      if (from.length < 2) continue;
+      // what every piece carries (a piece without texture coordinates can't be joined to one with them, so those are dropped)
+      const shared = ["position", "normal", "uv"].filter((a) => from.every((m) => m.geometry.getAttribute(a))); if (!shared.includes("position")) continue;
+      const geos = from.map((m) => {
+        const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const a of Object.keys(g.attributes)) if (!shared.includes(a)) g.deleteAttribute(a);
+        g.morphAttributes = {}; rel.multiplyMatrices(inv, m.matrixWorld); g.applyMatrix4(rel);
+        // a mirrored piece (the left of a pair) comes out inside out once its mirror is baked in: turn its triangles back
+        if (rel.determinant() < 0) for (const a of Object.values(g.attributes)) { const arr = a.array as unknown as number[], n = a.itemSize; for (let i = 0; i + 3 * n <= arr.length; i += 3 * n) for (let c = 0; c < n; c++) { const x = arr[i + n + c]; arr[i + n + c] = arr[i + 2 * n + c]; arr[i + 2 * n + c] = x; } }
+        return g;
+      });
+      const one = mergeGeometries(geos, false); for (const g of geos) g.dispose();
+      if (!one) continue; // pieces that can't be joined after all stay as they were
+      if (!shared.includes("normal")) one.computeVertexNormals();
+      const mesh = new THREE.Mesh(one, mat); mesh.castShadow = from[0].castShadow; mesh.receiveShadow = from[0].receiveShadow; mesh.renderOrder = from[0].renderOrder; mesh.userData.joined = true;
+      for (const m of from) m.parent?.remove(m);
+      it.add(mesh);
+    }
+    return it;
+  };
   const wearing = (model: THREE.Object3D, p: WorldPet, height: number, items: boolean, animate: boolean) => {
     const g = new THREE.Group(); g.add(model); fit(g, height);
     if (items) for (const sku of wearOf(p)) {
       const it = buildItem(p.species, sku); if (!it) continue;
-      it.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = tier > 0; if (animate && o.userData.anim) moving.push(o); });
-      g.add(it);
+      it.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = !phone; if (animate && o.userData.anim) moving.push(o); });
+      g.add(flatten(it));
     }
     return g;
   };
@@ -223,12 +314,11 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       const old = m.material as THREE.MeshStandardMaterial;
       const mat = full ? new THREE.MeshPhysicalMaterial({ map: old.map, roughness: 0.46, clearcoat: 0.32, clearcoatRoughness: 0.28, sheen: 0.25, sheenRoughness: 0.7, sheenColor: new THREE.Color(0xffffff) }) : new THREE.MeshStandardMaterial({ map: old.map, roughness: 0.5 });
       if (mat.map) { mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.anisotropy = 4; }
-      tinted(mat, p.species, p.palette); m.material = mat; m.castShadow = tier > 0;
+      tinted(mat, p.species, p.palette); m.material = mat; m.castShadow = !phone;
     });
   };
-  const species = (s: string) => (SPECIES.has(s) ? s : "pup");
 
-  const meModel = await loadModel(`/pets/3d/${species(opts.me.species)}.glb`); opts.onProgress(0.88);
+  const meModel = await loadModel(ownModel(opts.me.species)); opts.onProgress(0.88);
   const meP = { ...opts.me, species: species(opts.me.species) };
   dress(meModel, meP, !phone);
   const me = makeBody(wearing(meModel, meP, 1.9, true, !phone), SPAWN.x, SPAWN.z); me.heading = Math.PI; me.root.rotation.order = "YXZ";
@@ -264,7 +354,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     const w = Math.min(304, g.measureText(text).width + 36); g.fillStyle = "rgba(20,24,44,.72)"; g.beginPath(); g.roundRect(160 - w / 2, 8, w, 56, 26); g.fill();
     g.fillStyle = "#fff"; g.fillText(text, 160, 38, 280);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, color: 0xa8a8a8, transparent: true, depthWrite: false, fog: false })); s.scale.set(3.4, 0.765, 1); s.position.y = 2.75;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, color: 0xa8a8a8, transparent: true, depthWrite: false, fog: false })); s.scale.set(3.4, 0.765, 1); s.position.y = 2.75; s.layers.set(FLAT);
     return s;
   };
 
@@ -279,7 +369,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const glowCv = document.createElement("canvas"); glowCv.width = glowCv.height = 128; { const g = glowCv.getContext("2d")!, r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.3, "rgba(255,255,255,.4)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }
   const glowTex = new THREE.CanvasTexture(glowCv);
   // the show for what happens on chain: fireworks, and the board over the arena (lib/world/show.ts)
-  const fireworks = makeFireworks(scene, glowTex, phone), board = makeBoard();
+  const fireworks = makeFireworks(scene, glowTex, phone), board = makeBoard(); board.sprite.layers.set(FLAT);
   const arenaBox = BOXES.find((b) => b.place === "arena")!, ARENA_C = { x: (arenaBox.x0 + arenaBox.x1) / 2, z: (arenaBox.z0 + arenaBox.z1) / 2 }, ARENA_FLOOR = TOWN_Y + 0.8;
   board.sprite.position.set(ARENA_C.x, TOWN_Y + 20, ARENA_C.z); scene.add(board.sprite);
   let duelPets: string | null = null;
@@ -318,7 +408,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     g.beginPath(); g.roundRect(6, 6, BW - 12, H - 30, 30); g.moveTo(BW / 2 - 18, H - 25); g.lineTo(BW / 2, H - 4); g.lineTo(BW / 2 + 18, H - 25); g.fill(); g.stroke();
     g.fillStyle = "#1f1a2e"; lines.forEach((l, i) => g.fillText(l, BW / 2, 30 + i * 42 + 14, BW - 40));
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false, fog: false })); sp.renderOrder = 6;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false, fog: false })); sp.renderOrder = 6; sp.layers.set(FLAT);
     const w = (phone ? 2.7 : 3.6) * (BW / W); sp.scale.set(w, w * (H / BW), 1); sp.center.set(0.5, 0); sp.position.y = 3.15;
     return sp;
   };
@@ -424,7 +514,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   let photo: { x: number; y: number; z: number } | null = null;
   const MOVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"];
   const placeAt = (at: CelebrateAt) => { if (at === "fountain") return FOUNTAIN; const b = BOXES.find((x) => x.place === at); return b ? { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 } : FOUNTAIN; };
-  const halo = (color: number, size: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); s.scale.setScalar(size); return s; };
+  const halo = (color: number, size: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); s.scale.setScalar(size); s.layers.set(FLAT); return s; };
   // the column of light over wherever the story wants you next
   const beamCv = document.createElement("canvas"); beamCv.width = 4; beamCv.height = 128; { const g = beamCv.getContext("2d")!, r = g.createLinearGradient(0, 0, 0, 128); r.addColorStop(0, "rgba(255,255,255,0)"); r.addColorStop(1, "rgba(255,255,255,.75)"); g.fillStyle = r; g.fillRect(0, 0, 4, 128); }
   const beamTex = new THREE.CanvasTexture(beamCv), beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: 0xffd98f, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
@@ -460,45 +550,74 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     sun.intensity = THREE.MathUtils.lerp(look.sunI, night.sunI, k); hemi.intensity = THREE.MathUtils.lerp(look.hemiI, night.hemiI, k); scene.environmentIntensity = THREE.MathUtils.lerp(look.env, night.env, k);
     // nightfall passes through a dusk: the horizon warms on the way down, then cools to the night's blue
     skyGlow.value = glow0 * (1 - eve) + Math.sin(Math.min(1, eve) * Math.PI) * 0.85;
-    renderer.toneMappingExposure = THREE.MathUtils.lerp(look.exposure, night.exposure, k); glowMat.color.setScalar(0.5 + THREE.MathUtils.lerp(look.glow, night.glow, k) * 0.85); bloom.strength = bloomOf(THREE.MathUtils.lerp(look.glow, night.glow, k));
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(look.exposure, night.exposure, k); glowMat.color.setScalar(0.5 + THREE.MathUtils.lerp(look.glow, night.glow, k) * 0.85); glowFor(THREE.MathUtils.lerp(look.glow, night.glow, k));
   };
 
   // ------------------------------------------------------------------ the picture
   const size = new THREE.Vector2();
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+  // The scene is drawn once into its own smoothed (4x) buffer, then copied into the composer's plain ones, where every
+  // effect works. (Each effect used to write into a smoothed buffer of its own, which then had to be smoothed down
+  // again: five full-screen passes of waste a frame, the dearest thing in the picture on a dense screen.)
+  const sceneRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
   const composer = new EffectComposer(renderer, target);
-  // bloom only for what really shines (lamps, lit windows, the sun on the water), not every sunlit white wall, so the town
-  // looks the same with it as without it when a slower machine turns it off a few seconds in
+  const guard = new FullScreenQuad(new THREE.ShaderMaterial(GUARD)), guardU = (guard.material as THREE.ShaderMaterial).uniforms;
+  const scenePass = new Pass(); scenePass.needsSwap = false;
+  scenePass.render = (r: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) => { r.setRenderTarget(sceneRT); r.render(scene, camera); guardU.tDiffuse.value = sceneRT.texture; r.setRenderTarget(read); guard.render(r); };
+  composer.addPass(scenePass);
+  // the glow: lamps and lit windows by night, a glint on the water by day (GLOW). It is on at every rung, so the
+  // picture is as bright on a slow computer as on a fast one, and doesn't change when one steps down.
   const bloomOf = (glow: number) => 0.04 + glow * 0.22;
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), bloomOf(look.glow), 0.6, 1.55);
-  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), bloomOf(look.glow), 0.35, 6);
+  const knee = { value: 4 }, cap = { value: 1.5 };
+  Object.assign(bloom.highPassUniforms, { uKnee: knee, uCap: cap }); bloom.materialHighPassFilter.fragmentShader = GLOW; bloom.materialHighPassFilter.needsUpdate = true;
+  // By day only the hottest glints glow (the sun on the water, on gold), and gently: the glossy clay finish puts whole
+  // sunlit treetops and the fountain's bowl several times brighter than white, and letting those glow is what washed
+  // the picture out. As night falls the lamps and windows, far dimmer than a glint, join in.
+  const glowFor = (g: number) => { const n = THREE.MathUtils.smoothstep((g - 0.7) / 0.9, 0, 0.6); bloom.strength = bloomOf(g); bloom.threshold = THREE.MathUtils.lerp(6, 1.3, n); knee.value = THREE.MathUtils.lerp(4, 0.5, n); cap.value = THREE.MathUtils.lerp(1.5, 2, n); };
+  glowFor(look.glow);
   // ambient occlusion: the soft dark where things meet, under eaves, between stones, round a pet's feet; computers only
   const ao = new GTAOPass(scene, camera, 4, 4);
   ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.6, thickness: 2.2, scale: 1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
-  ao.blendIntensity = 0.85; ao.enabled = tier === 2;
-  // the shading pass draws its own picture of the scene's shapes: see-through things (clouds, mist, smoke) would cast dark
-  // smudges in it as if they were solid, so they're left out of it
+  ao.blendIntensity = 0.85; ao.enabled = !phone;
+  // the shading pass draws its own picture of the scene's shapes: see-through things (clouds, mist, smoke) and flat ones
+  // that face the camera (name tags, bubbles: FLAT) would cast dark smudges in it as if solid, so they're left out of it
   { const see = [clouds.mesh, lowClouds.mesh, mist, puffMesh], draw = ao.render.bind(ao);
-    ao.render = (...a: Parameters<typeof ao.render>) => { const was = see.map((m) => m.visible); for (const m of see) m.visible = false; draw(...a); see.forEach((m, i) => (m.visible = was[i])); }; }
-  const rays = new ShaderPass(RAYS); rays.enabled = tier === 2;
-  composer.addPass(ao); composer.addPass(bloom); composer.addPass(rays); composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(VIGNETTE));
+    ao.render = (...a: Parameters<typeof ao.render>) => { const was = see.map((m) => m.visible); for (const m of see) m.visible = false; camera.layers.disable(FLAT); draw(...a); camera.layers.enable(FLAT); see.forEach((m, i) => (m.visible = was[i])); }; }
+  const rays = new ShaderPass(RAYS); rays.enabled = !phone;
+  // the last pass: the grade for the screen (tone mapping and colour space, three's own), then the vignette and a touch
+  // of colour in the same pass (they were a pass of their own), and every pixel opaque whatever came before
+  const out = new OutputPass();
+  { const m = out.material as THREE.RawShaderMaterial, end = m.fragmentShader.lastIndexOf("}");
+    m.fragmentShader = `${m.fragmentShader.slice(0, end).replace("uniform sampler2D tDiffuse;", "uniform sampler2D tDiffuse; uniform float uAmt;")}
+      vec2 vd = vUv - 0.5; float vv = smoothstep(0.32, 0.86, length(vd)); gl_FragColor.rgb *= 1.0 - vv * uAmt;
+      float vl = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = mix(vec3(vl), gl_FragColor.rgb, 1.08); gl_FragColor.a = 1.0; }`;
+    m.uniforms.uAmt = { value: 0.28 }; m.needsUpdate = true; }
+  composer.addPass(ao); composer.addPass(bloom); composer.addPass(rays); composer.addPass(out);
   const raysU = rays.uniforms as typeof RAYS.uniforms, sunScreen = new THREE.Vector3(), camFwd = new THREE.Vector3();
   const raysMax = look.stars > 0 ? 0.35 : look.id === "golden" ? 1.25 : 0.9;
   let baseFov = 52, chaseCam = false; // chaseCam: the flight camera is easing its own field of view
   const resize = () => {
-    const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
-    renderer.setPixelRatio(pixelRatio()); renderer.setSize(w, h, false); composer.setPixelRatio(pixelRatio()); composer.setSize(w, h);
-    ao.setSize(Math.round(w * pixelRatio() * 0.5), Math.round(h * pixelRatio() * 0.5)); // the shading is soft anyway: half the pixels
+    const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight, pr = pixelRatio();
+    renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+    if (!phone) {
+      const W = Math.max(1, Math.round(w * pr)), H = Math.max(1, Math.round(h * pr));
+      sceneRT.setSize(W, H); composer.setPixelRatio(pr); composer.setSize(w, h);
+      ao.setSize(Math.round(W * 0.5), Math.round(H * 0.5)); // the shading is soft anyway: half the pixels
+      bloom.setSize(Math.round(W * 0.5), Math.round(H * 0.5)); // and the glow softer still: it works from a quarter
+    }
     camera.aspect = w / h; baseFov = w < h ? 66 : 52; if (!chaseCam) camera.fov = baseFov; camera.updateProjectionMatrix(); renderer.getDrawingBufferSize(size);
   };
   resize();
-  const ro = new ResizeObserver(resize); ro.observe(canvas);
+  // changing the canvas's size empties it: after the window changes it is drawn again at once, not left blank a frame
+  let running = false;
+  const ro = new ResizeObserver(() => { resize(); if (running && alive) paint(0); }); ro.observe(canvas);
   // the browser can take the graphics context away (a laptop waking, a phone back from another app, the graphics card
   // resetting, too many 3D pages open): the canvas then shows nothing, only the blue behind it, and never comes back by
   // itself. The page builds the town again on a fresh canvas, where you stood.
-  const lost = (e: Event) => { e.preventDefault(); if (!alive) return; alive = false; cancelAnimationFrame(raf); opts.onLost?.(); };
-  canvas.addEventListener("webglcontextlost", lost);
+  const lost = (e: Event) => { e.preventDefault(); if (!alive || gone) return; gone = true; alive = false; cancelAnimationFrame(raf); opts.onLost?.(); };
+  canvas.removeEventListener("webglcontextlost", lostEarly); canvas.addEventListener("webglcontextlost", lost);
 
   // ------------------------------------------------------------------ input
   const keys = new Set<string>();
@@ -533,7 +652,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let clock = 0, last = performance.now(), raf = 0, alive = true, vy = 0, grounded = true, speedNow = 0, vx = 0, vz = 0, leanNow = 0, landed = 0, frozen = false;
   let lastState = "", promptNow: Prompt | null = null;
-  let fpsT = 0, fpsN = 0, fps = 60, slow = 0, calmFrom = 6; // the first seconds, and those after a jump, are new shaders and new patches: not a slow machine
+  let fps = 60, calmFrom = 6; // the first seconds, and those after a jump, are new shaders and new patches: not a slow machine
 
   // ------------------------------------------------------------------ riding the ferry
   type Ride = { ferry: Ferry; to: Dock; path: ReturnType<typeof smooth>; d: number; speed: number; stage: "board" | "sail" | "land"; t: number; from: { x: number; z: number; y: number } };
@@ -845,10 +964,29 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p, sailing, flying, inArena, inRoom: room?.place ?? null }); }
   };
 
-  const frame = (now: number) => {
-    if (!alive) return;
-    raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
+  const paint = (dt: number) => { renderer.info.reset(); if (phone) renderer.render(scene, camera); else composer.render(dt); };
+  // what the rung asks for arrives over a second or so, never in one frame: `mix` is where each fading thing is now
+  const mix = { fx: phone ? 0 : 1, shade: 1 };
+  let shadowsOn = !phone, shadowDue = true, frameNo = 0;
+  const fadeStep = (dt: number) => {
+    if (phone) return;
+    const L = LADDER[rung], to = (v: number, want: number) => (v < want ? Math.min(want, v + dt / 1.2) : Math.max(want, v - dt / 1.2));
+    mix.fx = to(mix.fx, L.fx ? 1 : 0); mix.shade = to(mix.shade, L.shade ? 1 : 0);
+    ao.enabled = rays.enabled = mix.fx > 0.002; ao.blendIntensity = 0.85 * mix.fx;
+    sun.shadow.intensity = mix.shade; shadowsOn = mix.shade > 0.002;
+  };
+  // a new rung: the sizes change at once (always before a frame is drawn, so the emptied canvas is never shown), the
+  // effects fade (or change at once, behind the loading screen)
+  const applyLevel = (instant: boolean) => {
+    const L = LADDER[rung], want = L.fx ? 4096 : 2048;
+    if (L.shade && sun.shadow.mapSize.x !== want) { sun.shadow.mapSize.set(want, want); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    if (L.shade) shadowDue = true;
+    resize();
+    if (instant) { mix.fx = L.fx ? 1 : 0; mix.shade = L.shade ? 1 : 0; fadeStep(0); }
+  };
+  // one frame of the town: everything moves on by dt, then it is drawn
+  const step = (dt: number) => {
+    clock += dt;
     if (ride || flight) { wantJump = false; if (ride) stepRide(dt); else stepFlight(dt); } else if (!frozen && !photo) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
     stepFerries(dt); stepPlanes(dt); me.blob.visible = !ride && !flight && !(room && camera.aspect < 1);
     stepNpcs(dt);
@@ -885,20 +1023,83 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       sunScreen.copy(camera.position).addScaledVector(sunDir, 1000).project(camera);
       const off = Math.max(Math.abs(sunScreen.x), Math.abs(sunScreen.y));
       raysU.uSun.value.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5); raysU.uAspect.value = camera.aspect;
-      raysU.uOn.value = raysMax * THREE.MathUtils.smoothstep(facing, 0.05, 0.45) * (1 - THREE.MathUtils.smoothstep(off, 1.1, 1.8)) * (1 - misty);
+      raysU.uOn.value = raysMax * THREE.MathUtils.smoothstep(facing, 0.05, 0.45) * (1 - THREE.MathUtils.smoothstep(off, 1.1, 1.8)) * (1 - misty) * mix.fx;
     }
     if (!reduced) { life.tick(clock, me.x, me.z, airborne()); for (const s of spin) s.rotation.z = clock * 0.5; }
     if (Math.floor(clock * 4) !== Math.floor((clock - dt) * 4)) stream();
     if (Math.floor(clock * 8) !== Math.floor((clock - dt) * 8)) updatePrompt();
-    renderer.info.reset();
-    if (tier >= 1) composer.render(dt); else renderer.render(scene, camera);
-    // a slow machine gives up the expensive things one by one
-    fpsN++; fpsT += dt;
-    if (fpsT > 1) {
-      fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
-      slow = fps < 26 && clock > calmFrom ? slow + 1 : 0; // under 26, so a screen capped at 30 Hz isn't taken for a slow machine
-      if (slow >= 3 && tier > 0) { tier--; slow = 0; if (tier === 1) { bloom.enabled = false; ao.enabled = false; rays.enabled = false; } if (tier === 0) { renderer.shadowMap.enabled = false; sun.castShadow = false; sun.shadow.map?.dispose(); sun.shadow.map = null; scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); } resize(); }
+    fadeStep(dt);
+    // the shadows are drawn every other frame: the sun doesn't move, and at half the rate nobody sees a pet's shadow
+    // lag. (The soft shading draws the scene a second time, and used to draw the shadows a second time with it.)
+    if (shadowsOn && (shadowDue || frameNo % 2 === 0)) { renderer.shadowMap.needsUpdate = true; shadowDue = false; }
+    frameNo++;
+    paint(dt);
+  };
+  const gl = renderer.getContext(), px1 = new Uint8Array(4);
+  // reading one pixel back makes the graphics card finish what it was given, so the clock stops on the truth (the call
+  // named "finish" is only a nudge in Chrome)
+  const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1);
+  const timed = (dt: number) => { shadowDue = true; const t = performance.now(); step(dt); sync(); return performance.now() - t; };
+  // Keeping up, once the town is open. Counted in real time, a second at a go (the engine's own clock never admits to
+  // fewer than 20 frames a second, which hid a machine doing 9). One frame a second is also timed for what it costs,
+  // so a screen that is only capped (30 a second on battery saver) isn't taken for a slow machine. Three bad seconds
+  // running and the town steps down a rung: before the next frame is drawn, never after one (that showed an emptied
+  // canvas, the page's blue, for a frame or far longer). With room to spare for a good while it steps back up, once.
+  let winT = 0, winN = 0, slowFor = 0, easyFor = 0, cost = 0, probe = false, sinceProbe = 0, shiftRung = 0, wentUp = -1e9, noUp = false, held = false; // held: /town?debug has pinned the rung
+  const watch = (real: number) => {
+    if (real > 250 || document.hidden) { winT = 0; winN = 0; slowFor = 0; easyFor = 0; return; } // a stall or a tab switch is not a slow machine
+    winN++; winT += real; if (winT < 1000) return;
+    fps = (winN * 1000) / winT; winT = 0; winN = 0;
+    // timing a frame holds it up a little, so it is only done when it can change something: every second while frames
+    // are slow, every fourth while they are fine and there is a better rung to go back to, otherwise never
+    probe = fps < 45 || (!phone && !noUp && !held && rung > 0 && ++sinceProbe >= 4); if (probe) sinceProbe = 0;
+    if (held || clock < calmFrom) { slowFor = 0; easyFor = 0; return; }
+    const lastShaded = !phone && LADDER[rung].shade && rung < LADDER.length - 1 && !LADDER[rung + 1].shade;
+    const behind = fps < 24 || (fps < (lastShaded ? 38 : 45) && cost > 16); // slow frames that cost little: the screen is capped (battery saver), not the machine
+    slowFor = behind ? slowFor + 1 : 0; easyFor = !phone && fps > 56 && cost > 0 && cost < FITS * 0.5 ? easyFor + 1 : 0;
+    if (slowFor >= 3 && (phone ? phoneRatio > 1 : rung < LADDER.length - 1)) { slowFor = 0; shiftRung = 1; calmFrom = clock + 5; if (clock - wentUp < 30) noUp = true; }
+    else if (easyFor >= 8 && rung > 0 && !noUp) { easyFor = 0; shiftRung = -1; wentUp = clock; calmFrom = clock + 5; }
+  };
+  const frame = (now: number) => {
+    if (!alive) return;
+    raf = requestAnimationFrame(frame);
+    const real = now - last, dt = Math.min(0.05, real / 1000); last = now;
+    if (shiftRung) { if (phone) { phoneRatio = 1; resize(); } else { rung += shiftRung; applyLevel(false); remember(); } shiftRung = 0; }
+    if (probe) { probe = false; sync(); const c = timed(dt); cost = cost ? cost * 0.5 + c * 0.5 : c; } else step(dt);
+    watch(real);
+  };
+  // Behind the loading screen: the town is drawn for real, so every shader and texture is on the graphics card before
+  // anyone looks (the first frames are the slow ones), and then the best rung this machine holds is found by timing a
+  // few frames at each. (Watching the pace of frames behind the loading screen doesn't work: a covered canvas runs
+  // freely, and a machine doing 20 a second in play looked fine.) So the town doesn't open one way and change a few
+  // seconds in, and doesn't open in a stutter.
+  // the rung found is remembered for this screen, so the next visit starts on it and only checks it (the first visit
+  // walks down the ladder, most of a second on a slow machine)
+  const RUNG_KEY = "kibble.town.rung", screenOf = () => `${canvas.clientWidth}x${canvas.clientHeight}@${window.devicePixelRatio}`;
+  const remember = () => { if (!phone && !held) try { localStorage.setItem(RUNG_KEY, JSON.stringify({ rung, screen: screenOf(), at: Date.now() })); } catch { /* no storage: found afresh next time */ } };
+  const settle = async () => {
+    let known = false;
+    if (!phone) try { const v = JSON.parse(localStorage.getItem(RUNG_KEY) ?? "null") as { rung?: number; screen?: string; at?: number } | null; if (v && v.screen === screenOf() && Date.now() - (v.at ?? 0) < 14 * 86_400_000 && Number.isInteger(v.rung) && v.rung! > 0 && v.rung! < LADDER.length) { rung = v.rung!; known = true; applyLevel(true); } } catch { /* nothing remembered */ }
+    // if nobody is looking yet (opened in a background tab), wait for them: nothing is drawn or timed fairly there
+    if (document.hidden) await new Promise<void>((r) => { const on = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", on); r(); } }; document.addEventListener("visibilitychange", on); });
+    // warm: frames until they stop getting quicker (new shaders, textures and the first shadow map are first-frame work)
+    let was = Infinity; for (let i = 0; i < 8 && alive; i++) { const c = timed(1 / 60); await tick0(); if (i >= 2 && c > was * 0.8) break; was = c; }
+    if (phone || !alive) return;
+    // what a frame costs at this rung: six timed, the first two (new buffers) set aside, the middle of the rest
+    const weigh = async () => { const xs: number[] = []; for (let i = 0; i < 6 && alive; i++) { xs.push(timed(1 / 60)); await tick0(); } const ys = xs.slice(2).sort((x, y) => x - y); return ((ys[1] ?? 0) + (ys[2] ?? ys[1] ?? 0)) / 2; };
+    const began = performance.now(); let c = await weigh();
+    while (alive && rung < LADDER.length - 1 && performance.now() - began < 3000) {
+      const here = LADDER[rung], lastShaded = here.shade && !LADDER[rung + 1].shade;
+      if (c <= (lastShaded ? KEEP_SHADOWS : FITS)) break;
+      // far off, more than one rung goes at once (but never the shadows in a jump)
+      const before = pixelRatio(), to = Math.min(rung + (c > FITS * 2.6 ? 3 : c > FITS * 1.7 ? 2 : 1), here.shade ? LADDER.findIndex((l) => !l.shade) - 1 : LADDER.length - 1);
+      rung = Math.max(rung + 1, to); const now = LADDER[rung]; applyLevel(true);
+      if (now.fx === here.fx && now.shade === here.shade && Math.abs(pixelRatio() - before) < 0.02) continue; // the same picture on this screen: not timed twice
+      c = await weigh();
     }
+    // remembered from last time and now with plenty to spare: one rung better is tried, and kept if it fits
+    if (alive && known && rung > 0 && c < FITS * 0.6) { rung--; applyLevel(true); const up = await weigh(); if (up > FITS) { rung++; applyLevel(true); } else c = up; }
+    cost = c; remember();
   };
 
   const boardOut = () => { board.sprite.position.set(ARENA_C.x, TOWN_Y + 20, ARENA_C.z); board.sprite.scale.set(19, 19 * 0.625, 1); };
@@ -918,7 +1119,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   /** out of a room by its place's door, facing the town, the camera behind */
   const leaveRoom = () => {
     if (!room) return;
-    const d = room.door; room = null; roomG.visible = false; clearRoomPets(); keys.clear();
+    const d = room.door; room = null; roomG.visible = false; showOutside(true); clearRoomPets(); keys.clear();
     me.x = d.x; me.z = d.z; me.y = heightAt(d.x, d.z); me.heading = d.h; vx = vz = vy = speedNow = 0; grounded = true;
     cam.yaw = d.h + Math.PI; cam.pitch = 0.32; cam.dist = 7; cam.tx = d.x; cam.tz = d.z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
     updatePrompt(); stream();
@@ -933,7 +1134,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       const out = pushOut(door.x + (ox / l) * 2.5, door.z + (oz / l) * 2.5);
       if (room) clearRoomPets();
       room = { place, look, door: { x: out.x, z: out.z, h: Math.atan2(ox, oz) } };
-      buildRoom(); roomG.visible = true; drawSign(look);
+      buildRoom(); roomG.visible = true; showOutside(false); drawSign(look);
       tint(roomM.floor, look.floor, 0.16); tint(roomM.wall, look.wall, 0.3); tint(roomM.trim, look.trim, 0.25); tint(roomM.ceil, look.wall, 0.2);
       dressRoom(look, [], []); keys.clear();
       const x = ROOM_C.x, z = ROOM_C.z + 4.6;
@@ -1035,9 +1236,9 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       });
       fireworks.dispose(); board.dispose(); free(scene); free(envScene);
       for (const pass of composer.passes) (pass as { dispose?: () => void }).dispose?.();
-      composer.dispose(); target.dispose(); env.dispose(); renderer.dispose(); renderer.forceContextLoss();
+      composer.dispose(); target.dispose(); sceneRT.dispose(); guard.dispose(); (guard.material as THREE.Material).dispose(); env.dispose(); renderer.dispose(); renderer.forceContextLoss();
     },
-    peek: () => ({ scene, camera, passes: { bloom, ao, rays } }),
+    peek: () => ({ scene, camera, passes: { bloom, ao, rays }, rung: (n) => { if (n !== undefined && !phone) { rung = THREE.MathUtils.clamp(Math.round(n), 0, LADDER.length - 1); held = true; applyLevel(true); } return rung; } }),
     photo: (on) => {
       if (on && (ride || flight || inArena || room)) return false;
       if (on && !photo) { photo = { x: me.x, y: me.y + 1.5, z: me.z }; cam.dist = Math.max(cam.dist, 9); cam.lastDrag = clock + 9999; keys.clear(); }
@@ -1048,7 +1249,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     photoAim: (x, y, z, yaw, pitch, dist) => { photo = { x, y, z }; cam.yaw = yaw; cam.pitch = pitch; cam.dist = cam.actual = dist; },
     snap: () => new Promise((res) => {
       // drawn again now and read straight away, before the browser clears the canvas
-      if (tier >= 1) composer.render(0); else renderer.render(scene, camera);
+      paint(0);
       canvas.toBlob((b) => res(b), "image/jpeg", 0.92);
     }),
     celebrate: (at, palette, count) => { const p = placeAt(at); fireworks.burst(p.x, TOWN_Y + 8, p.z, palette, count); },
@@ -1084,7 +1285,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     freeze: (on) => { frozen = on; },
     teleport: (x, z) => {
       calmFrom = clock + 4;
-      if (room) { room = null; roomG.visible = false; clearRoomPets(); }
+      if (room) { room = null; roomG.visible = false; showOutside(true); clearRoomPets(); }
       if (inArena) { inArena = false; boardOut(); }
       if (ride) { const f = ride.ferry; f.x = f.dock.berth.x; f.z = f.dock.berth.z; f.ry = f.dock.berth.ry; ride = null; }
       if (flight) { const p = flight.plane; p.f = parked(p.home); p.at = p.home; p.busy = false; p.back = 0; flight = null; me.root.rotation.x = me.root.rotation.z = 0; }
@@ -1127,7 +1328,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       const rb = rideBoats.get(id); if (rb) { scene.remove(rb); rideBoats.delete(id); }
       const rp = ridePlanes.get(id); if (rp) { scene.remove(rp.group); rp.paint.dispose(); ridePlanes.delete(id); }
       scene.remove(r.root, r.blob); r.tag.material.map?.dispose(); r.tag.material.dispose(); r.talk.material.dispose(); if (r.bubble) { r.bubble.material.map?.dispose(); r.bubble.material.dispose(); }
-      r.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !(o as THREE.Sprite).isSprite) m.dispose(); });
+      r.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !(o as THREE.Sprite).isSprite) m.dispose(); if (o.userData.joined) (o as THREE.Mesh).geometry.dispose(); });
       remotes.delete(id); { const k = (liveNpc.get(r.player.pet.id) ?? 1) - 1; if (k > 0) liveNpc.set(r.player.pet.id, k); else liveNpc.delete(r.player.pet.id); }
     },
     movePlayer: (id, x, z, h, m, air) => {
@@ -1143,7 +1344,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       list.slice(0, VISITOR_SPOTS.length).forEach((visitor, i) => {
         const { x, z } = VISITOR_SPOTS[i], group = new THREE.Group(); group.position.set(x, heightAt(x, z), z);
         group.add(new THREE.Mesh(standGeo, standMat));
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color: visitor.media ? 0xffffff : 0xd8c8a8 })); sp.scale.setScalar(2.5); sp.position.y = 1.65; group.add(sp);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color: visitor.media ? 0xffffff : 0xd8c8a8 })); sp.scale.setScalar(2.5); sp.position.y = 1.65; sp.layers.set(FLAT); group.add(sp);
         if (visitor.media) texLoader.load(`/api/town/visitor-image?v=${encodeURIComponent(visitor.account)}`, (t) => { t.colorSpace = THREE.SRGBColorSpace; sp.material.map = t; sp.material.needsUpdate = true; });
         scene.add(group); guests.push({ visitor, x, z, group });
       });
@@ -1154,15 +1355,21 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       me.x = s.x; me.z = s.z; me.y = heightAt(s.x, s.z); me.heading = s.heading; vx = vz = 0; speedNow = 0;
       cam.yaw = s.yaw; cam.pitch = s.pitch; cam.dist = s.dist; cam.actual = s.dist; cam.tx = s.x; cam.tz = s.z; cam.ty = me.y + 1.5;
     },
-    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, heading: me.heading, moving: speedNow > 0.5 && grounded }),
+    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier: phone ? 0 : LADDER[rung].fx ? 2 : LADDER[rung].shade ? 1 : 0, rung, ratio: +pixelRatio().toFixed(2), cost: +cost.toFixed(1), x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };
   updatePrompt(); stream(); life.tick(0, me.x, me.z);
-  // every material built now, behind the loading screen, rather than in the first seconds of walking
+  // every material built now, behind the loading screen, rather than in the first seconds of walking: built for the
+  // buffer it is really drawn into (a computer's is not the screen, and a shader built for the screen was built twice)
+  if (!phone) renderer.setRenderTarget(sceneRT);
   await renderer.compileAsync(scene, camera).catch(() => undefined);
+  renderer.setRenderTarget(null);
+  opts.onProgress(0.99);
+  await settle();
   // the ferry's sea chart is worked out once, when the browser has a moment, so the first trip starts at once
   const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
   idle(() => { if (alive) destinations(DOCKS[0]); });
   opts.onProgress(1);
-  raf = requestAnimationFrame(frame);
+  last = performance.now(); running = true;
+  if (alive) raf = requestAnimationFrame(frame);
   return api;
 }

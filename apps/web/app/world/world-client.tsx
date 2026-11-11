@@ -9,6 +9,7 @@ import type { Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
 import { lookOf, LOOKS, type LookId } from "@/lib/world/looks";
+import { ownModel } from "@/lib/world/models";
 import type { Prompt, WorldApi, WorldState, WorldVisitor } from "@/lib/world/engine";
 import { rememberSpot, takeSpot } from "@/lib/world/town-return";
 import { reactionFor } from "@/lib/town-map";
@@ -184,12 +185,14 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   useEffect(() => {
     setPhone(window.matchMedia("(pointer: coarse)").matches);
     const accounts = [wallet.account, loadSession()?.accountId].filter(Boolean) as string[];
-    if (!accounts.length) { setMine(null); return; }
+    // no account yet: only "you have no pet" once the wallet has said who you are (it restores a moment after the page
+    // loads, and an owner was being handed a neighbour's pet for the whole visit); it gets 2.5 s to say
+    if (!accounts.length) { if (wallet.ready) { setMine(null); return; } const t = window.setTimeout(() => setMine((c) => (c === undefined ? null : c)), 2500); return () => window.clearTimeout(t); }
     let on = true;
     Promise.all(accounts.map((a) => fetch(`/api/pets/of?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets ?? []).catch(() => [] as Pet[])))
       .then((l) => { if (!on) return; const all = l.flat(), want = q.get("as"); setMyPets(all); const pick = all.find((p) => p.id === want) ?? all[0] ?? null; setMine((c) => (c === undefined ? pick : c)); });
     return () => { on = false; };
-  }, [wallet.account, q]);
+  }, [wallet.account, wallet.ready, q]);
   const me = useMemo(() => (mine === undefined ? null : mine ?? pets[0] ?? null), [mine, pets]);
   const borrowed = mine === null;
   const voice = useCallback((l: Line) => speak(l, me?.personality), [me?.personality]);
@@ -253,8 +256,10 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   }, [emit, me?.name]);
   const actRef = useRef(onAct); actRef.current = onAct;
 
+  // your own pet's model is the big one (1.5 to 2 MB): asked for the moment we know who you are, not once the town is built
+  useEffect(() => { if (!me) return; const l = document.createElement("link"); l.rel = "preload"; l.as = "fetch"; l.crossOrigin = "anonymous"; l.href = ownModel(me.species); document.head.appendChild(l); return () => l.remove(); }, [me?.species]); // eslint-disable-line react-hooks/exhaustive-deps -- the species is all it needs
   // a fresh canvas and world each time the browser takes the old one's graphics away (see onLost)
-  const [gen, setGen] = useState(0), lostAt = useRef<ReturnType<WorldApi["view"]> | null>(null);
+  const [gen, setGen] = useState(0), lostAt = useRef<ReturnType<WorldApi["view"]> | null>(null), losses = useRef<number[]>([]);
   useEffect(() => {
     if (!me || !canvas.current) return;
     let on = true, w: WorldApi | null = null;
@@ -267,6 +272,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
         tone(740 - left * 60, 0.25); embersRef.current = EMBERS.length - left; setEmbers(embersRef.current); if (left === 0) emit({ kind: "embers", got: EMBERS.length }); },
       onLost: () => {
         if (!on) return;
+        // three times in a minute and this device can't keep a 3D picture: the painted town, not a loop of rebuilding
+        const t = Date.now(); losses.current = [...losses.current.filter((x) => t - x < 60_000), t];
+        if (losses.current.length >= 3) { setFailed(true); return; }
         lostAt.current = api.current?.view() ?? null;
         if (session.current) setLiveNote("The town had to redraw itself, so you're offline. Go online again to rejoin.");
         setReady(false); setProgress(0); setLive("off"); setPeople(false); setPhoto(false); setShowFeed(false); setGen((g) => g + 1);

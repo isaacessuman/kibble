@@ -3,6 +3,7 @@ import { withOwners } from "@/lib/live";
 import { getPetsOf, getPetsPage, getTotalPets, type PetView } from "@/lib/near";
 import { swr } from "@/lib/swr";
 import { liveOn } from "@/lib/world/live-server";
+import { townModel } from "@/lib/world/models";
 import { WorldClient } from "../world/world-client";
 import "../world/world.css";
 
@@ -24,5 +25,12 @@ export default async function Town() {
     const attention = neighbours.filter((p) => p.mood === "hungry" || p.mood === "asleep").slice(0, 4);
     return withOwners([...house, ...attention, ...neighbours.filter((p) => !attention.includes(p))].slice(0, CAST));
   });
-  return <WorldClient pets={pets} liveVoice={liveOn()} />;
+  const models = [...new Set(pets.map((p) => townModel(p.species)))];
+  return (
+    <>
+      {/* the neighbours' models, asked for with the page itself rather than once the town is built */}
+      {models.map((href) => <link key={href} rel="preload" as="fetch" href={href} crossOrigin="anonymous" />)}
+      <WorldClient pets={pets} liveVoice={liveOn()} />
+    </>
+  );
 }

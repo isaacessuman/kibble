@@ -51,6 +51,8 @@ async function shelter(): Promise<RoomSpot[]> {
 
 async function market(): Promise<RoomSpot[]> {
   const d = await directory();
+  // the town is never without pets: an empty directory is a read that failed, and says so rather than showing bare stalls
+  if (!d.pets.length) throw new Error("the directory came back empty");
   const listed = d.pets.filter((p) => p.listing).sort((a, b) => Number(BigInt(a.listing!.price) - BigInt(b.listing!.price))).slice(0, 7);
   // any pet takes an offer: with stalls to spare, the best rated of the rest stand at them too
   const rest = d.pets.filter((p) => !p.listing && p.mood !== "asleep").sort((a, b) => b.elo - a.elo).slice(0, 7 - listed.length);
@@ -63,7 +65,9 @@ async function market(): Promise<RoomSpot[]> {
 
 async function odds(): Promise<RoomSpot[]> {
   const now = Date.now();
-  const open = ((await markets(false)) ?? []).filter((m) => m.status === "open" && !m.guardian_paused && ms(m.close_at) > now).sort((a, b) => ms(a.close_at) - ms(b.close_at));
+  const all = await markets(false);
+  if (!all) throw new Error("the markets couldn't be read"); // not "no markets are open": that would be a guess
+  const open = all.filter((m) => m.status === "open" && !m.guardian_paused && ms(m.close_at) > now).sort((a, b) => ms(a.close_at) - ms(b.close_at));
   const want: Array<{ id: string; badge: string; sub: string; href: string }> = [];
   for (const m of open) {
     const href = m.kind.kind === "season" ? "/trade" : `/predict?m=${m.id}`;

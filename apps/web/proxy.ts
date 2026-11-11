@@ -144,7 +144,7 @@ export const config = {
   matcher: [
     {
       // pages only: not API routes, build assets, image optimisation or files from public/
-      source: "/((?!api/|_next/static|_next/image|favicon\\.ico|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|vtt|json|txt|xml|woff2?|css|js|map)$).*)",
+      source: "/((?!api/|_next/static|_next/image|favicon\\.ico|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|vtt|json|txt|xml|woff2?|css|js|map|glb|gltf|bin|mp3|m4a|ogg|wav)$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

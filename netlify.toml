@@ -9,3 +9,21 @@
   NODE_VERSION = "22"
   PNPM_FLAGS = "--frozen-lockfile"
 
+# The town's 3D models, its loading picture and its radio are files that almost never change, and were being fetched
+# again in full on every visit (about 3.5 MB). A day in the browser, then a quiet check in the background for a week.
+[[headers]]
+  for = "/world/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+[[headers]]
+  for = "/pets/3d/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+[[headers]]
+  for = "/music/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+[[headers]]
+  for = "/brand/town-aerial-*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"

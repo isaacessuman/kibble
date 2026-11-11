@@ -1,5 +1,7 @@
 .wd, .wd * { box-sizing: border-box; }
-.wd { position: fixed; inset: 0; overflow: hidden; background: #0e1638; color: #fff; font-family: var(--font-body, system-ui, sans-serif); user-select: none; -webkit-user-select: none; }
+/* the colour behind the canvas is the loading screen's own: if the 3D picture is ever taken away (the browser can do
+   that), the frame before the loading screen returns is its cream, not a dark blue screen */
+.wd { position: fixed; inset: 0; overflow: hidden; background: #f2dfc9; color: #fff; font-family: var(--font-body, system-ui, sans-serif); user-select: none; -webkit-user-select: none; }
 .wd-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 /* The loading screen: the town from above under its warm haze, in light colours whatever the system theme, because the picture is light. */
 .wd-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #f2dfc9; color: #1f1a2e; text-align: center; padding: 24px; overflow: hidden; }

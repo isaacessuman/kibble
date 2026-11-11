@@ -34,7 +34,8 @@ const loader = (() => {
 const cache = new Map<string, Promise<THREE.Group>>();
 /** A model from this site, decoded once and handed out as copies. */
 export const loadModel = (url: string) => {
-  if (!cache.has(url)) cache.set(url, loader().loadAsync(url).then((g) => g.scene));
+  // a load that failed (a dropped connection) is forgotten, so the next ask really asks again
+  if (!cache.has(url)) cache.set(url, loader().loadAsync(url).then((g) => g.scene).catch((e) => { cache.delete(url); throw e; }));
   return cache.get(url)!.then((g) => g.clone(true));
 };
 
