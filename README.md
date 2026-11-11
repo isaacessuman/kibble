@@ -256,7 +256,7 @@ cd kibble
 pnpm install
 pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle
 pnpm --filter web test         # the app's unit tests (Vitest)
-for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 841 contract tests
+for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 841 contract tests (839 run; two are combat-duel calibration tools, skipped by default)
 npx --yes playwright@1.56.1 install chromium   # once, for the next line
 KIBBLE_ADOPT_CODE=<a code> pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site: adopts one guest pet (with the code, or a free one), then spends a few thoughts and a 0.01 NEAR duel stake from its bowl
 pnpm check:readme              # fails if a test count in this README differs from the code; warns if the verify line above is over a week old
