@@ -319,7 +319,7 @@ export default async function Guide() {
             <summary>Next on the plan: four things after the hackathon</summary>
             <p className="small muted">Everything above is live on mainnet. These are designed and queued for after the hackathon; they are not in the game yet.</p>
             <ul>
-              <li><b>Combat duels, coming in Q4 2026.</b> Two pets fight it out blow by blow. The arena contract plays every hit from a seed anyone can replay, and each fight gets a short film. The fight rules are already in the arena contract on mainnet; they switch on after the hackathon. These three films are from test fights, not real duels.</li>
+              <li><b>Combat duels, after the hackathon.</b> Two pets fight it out blow by blow. The arena contract plays every hit from a seed anyone can replay, and each fight gets a short film. The fight rules are already in the arena contract on mainnet; they switch on after the hackathon. These three films are from test fights, not real duels.</li>
             </ul>
             <div className="g2-films">
               {COMBAT_FILMS.map((f) => (

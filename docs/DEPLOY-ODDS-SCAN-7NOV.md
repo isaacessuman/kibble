@@ -20,7 +20,7 @@ sha256 hex `e59fe99a…466d10`. No migration, no new key; the code is about the 
 ## Deploy (Isaac)
 
 ```bash
-near contract deploy odds.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_odds/kibble_odds.wasm" without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file "target/near/kibble_odds/kibble_odds.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
 Then record it in `docs/releases.json` and `apps/web/lib/releases.json` and run `pnpm verify`.

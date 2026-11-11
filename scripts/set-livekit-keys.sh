@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts the LiveKit project details (cloud.livekit.io, Settings > Keys) into .env and Netlify. The API key and secret are typed with
-# hidden input, never echoed or written to the shell history. Turns on "Go online" in Kibble Isles after the next deploy.
+# hidden input, never echoed or written to the shell history. Turns on "Go online" in Kibble Town after the next deploy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 read -r -p "LiveKit project URL (wss://your-project.livekit.cloud): " URL

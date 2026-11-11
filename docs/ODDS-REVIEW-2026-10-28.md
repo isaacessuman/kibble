@@ -1,5 +1,7 @@
 # Kibble Odds review: Predict, Trade, Earn (28 Oct 2026)
 
+> **Status on 11 Nov 2026.** This report is a snapshot of its day. Of its open items: riddles are now drawn on chain after the close from pools committed at the open (1e5ca4a, `set_pools_only` from 8 Nov), and what remains, the server choosing the pool, is stated in README "Limits"; backer-pool pricing is fixed (6c82c4c); duels are enclave-signed (05aaa55); featured duels were unstuck (995ee9c, 1fa342a). Still open by design and stated: admin powers (TRUST.md "Admin powers"), no withdrawal queue (TRUST.md "Known limits, by design") and second accounts (the Rules page). Still open: the buy fee priced before the trade, and charts drawn from the last 60 trades (both small, now in TRUST.md "Known limits, by design"). Whether W44 (#14) was voided and reopened, the mid-season level effect and trading without a wallet were not traced.
+
 Four reviews ran side by side:
 - a design review of market making, fees, resolution, disputes, voids, the backer pool and insider controls;
 - a forensic pass on each of Predict, Trade and Earn.

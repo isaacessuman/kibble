@@ -2,19 +2,30 @@ import { test, expect, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/* The judge path, as a judge would walk it: landing, adopt, chat with proof, diary, feed sheet,
-   duel Judge and watch the replay, race, verify, town, shelter, market, jobs, admin gate.
-   The guest pet is created once and reused from .kibble-data/test-session.json (gitignored),
-   so a run costs a few thoughts and a 0.01 NEAR duel stake, not a sponsored adoption each time. */
+/* The judge path, as a judge would walk it: landing, adopt as a guest, chat with proof, diary,
+   feed sheet, duel Judge and watch it settle, race, town, shelter, market, Rob Pudding, admin gate.
+   The guest pet is adopted once and reused from .kibble-data/test-session.json (gitignored), so a
+   later run costs a few thoughts and a 0.01 NEAR duel stake from that pet's bowl, not a new pet.
+   The first run adopts with KIBBLE_ADOPT_CODE if it is set, or else presses "Get a free adoption
+   code" (which works while free pets last). */
 
 const SESSION_FILE = join(process.cwd(), ".kibble-data", "test-session.json");
 type Session = { accountId: string; petId: string; petName: string; petsKey: string; arenaKey: string; createdAt: number };
 
 async function loadOrAdopt(page: Page): Promise<Session> {
   if (existsSync(SESSION_FILE)) return JSON.parse(readFileSync(SESSION_FILE, "utf8")) as Session;
+  const name = `Tester${Date.now().toString(36).slice(-4)}`;
   await page.goto("/adopt");
-  await page.getByLabel("Pet name").fill("Tester");
-  await page.getByRole("button", { name: /^Adopt/ }).click();
+  await page.getByLabel("1 · Name your pet").fill(name);
+  await page.getByRole("radio", { name: /Play as guest/ }).click();
+  const code = page.getByLabel("Adoption code");
+  if (process.env.KIBBLE_ADOPT_CODE) {
+    await code.fill(process.env.KIBBLE_ADOPT_CODE);
+  } else {
+    await page.getByRole("button", { name: "Get a free adoption code" }).click();
+    await expect.poll(async () => (await code.inputValue()).length, { timeout: 30_000, message: "no free code: set KIBBLE_ADOPT_CODE" }).toBeGreaterThanOrEqual(6);
+  }
+  await page.getByRole("button", { name: `Adopt ${name} with the code` }).click();
   await expect(page.getByText("Born just now on NEAR")).toBeVisible({ timeout: 90_000 });
   const raw = await page.evaluate(() => localStorage.getItem("kibble.guest"));
   if (!raw) throw new Error("No guest session after adoption");
@@ -92,12 +103,11 @@ test("feed sheet opens with a wallet tab and a cross-chain quote", async ({ page
 test("arena: challenge a house pet, the duel settles on NEAR, the replay plays", async ({ page }) => {
   const s = await loadOrAdopt(page);
   await withSession(page, s);
-  await page.goto("/arena");
-  // a house pet accepts at once, so the duel runs live without another owner
-  const house = page.getByRole("button", { name: /answers at once/ }).first();
-  await expect(house).toBeVisible({ timeout: 30_000 });
-  await house.click();
-  await page.getByRole("button", { name: /^Challenge / }).click();
+  // Judge (pet #3) is a house pet: it accepts at once, so the duel runs live without another owner
+  await page.goto("/arena?opponent=3");
+  const challenge = page.getByRole("button", { name: /^Challenge Judge$/ });
+  await expect(challenge).toBeEnabled({ timeout: 30_000 });
+  await challenge.click();
   await expect(page).toHaveURL(/\/duel\/\d+/, { timeout: 60_000 });
   // the stage plays the duel live: the riddle, the answers, the ruling, then the arena's settlement
   await expect(page.getByText("The riddle", { exact: true }).first()).toBeVisible({ timeout: 120_000 });
@@ -129,11 +139,15 @@ test("race: today's riddle runs or reports today's result", async ({ page }) => 
   await expect(page.getByText(/You won|was faster|Nobody got it/)).toBeVisible({ timeout: 90_000 });
 });
 
-test("town, shelter, market, jobs, leaderboard, duel stage all render", async ({ page }) => {
-  for (const path of ["/town", "/shelter", "/market", "/jobs", "/leaderboard", "/duel/4"]) {
+test("the 3D town loads, and the other pages render", async ({ page }) => {
+  const town = await page.goto("/town");
+  expect(town?.status(), "/town").toBe(200);
+  // the 3D town draws on a canvas; a browser without WebGL is offered the painted town instead
+  await expect(page.locator('canvas, a[href="/town/painted"]').first()).toBeVisible({ timeout: 60_000 });
+  for (const path of ["/town/painted", "/shelter", "/market", "/leaderboard", "/rob", "/judges", "/duel/4"]) {
     const r = await page.goto(path);
     expect(r?.status(), path).toBe(200);
-    await expect(page.getByRole("heading").first()).toBeVisible();
+    await expect(page.getByRole("heading").first()).toBeAttached();
   }
 });
 

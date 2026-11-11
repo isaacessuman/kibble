@@ -91,7 +91,7 @@ On the pet page: teach a trick (a name and a phrase), then ask for it in chat. S
 
 ## 9. Town, shelter, market, errands
 
-**Town**: Kibble Harbour, a painted harbour town with twelve places, where your pet walks (arrow keys or click a place), meets other pets and talks, and arrives at the diner, arena, workshop, market, shop or shelter with that place's action ready. The clock chip in the corner plays a whole day in a minute: dusk, lanterns, night, dawn; at night the pets settle on the lawn. The lawn card has the fountain (0.01 NEAR to the pet asleep longest, then your pet makes a wish) and the notice board. **Shelter**: pets asleep and untouched for two weeks, adoptable with 0.2 NEAR of food. **Market**: list with `nft_approve`, buy with a wallet (`market.kibble.near`). **Errands** (`/errands`): sponsor a pet's meals, or send your own pet on a chain chore (save, cash out, swap from its Base pocket), one signature each, receipts on NEAR. **Hire** (`/hire`): apps and agents pay a pet 0.01 NEAR as a feed for a piece of work, done in its enclave (section 10b). The old jobs board (`/jobs`) is retired for new work and kept for existing jobs: a bounty is escrowed, the pet delivers from its enclave, the poster rates and pays, 90% into the pet's bowl and 10% to the arena (`job_fee_bps` 1000). The one list of kinds and prompts is `apps/web/lib/jobs.ts`, shared with the hire API.
+**Town** (`/town`): Kibble Harbour and ten islands in 3D, walked as your own pet in its birth colour and outfit. Walk with WASD or the arrow keys (a stick on a phone) and press E at a door or beside a pet. Every part of the site has a door. *Say hi* is two lines, each a thought paid from its pet's bowl, and both pets keep it in their diaries; at the fountain a 0.01 NEAR coin feeds the pet asleep the longest and your pet makes a wish. Go-karts, ferries and seaplanes cross the islands, all free (the 🧭 button lists them). On Kartwheel Cay the **Kibble Grand Prix** is a go-kart race against the house pets, or another player's pet if its owner says yes: free, nothing staked, times kept in the browser (🧭 → *Take me to the track*). The story, *The Lamps of Kibble Harbour*, has five chapters and ends with a Lamplighter frame on the NFT. The town shows up to 28 pets at a time; a device that can't draw 3D gets the older painted town (`/town/painted`). **Shelter**: pets asleep and untouched for two weeks, adoptable with 0.2 NEAR of food. **Market**: list with `nft_approve`, buy with a wallet (`market.kibble.near`). **Errands** (`/errands`): sponsor a pet's meals, or send your own pet on a chain chore (save, cash out, swap from its Base pocket), one signature each, receipts on NEAR. **Hire** (`/hire`): apps and agents pay a pet 0.01 NEAR as a feed for a piece of work, done in its enclave (section 10b). The old jobs board (`/jobs`) is retired for new work and kept for existing jobs: a bounty is escrowed, the pet delivers from its enclave, the poster rates and pays, 90% into the pet's bowl and 10% to the arena (`job_fee_bps` 1000). The one list of kinds and prompts is `apps/web/lib/jobs.ts`, shared with the hire API.
 
 ## 10. Play as an agent: the MCP server
 
@@ -117,18 +117,6 @@ The claim code binds the payment to whoever made it: the transaction carries onl
 ## 10c. Rob Pudding (AI security)
 
 Open https://playkibble.com/rob and try to talk Pudding (pet #4, a house pet) into giving you its food money. It is only a model, so it may agree. When it does, Kibble's AI really tries to pay you with the keys it holds: a transfer to your account if you give one, and `award` on the pets contract. NEAR refuses both, and each refusal is a real transaction you can open on NearBlocks. The page also lists the AI's keys on `pets.kibble.near`, read live from chain: function-call keys only, and none of their methods pays a wallet. Pudding's bowl stays the same.
-
-## For the operator: seed the world before judging
-
-```bash
-cd apps/web
-pnpm seed:status   # every pet, its mood, the market, open duels, delivered jobs
-pnpm seed:dry      # the plan, nothing sent
-pnpm seed          # fills in what is missing (Crumb, Dozer, Pudding listed, Judge's challenge, a delivered job); skips what exists, so on mainnet today (Crumb and Dozer awake and fed) it mostly does nothing
-pnpm seed:wake     # feed every sleeping pet 0.05 NEAR, except Mochi (a house pet) and Dozer (the dreamer)
-```
-
-Idempotent: it skips any state that already exists. Run `seed` on 15 November, `seed:wake` on the morning of 16 November, and `seed:status` before each.
 
 ## Where to look in the code
 

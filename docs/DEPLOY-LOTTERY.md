@@ -60,7 +60,7 @@ near account create-account fund-myself lottery.kibble.near '3.5 NEAR' autogener
    kibble.near (the treasury can be changed later):
 
 ```bash
-near contract deploy lottery.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_lottery/kibble_lottery.wasm" with-init-call new json-args '{"admin":"kibble.near","pets":"pets.kibble.near","treasury":"kibble.near"}' prepaid-gas '30 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
+near contract deploy lottery.kibble.near use-file "target/near/kibble_lottery/kibble_lottery.wasm" with-init-call new json-args '{"admin":"kibble.near","pets":"pets.kibble.near","treasury":"kibble.near"}' prepaid-gas '30 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
 ```
 
 3. Give the server its lottery key: a function-call key on brain.kibble.near for the four calls anyone may

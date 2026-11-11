@@ -84,7 +84,7 @@ code (the arena has 0.55 NEAR free).
   second. Settled duels keep their old reason; the site shows the named one.
 
 ```bash
-near contract deploy arena.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_arena/kibble_arena.wasm" without-init-call network-config mainnet sign-with-keychain send
+near contract deploy arena.kibble.near use-file "target/near/kibble_arena/kibble_arena.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
 Then record it in both releases files and run `pnpm verify`.

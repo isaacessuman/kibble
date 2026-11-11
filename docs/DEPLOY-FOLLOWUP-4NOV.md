@@ -23,9 +23,9 @@ Tests: pets 306, arena 234, odds 170, lottery 15, market 41; app 442.
 ## Steps (Isaac), any order
 
 ```bash
-near contract deploy odds.kibble.near use-file /Users/isaacessuman/kibble_odds_5nov.wasm without-init-call network-config mainnet sign-with-keychain send
-near contract deploy arena.kibble.near use-file /Users/isaacessuman/kibble_arena_5nov.wasm without-init-call network-config mainnet sign-with-keychain send
-near contract deploy pets.kibble.near use-file /Users/isaacessuman/kibble_pets_5nov.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file ~/kibble_odds_5nov.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy arena.kibble.near use-file ~/kibble_arena_5nov.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file ~/kibble_pets_5nov.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 Then: merge the branch into main (not a rebase: the commit is in each wasm's metadata), record the three

@@ -18,6 +18,7 @@ const LISTED = [
   "arena.kibble.near",
   "odds.kibble.near",
   "market.kibble.near",
+  "lottery.kibble.near",
   // guest accounts the team made to test with (Oct–Nov 2026)
   "pickle.players.kibble.near",
   "maame.players.kibble.near",

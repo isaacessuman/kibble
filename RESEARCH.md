@@ -2,7 +2,7 @@
 
 # Kibble — Research Spikes (20 Oct 2026)
 
-Findings from the pre-hackathon research, with the decision taken for each. Sources are the NEAR agent skills installed in `.agents/skills` (NEAR's own, current docs), live API calls, and the linked pages.
+Findings from the research before the build (20 Oct, the day after the 19 Oct announcement), with the decision taken for each. Sources are the NEAR agent skills installed in `.agents/skills` (NEAR's own, current docs), live API calls, and the linked pages.
 
 ## 1. Social / wallet-less login
 

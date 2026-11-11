@@ -46,7 +46,7 @@ near account add-key brain.kibble.near grant-function-call-access --allowance '1
 4. Deploy the contract (no init call), from the worktree that built it:
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project/.claude/worktrees/practical-goldwasser-f083e9" && near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 5. Swap the brain's pets key for one without the removed methods. Claude generates the key and writes `.env`/Netlify (`BRAIN_PETS_KEY`, then a site redeploy); Isaac adds the public key, and once the site runs on it, deletes the old key:

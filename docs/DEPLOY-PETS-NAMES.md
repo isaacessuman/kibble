@@ -12,7 +12,7 @@ Two pets can no longer share a name. Names compare without case, spaces, dashes 
 192 tests (191 earlier with unique test names, plus the rename case). Build: 686,739 bytes, sha256 hex `922bd3197725af168acdf54c20e426eee9eef91f38d976546ed40e49c386dc28`, bs58 `AqbHPbN3X1g2Wd8D4WW4ZCyY51tELXksVtu9QM59kUrB`. Live before: `LFrFJDV5zA…`.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 Then index the existing pets (admin):

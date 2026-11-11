@@ -26,7 +26,7 @@ rotation); docs/TRUST.md now says so.
 ## Deploy (Isaac)
 
 ```bash
-near contract deploy pets.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_pets/kibble_pets.wasm" without-init-call network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file "target/near/kibble_pets/kibble_pets.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
 Then record it in `docs/releases.json` and `apps/web/lib/releases.json` and run `pnpm verify`.

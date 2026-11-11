@@ -21,11 +21,11 @@ Send about 11.5 NEAR to `kibble.near` from your own wallet.
 ## 1. Build and compare the hash
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project/contracts/odds" && cargo near build non-reproducible-wasm
+cd contracts/odds && cargo near build non-reproducible-wasm
 ```
 
 ```bash
-shasum -a 256 "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_odds/kibble_odds.wasm"
+shasum -a 256 "target/near/kibble_odds/kibble_odds.wasm"
 ```
 
 The build on 24 Oct printed:
@@ -45,7 +45,7 @@ near account create-account fund-myself odds.kibble.near '4 NEAR' autogenerate-n
 ## 3. Deploy with its settings
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm with-init-call new json-args '{"config":{"admin":"kibble.near","brain":"relayer.kibble.near","arena":"arena.kibble.near","pets":"pets.kibble.near","wrap_token":"wrap.near"}}' prepaid-gas '30 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm with-init-call new json-args '{"config":{"admin":"kibble.near","brain":"relayer.kibble.near","arena":"arena.kibble.near","pets":"pets.kibble.near","wrap_token":"wrap.near"}}' prepaid-gas '30 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
 ```
 
 - `admin` (kibble.near) funds the pool and withdraws the treasury.
@@ -104,7 +104,7 @@ Predict now holds today's quick questions (featured duels, the riddle of the day
 Build: 301,469 bytes, sha256 `285d1d4fb9ae0d18d7ecbe0ef0673dfd3807ae4c3d3fa279074ec67a6e5cd930`. 21 tests.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 The pool needs more for the new markets to be open at the same time:
@@ -125,7 +125,7 @@ That is about 10.1 NEAR in total, against the 7 funded on 24 Oct, so add 5 NEAR 
 Build: 299,927 bytes, sha256 `4361a64eac02ccc1359e44bb9071010794ba9587665783032038967737e386af`. 22 tests.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 ## Upgrade 4 (24 Oct): propose then finalise, fees shaped by the price
@@ -140,7 +140,7 @@ From the design review in docs/ODDS-RESEARCH.md section 10:
 Storage is unchanged: proposals and notes live under new keys, so no migration is needed. 26 tests. Build: 324,007 bytes, sha256 `bf1c9e1c19d3760c7f773975a0da8c9b15e0b45efe4cbbbbdfe7842f733cb6a9`.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 To settle a flagged market as the admin (outcome is the index, or null to void):
@@ -158,7 +158,7 @@ From docs/ODDS-RESEARCH.md section 11 (a per-account trade history and exact-sha
 New storage key only, so no migration is needed. 28 tests. Build: 339,339 bytes, sha256 `764d242ae6225b96ec81c227e43ae89a3bd1bfa7ac94753dbba2e61f28a0dc67`.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 ## Upgrade 6 (hackathon Phase 1): provable riddle results + back the market
@@ -187,11 +187,11 @@ Built 25 Oct on branch `claude/unruffled-noether-a57514`. One deploy, with a `mi
 Order: deploy, then register the referee, then put the app live (merge the branch). Until the app is live the old app's `resolve_riddle` is refused, so riddle markets wait (and void after a day if it takes that long).
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project/.claude/worktrees/unruffled-noether-a57514" && shasum -a 256 target/near/kibble_odds/kibble_odds.wasm
+shasum -a 256 target/near/kibble_odds/kibble_odds.wasm
 ```
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project/.claude/worktrees/unruffled-noether-a57514" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm with-init-call migrate json-args '{}' prepaid-gas '100 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm with-init-call migrate json-args '{}' prepaid-gas '100 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
 ```
 
 ```bash
@@ -221,7 +221,7 @@ No new storage, no migration. 127 tests (112 earlier + 15 participant scenarios 
 Build: 580,401 bytes, sha256 hex `bbf298908a9ce4187b12c2683b9300c465a4a850510978870080eb202325b6e1`, bs58 `DefnyDk92QWQ5skcvsmtpkJj8Zs6Z4PdBp4bT2CKuFCC`. Live before: `EyCPFMme8vDE1pnkHJ99gUq2881bxqYDxv1ver2QEL51`.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 New odds-brain server key (the old one's 3 NEAR allowance runs out around 8–12 Nov; this one adds `release_bond`, so held flag bonds go back to flaggers after 14 days). The private half is in `.env` as `ODDS_BRAIN_KEY_V2` (never printed):
@@ -242,7 +242,7 @@ No new storage keys, no migration. 130 tests.
 Build: 591,382 bytes, sha256 hex `07530aff58daac338991e84e2ef035e28cbb10700cecb986db3d8e923a89cd24`, bs58 `VbJFnSZtbcLV9u8ARFM23qwKCttmZr4gWYGoywBTtCB`. Live before: `DefnyDk92QWQ5skcvsmtpkJj8Zs6Z4PdBp4bT2CKuFCC`.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 ## Upgrade 13 (27 Oct): fair opening odds and seeded Sunday brackets
@@ -257,7 +257,7 @@ Isaac's question: if everyone knows the strongest pet will win, the market is pr
 133 tests (new: opening odds, true worst case, every share paid on any outcome of a tilted market over random trading, bad prices refused, seeded bracket order). Build: 606,537 bytes, sha256 hex `266c6666c5e63248c76488937272564828699aec57f74bed2909199bd70968d1`, bs58 `3azMzsJC14Gdsxn52yyHZmDYfQQdkLzNWRg42tJwpXTW`. Live before: `VbJFnSZtbcLV9u8ARFM23qwKCttmZr4gWYGoywBTtCB`.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 ## Upgrade 17 (31 Oct): duels that can end in a draw
@@ -278,7 +278,7 @@ A duel market can now be opened like a football match: Pet A / Draw / Pet B.
 Build of commit `9715be2`: **non-reproducible** (Docker's disk was damaged when the Mac ran out of space on 31 Oct, so `cargo near build reproducible-wasm` could not run): 662,711 bytes, sha256 hex `a1bdf3e87183bc61d80fbb28b8c7c8ecdca60787a83fb75f6927b9dc9b93b5e0`, bs58 `BtNdoZ6exeWmmg38Zzc34ZE9YwyzBkkmciMMEfmiJCtF`. Before deploying, restart Docker Desktop and build reproducibly from a fresh clone, and deploy and record that hash instead:
 
 ```bash
-git clone "/Users/isaacessuman/Near Hackathon Project" /tmp/kibble-draw && cd /tmp/kibble-draw && git checkout 9715be2b0f4322754477f9822e2c240b05564c00 && cd contracts/odds && cargo near build reproducible-wasm
+git clone https://github.com/isaacessuman/kibble /tmp/kibble-draw && cd /tmp/kibble-draw && git checkout 9715be2b0f4322754477f9822e2c240b05564c00 && cd contracts/odds && cargo near build reproducible-wasm
 ```
 
 ```bash

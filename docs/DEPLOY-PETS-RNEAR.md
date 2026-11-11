@@ -35,7 +35,7 @@ near contract call-function as-transaction pets.kibble.near unsave json-args '{"
 2. **Deploy the contract** (any time; it works with today's pool):
 
 ```bash
-near contract deploy pets.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_pets/kibble_pets.wasm" without-init-call network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file "target/near/kibble_pets/kibble_pets.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
 3. **Once `savings_book` shows `principal_total` 0, `queued` 0 and no cycle** (about two days after step 1), give

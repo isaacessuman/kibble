@@ -54,11 +54,11 @@ The v10 app calls `pocket_sign` with `payload`, which v11 refuses. No money is a
 ## 1. Build and compare the hash
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project/contracts/pets" && cargo near build non-reproducible-wasm
+cd contracts/pets && cargo near build non-reproducible-wasm
 ```
 
 ```bash
-shasum -a 256 "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_pets/kibble_pets.wasm"
+shasum -a 256 "target/near/kibble_pets/kibble_pets.wasm"
 ```
 
 The build of main with the savings jar (24 Oct, same toolchain) printed:
@@ -74,7 +74,7 @@ A non-reproducible build can differ across toolchains. If your hash differs, the
 ## 2. Deploy with the migration (Isaac, auto mode off)
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm with-init-call migrate_v11 json-args '{}' prepaid-gas '50 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm with-init-call migrate_v11 json-args '{}' prepaid-gas '50 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
 ```
 
 Run it once. `migrate_v11` reads the v10 layout; a second run cannot read v11 state as v10 and fails without changing anything. If you need to redeploy the same code later, use `without-init-call`.

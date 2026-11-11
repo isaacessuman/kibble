@@ -39,15 +39,15 @@ No migration and no new keys. Tests: arena 266 (2 ignored), odds 184, pets 330; 
 ## Commands
 
 ```bash
-near contract deploy arena.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_arena/kibble_arena.wasm" without-init-call network-config mainnet sign-with-keychain send
+near contract deploy arena.kibble.near use-file "target/near/kibble_arena/kibble_arena.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
 ```bash
-near contract deploy odds.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_odds/kibble_odds.wasm" without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file "target/near/kibble_odds/kibble_odds.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
 ```bash
-near contract deploy pets.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_pets/kibble_pets.wasm" without-init-call network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file "target/near/kibble_pets/kibble_pets.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
 Then, once odds is deployed, switch on pools-only (admin, 1 yoctoNEAR):

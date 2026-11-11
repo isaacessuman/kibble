@@ -22,13 +22,13 @@ Five new tests cover them: 76 pass, clippy clean.
 ## 1. Build
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project/contracts/pets" && cargo near build non-reproducible-wasm
+cd contracts/pets && cargo near build non-reproducible-wasm
 ```
 
 ## 2. Deploy (Isaac, auto mode off)
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 ## 3. Check

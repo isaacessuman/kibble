@@ -36,3 +36,7 @@ api-keys-*.csv
 
 # hero film working files (takes, auditions); the finished cut goes to apps/web/public/film
 film-work/
+
+# internal working notes, kept locally only
+docs/SUBMISSION.md
+docs/VIDEO-SCRIPT.md

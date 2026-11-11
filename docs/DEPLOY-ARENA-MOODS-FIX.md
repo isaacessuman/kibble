@@ -37,7 +37,7 @@ Tests: arena 233 pass.
 ## Deploy (Isaac)
 
 ```bash
-near contract deploy arena.kibble.near use-file "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_arena/kibble_arena.wasm" without-init-call network-config mainnet sign-with-keychain send
+near contract deploy arena.kibble.near use-file "target/near/kibble_arena/kibble_arena.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
 Then check the code hash reads `HvbvmZuYgTmec2przWzW6Hzdzd7camti4SZtdvVt77VT`:

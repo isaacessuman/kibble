@@ -96,8 +96,8 @@ shasum -a 256 /tmp/kibble-v18/target/near/kibble_pets/kibble_pets.wasm
 ```
 
 Expected: pets `d92e4a1d1ea319053095395630447ec6154e36c4d859c664fcf8f5579a6351f4` (781,316 bytes, bs58 `FcnQjB7YF7CLnjBAwEBXUgPJFv7oK5Hz1JH62aEozfc7`). Built with
-sourcescan/cargo-near:0.22.0-rust-1.99.1. A copy built this way (a clean local clone at `2b45167`, origin set to
-GitHub) is at `/private/tmp/claude-501/-Users-isaacessuman-Near-Hackathon-Project--claude-worktrees-competent-satoshi-16c0f7/94dcdf8c-a240-49fb-b678-0faaaa61180f/scratchpad/kibble-v18/target/near/kibble_pets/kibble_pets.wasm`.
+sourcescan/cargo-near:0.22.0-rust-1.99.1. It was built from a clean clone at `2b45167` (origin set to GitHub), into
+`target/near/kibble_pets/kibble_pets.wasm`.
 
 Storage: the code grows by by 46,187 bytes over v17's 735,129, so pets.kibble.near holds about
 0.46 NEAR more. Each pet with standing orders adds about 0.003 NEAR of state, which the contract

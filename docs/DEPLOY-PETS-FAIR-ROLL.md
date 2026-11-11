@@ -57,7 +57,7 @@ shasum -a 256 /tmp/kibble-fairroll/target/near/kibble_pets/kibble_pets.wasm
 
 Expected: `f471831afa6417e6f7998ca45642ce14030e9cf0b2feba46352459778640f7c3` (782,273 bytes, bs58 `HTCsQAzuv4F8Nv9ha6Z9cxGo9uKfTe1sZpdi9Q1LG6N6`), built with
 `sourcescan/cargo-near:0.22.0-rust-1.99.1`. The same file is at
-`/Users/isaacessuman/kibble_pets_fairroll.wasm`.
+`~/kibble_pets_fairroll.wasm`.
 
 ## 2. Deploy (Isaac, from the keychain)
 

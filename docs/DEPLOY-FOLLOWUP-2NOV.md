@@ -116,9 +116,8 @@ shasum -a 256 /tmp/kibble-2nov-pets/target/near/kibble_pets/kibble_pets.wasm
 ```
 
 Expected: `4d42fd97a4fa4adb4d7935778987ce48dd653a248280ba3220fb500bb8b8d2ea` (782,154 bytes, bs58 `6Cbe6SoEH5RHbV9FYBwzFyCR9NK1dNW7NgTdqedXEFi1`). Both built with
-sourcescan/cargo-near:0.22.0-rust-1.99.1. Copies built this way are at
-`/private/tmp/claude-501/-Users-isaacessuman-Near-Hackathon-Project--claude-worktrees-nostalgic-sanderson-0322a2/36c26f55-f40a-4e8c-8589-3b3b90bdf17b/scratchpad/kibble-arena/target/near/kibble_arena/kibble_arena.wasm`
-and `…/scratchpad/kibble-pets/target/near/kibble_pets/kibble_pets.wasm`.
+sourcescan/cargo-near:0.22.0-rust-1.99.1. Both were built from a clean clone into `target/near/kibble_arena/kibble_arena.wasm`
+and `target/near/kibble_pets/kibble_pets.wasm`.
 
 Storage: the arena grows by 3,936 bytes over the feed-daily release's 529,874; pets by
 838 bytes over v18's 781,316. Check `owed` against each balance before deploying, as usual.

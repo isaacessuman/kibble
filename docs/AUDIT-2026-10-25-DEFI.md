@@ -1,5 +1,7 @@
 # Kibble DeFi audit, 25 Oct 2026
 
+> **Status on 11 Nov 2026.** This report is a snapshot of its day. Of its open items: season integrity is fixed (c8196dd, and the contract computes season standings from S1b on, TRUST.md "Results"); the relayer is split, with the odds brain on its own account (3c1ea3d, TRUST.md "Admin powers"); the arena was topped up (AUDIT-2026-10-26-R3); storage charging, savings fairness and arena settlement callbacks are fixed (pets deploy of 26 Oct, 4c067df, 04aaeca); pet answers are enclave-signed and checked on chain (64e09dd, 05aaa55). The brain's full-access key stays by design, stated in README "How it works". Whether old keys were removed from Netlify can't be checked from the repo.
+
 Four deep, read-only audits ran in parallel: the odds contract and KLP pool, the pets contract's money,
 the arena contract plus the server's keys, and market integrity (who can know or steer a result).
 Each finding below was checked against the code before it went on this list.

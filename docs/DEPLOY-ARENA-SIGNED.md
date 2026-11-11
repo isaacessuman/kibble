@@ -69,7 +69,7 @@ near tokens kibble.near send-near arena.kibble.near '1 NEAR' network-config main
 2. Deploy (no init call):
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy arena.kibble.near use-file target/near/kibble_arena/kibble_arena.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy arena.kibble.near use-file target/near/kibble_arena/kibble_arena.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 (build it there first after merging, and check the sha256 above; or deploy this worktree's

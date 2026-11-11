@@ -11,13 +11,13 @@ Built 22 Oct 2026 from `docs/BREEDING.md`: stud listings, a payable `breed` that
 The wasm is built from `contracts/pets`:
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project/contracts/pets" && cargo near build non-reproducible-wasm
+cd contracts/pets && cargo near build non-reproducible-wasm
 ```
 
 `migrate_v7` keeps every pet and every v6 map as it is and adds four empty maps: `studs` (pet id → fee), `parents` (child → (stud, proposer's pet)), `children` (pet → its children) and `last_bred` (pet → nanoseconds of its last birth). Existing pets read `parents: null`, `children: 0`, `stud_fee: null`, `last_bred_at: 0`.
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm with-init-call migrate_v7 json-args '{}' prepaid-gas '50 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm with-init-call migrate_v7 json-args '{}' prepaid-gas '50 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
 ```
 
 Status on 22 Oct: done. The deployed code hash equals the sha256 of a fresh build of the committed source:

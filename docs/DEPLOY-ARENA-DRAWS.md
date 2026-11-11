@@ -54,7 +54,7 @@ older than this change.
 1. Deploy (no init call), the reproducible wasm built from `a18a192`:
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy arena.kibble.near use-file target/near/kibble_arena/kibble_arena.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy arena.kibble.near use-file target/near/kibble_arena/kibble_arena.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 2. The brain's arena key gets the two new methods. Claude generates the key and writes it to `.env` and
