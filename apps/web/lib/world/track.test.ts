@@ -28,7 +28,8 @@ describe("the race track on Kartwheel Cay", () => {
   });
   it("has its paddock on open ground inside the circuit, a walk from the island's own ferry pier", () => {
     expect(walkable(PADDOCK.x, PADDOCK.z)).toBe(true); expect(trackDist(PADDOCK.x, PADDOCK.z)).toBeGreaterThan(ROAD_HW + VERGE + 4);
-    const q = pushOut(PADDOCK.x, PADDOCK.z, 1.5); expect(Math.hypot(q.x - PADDOCK.x, q.z - PADDOCK.z)).toBeLessThan(0.01);
+    // (a pet can stand on it: the only thing near is its own flag pole, a step away)
+    const q = pushOut(PADDOCK.x, PADDOCK.z); expect(Math.hypot(q.x - PADDOCK.x, q.z - PADDOCK.z)).toBeLessThan(0.01);
     expect(Math.hypot((PADDOCK.x - CAY.cx) / CAY.rx, (PADDOCK.z - CAY.cz) / CAY.rz)).toBeLessThan(0.6);
     // the grandstand (its front row to its back wall, end to end) stands clear of the road, its sand and its tyre walls
     for (const dx of [-STAND.len / 2 - 0.5, 0, STAND.len / 2 + 0.5]) for (const dz of [-0.8, 4, 8.6]) expect(trackDist(STAND.x + dx, STAND.z + dz), `${dx}, ${dz}`).toBeGreaterThan(ROAD_HW + VERGE + 1.8);

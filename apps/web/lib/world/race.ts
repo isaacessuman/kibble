@@ -84,6 +84,7 @@ export type Race = {
   t: number; state: "count" | "run" | "done"; over: number; /** when the first kart came home */ first: number | null;
   boxes: number[]; hazards: Hazard[]; events: RaceEvent[]; rnd: () => number;
   /** seconds since the race was made (the lights' count included): what a remote kart's last word is timed by */ clock: number; /** not the host's machine: the host says when it is over */ guest: boolean; made: number;
+  /** the numbers of everything other machines' karts have left on the road, and when each last did */ seen: Set<number>; lastHaz: number[];
 };
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -113,7 +114,7 @@ export function createRace(o: { entrants: Entrant[]; laps: number; level: Level;
       startAt: rnd() < [0.15, 0.45, 0.8][o.level] ? -0.6 : -0.02 - rnd() * 0.1, gasAt: null,
     };
   });
-  return { racers, laps: o.laps, level: o.level, assist: o.assist, t: -3.6, state: "count", over: 0, first: null, boxes: BOX_ROWS.map(() => 0), hazards: [], events: [], rnd, clock: 0, guest: !!o.guest, made: 0 };
+  return { racers, laps: o.laps, level: o.level, assist: o.assist, t: -3.6, state: "count", over: 0, first: null, boxes: BOX_ROWS.map(() => 0), hazards: [], events: [], rnd, clock: 0, guest: !!o.guest, made: 0, seen: new Set(), lastHaz: [] };
 }
 
 /** A house pet's pace as a share of the player's top speed: the quickest of them a touch under the level's pace, the
@@ -159,7 +160,9 @@ export function stepRace(R: Race, dt: number, you: Input) {
   if (R.state === "run" && !R.guest && done) { R.over += dt; if (R.over > (live ? 4 : 8) || R.racers.every((r) => r.time !== null)) finishAll(R); }
   if (R.state === "run" && R.first !== null && R.t - R.first > (R.guest ? 50 : 30)) finishAll(R);
   if (you.use && player) useItem(R, player);
-  for (const r of R.racers) { if (r.remote) stepRemote(R, r, dt); else stepRacer(R, r, dt, r.you && r.time === null ? (R.assist ? assisted(r, you) : you) : drive(R, r, player, dt)); }
+  // (the house pets pace themselves against the leading player still racing: in a live race that may be a guest)
+  let pacer = player; for (const r of R.racers) if ((r.you || r.remote) && !r.left && r.time === null && (!pacer || pacer.time !== null || r.total > pacer.total)) pacer = r;
+  for (const r of R.racers) { if (r.remote) stepRemote(R, r, dt); else stepRacer(R, r, dt, r.you && r.time === null ? (R.assist ? assisted(r, you) : you) : drive(R, r, pacer, dt)); }
   bump(R, dt); things(R, dt); places(R);
 }
 
@@ -190,22 +193,39 @@ function stepRemote(R: Race, r: Racer, dt: number) {
 }
 /** What this machine tells the others about a kart it drives. */
 export const kartState = (r: Racer): KartState => ({ x: r.x, z: r.z, h: r.h, v: r.v, drift: r.drift, stage: r.stage, boost: r.boost > 0, spin: r.spin > 0, bubble: r.bubble > 0, rescue: r.rescue > 0, lap: r.lap, d: r.d });
-/** A remote kart's word arrives. (Only for a kart that is remote here: nobody else moves a kart this machine drives.) */
-export function setRemote(R: Race, slot: number, s: KartState) { const r = R.racers[slot]; if (!r?.remote || r.time !== null) return; if (!r.net) { r.x = s.x; r.z = s.z; r.h = s.h; } r.net = { ...s, at: R.clock }; }
-/** A remote kart says it is home, and in what time by its own clock. */
-export function remoteFinished(R: Race, slot: number, time: number) { const r = R.racers[slot]; if (!r?.remote || r.time !== null || !(time > 5)) return; r.time = time; r.total = R.laps * LAP; R.first ??= R.t; places(R); }
+/** A remote kart's word arrives. (Only for a kart that is remote here: nobody else moves a kart this machine drives.)
+    Still listened to once it is home, so it is seen rolling on round the track and not parked on the line. */
+export function setRemote(R: Race, slot: number, s: KartState) { const r = R.racers[slot]; if (!r?.remote || r.left) return; if (!r.net) { r.x = s.x; r.z = s.z; r.h = s.h; } r.net = { ...s, at: R.clock }; }
+/** A remote kart says it is home, and in what time by its own clock. Believed only if this machine has seen it
+    about to be: the race on, the kart on its last lap and most of the way round it (or over the line). And its time
+    is taken only if it is near this machine's own clock: a machine that stalled (a hidden tab, a slow phone) has a
+    clock that stopped with it, and one that lies can say anything. Otherwise the time is this machine's own. */
+export function remoteFinished(R: Race, slot: number, time: number) {
+  const r = R.racers[slot]; if (!r?.remote || r.left || r.time !== null || R.state !== "run" || R.t < 8) return;
+  if (!(r.lap >= R.laps || (r.lap === R.laps - 1 && r.d > LAP * 0.55))) return;
+  r.time = ms(Math.abs(time - R.t) <= 2.5 ? time : R.t); r.total = R.laps * LAP; R.first ??= R.t; places(R);
+}
 /** The host's word that it is over, with everyone's time (by slot). A guest's machine takes it as the result. */
 export function closeRace(R: Race, times: Array<number | null>) {
   if (R.state === "done") return;
-  R.racers.forEach((r, i) => { const t = times[i]; if (t != null && t > 0 && !(r.you && r.time !== null)) r.time = t; else if (t == null && !r.you) r.left = true; });
+  // (its table is the result for everyone, this player's own row included: a finish that crossed the host's last word
+  // must not leave two machines showing two results)
+  R.racers.forEach((r, i) => { const t = times[i]; if (t != null && t > 0) { r.time = t; r.left = false; } else if (!r.you || r.time === null) { r.left = true; r.time = null; } });
   finishAll(R);
 }
 /** Something another machine's kart left on the road, and something on the road another machine's kart used up. */
+/* Believed only as far as a real kart could do it: left where that kart is (a puddle just behind it, yarn just ahead),
+   on the road, with a number of its own that hasn't been used before, no more often than a kart can pick treats up,
+   and never more than a few of one kart's lying about at once. */
 export function addHazard(R: Race, h: { id: number; kind: "puddle" | "yarn"; d: number; off: number; by: number }) {
-  if (R.hazards.some((q) => q.id === h.id) || R.hazards.length > 40) return;
-  const q = besideTrack(h.d, h.off); R.hazards.push({ id: h.id, kind: h.kind, x: q.x, z: q.z, d: ((h.d % LAP) + LAP) % LAP, off: h.off, life: h.kind === "yarn" ? 3.2 : 25, by: R.racers[h.by]?.id ?? "" });
+  const r = R.racers[h.by]; if (!r?.remote || r.left || R.state !== "run" || Math.floor(h.id / 1000) !== h.by || R.seen.has(h.id)) return;
+  const gap = ahead(r.d, h.d); if (gap < -12 || gap > 14 || Math.abs(h.off - r.off) > 4.5 || Math.abs(h.off) > ROAD_HW + VERGE) return;
+  if (R.clock - (R.lastHaz[h.by] ?? -9) < 1 || R.hazards.filter((q) => q.by === r.id).length >= 5) return;
+  R.seen.add(h.id); R.lastHaz[h.by] = R.clock;
+  const q = besideTrack(h.d, h.off); R.hazards.push({ id: h.id, kind: h.kind, x: q.x, z: q.z, d: ((h.d % LAP) + LAP) % LAP, off: h.off, life: h.kind === "yarn" ? 3.2 : 25, by: r.id });
 }
-export function dropHazard(R: Race, id: number) { R.hazards = R.hazards.filter((h) => h.id !== id); }
+/** Used up by a remote kart: only one that is there to have driven through it. */
+export function dropHazard(R: Race, id: number, slot: number) { const r = R.racers[slot], h = R.hazards.find((q) => q.id === id); if (!r?.remote || !h || hyp(r.x - h.x, r.z - h.z) > 9) return; R.hazards = R.hazards.filter((q) => q !== h); }
 /** A player went away before the end: their kart stops where it is, and nobody waits for it. */
 export function remoteLeft(R: Race, slot: number) { const r = R.racers[slot]; if (!r?.remote || r.time !== null) return; r.left = true; r.net = r.net ? { ...r.net, v: 0, drift: 0, boost: false } : null; }
 
@@ -219,7 +239,7 @@ function stepRacer(R: Race, r: Racer, dt: number, inp: Input) {
   if (r.spin <= 0) {
     if (wantDrift && !r.drift && Math.abs(steer) > 0.25 && r.v > DRIFT_MIN && r.surface < 2) { r.drift = Math.sign(steer); r.charge = 0; r.stage = 0; r.hop = 0.26; }
     if (r.drift && (!wantDrift || r.v < DRIFT_MIN * 0.75 || r.surface === 2)) {
-      if (r.stage > 0 && !wantDrift) { r.boost = Math.max(r.boost, STAGE_BOOST[r.stage - 1]); r.boostK = BOOST; R.events.push({ k: "boost", who: r.id, stage: r.stage }); }
+      if (r.stage > 0 && !wantDrift) { r.boostK = r.boost > 0 ? Math.max(r.boostK, BOOST) : BOOST; r.boost = Math.max(r.boost, STAGE_BOOST[r.stage - 1]); R.events.push({ k: "boost", who: r.id, stage: r.stage }); }
       r.drift = 0; r.charge = 0; r.stage = 0;
     }
     if (r.drift) {
@@ -237,7 +257,7 @@ function stepRacer(R: Race, r: Racer, dt: number, inp: Input) {
   // a boost keeps most of its speed over sand and grass (the rocket bone all of it): that is what a short cut costs
   const grip = boosting ? (r.boostK > BIG_BOOST ? 1 : Math.max(ground, 0.86)) : ground;
   const top = TOP * (r.you ? 1 : r.pace) * (boosting ? r.boostK : 1) * grip * (1 + r.draft * 0.07) * (r.drift ? 0.97 : 1);
-  if (finished) r.v += (Math.min(r.v, TOP * 0.45) - r.v) * Math.min(1, dt * 1.2);
+  if (finished) r.v += (TOP * 0.45 - r.v) * Math.min(1, dt * 1.2);
   else if (gas && !brake) r.v += r.v < top ? Math.min(top - r.v, ACCEL * (boosting ? 2.2 : 1) * (1 - 0.55 * clamp(r.v / top, 0, 1)) * dt) : -Math.min(r.v - top, (r.surface ? 22 : 9) * dt);
   else if (brake) r.v = r.v > 0.5 ? Math.max(0, r.v - BRAKE * dt) : Math.max(-REVERSE, r.v - ACCEL * 0.6 * dt);
   else r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), (COAST + (r.surface ? 8 : 0)) * dt);
@@ -272,7 +292,7 @@ function crossed(R: Race, r: Racer) {
   // (the first lap is timed from the green light, the rest from the line)
   if (r.lap > 0) { const lapTime = R.t - r.lapStart, best = r.bestLap === null || lapTime < r.bestLap; r.lastLap = lapTime; if (best) r.bestLap = lapTime; if (r.time === null) R.events.push({ k: "lap", who: r.id, lap: r.lap, time: lapTime, best }); r.lapStart = R.t; }
   if (r.time !== null) return;
-  if (r.lap >= R.laps) { r.time = ms(R.t); r.total = r.lap * LAP; R.first ??= R.t; places(R); R.events.push({ k: "finish", who: r.id, place: r.place, time: r.time }); }
+  if (r.lap >= R.laps) { r.time = ms(R.t); R.first ??= R.t; places(R); R.events.push({ k: "finish", who: r.id, place: r.place, time: r.time }); }
   else if (r.lap === R.laps - 1 && R.laps > 1) R.events.push({ k: "final", who: r.id });
 }
 
@@ -318,14 +338,14 @@ function things(R: Race, dt: number) {
   const n = R.racers.length;
   for (const r of R.racers) {
     if (r.time !== null || r.rescue > 0) continue;
-    // a box, if it has nothing in hand (a remote kart takes the box out of sight here; what it got is its own business)
+    if (r.remote) continue; // (a remote kart's treats are its own machine's business)
+    // a box, if it has nothing in hand
     for (let k = 0; k < BOX_ROWS.length; k++) {
       const b = BOX_ROWS[k]; if (R.boxes[k] > 0 || Math.abs(ahead(b.d, r.d)) > 1.7 || Math.abs(b.off - r.off) > 1.5) continue;
-      R.boxes[k] = BOX_BACK; if (!r.remote && !r.item && r.rolling <= 0) r.rolling = 1.1;
+      R.boxes[k] = BOX_BACK; if (!r.item && r.rolling <= 0) r.rolling = 1.1;
     }
-    if (r.remote) continue;
     if (r.rolling > 0) { r.rolling -= dt; if (r.rolling <= 0) { r.item = rollItem(n > 1 ? (r.place - 1) / (n - 1) : 0.5, R.rnd()); r.uses = 1; R.events.push({ k: "got", who: r.id, item: r.item }); } }
-    for (const p of PADS) if (Math.abs(ahead(p.d, r.d)) < 2.4 && Math.abs(p.off - r.off) < 2 && !(r.boost > 0.9 && r.boostK >= BIG_BOOST)) { r.boost = 1.0; r.boostK = BIG_BOOST; r.v = Math.max(r.v, TOP * 1.12); R.events.push({ k: "pad", who: r.id }); }
+    for (const p of PADS) if (Math.abs(ahead(p.d, r.d)) < 2.4 && Math.abs(p.off - r.off) < 2 && !(r.boost > 0.9 && r.boostK >= BIG_BOOST)) { r.boostK = r.boost > 0 ? Math.max(r.boostK, BIG_BOOST) : BIG_BOOST; r.boost = Math.max(r.boost, 1.0); r.v = Math.max(r.v, TOP * 1.12); R.events.push({ k: "pad", who: r.id }); }
   }
   for (const h of R.hazards) {
     h.life -= dt;
@@ -340,7 +360,7 @@ function things(R: Race, dt: number) {
 export function useItem(R: Race, r: Racer) {
   const it = r.item; if (!it || r.spin > 0 || r.rescue > 0 || R.state !== "run" || r.time !== null) return;
   r.item = null; R.events.push({ k: "use", who: r.id, item: it });
-  if (it === "zoomies") { r.boost = Math.max(r.boost, 1.5); r.boostK = BIG_BOOST; r.v = Math.max(r.v, TOP * 1.1); }
+  if (it === "zoomies") { r.boostK = r.boost > 0 ? Math.max(r.boostK, BIG_BOOST) : BIG_BOOST; r.boost = Math.max(r.boost, 1.5); r.v = Math.max(r.v, TOP * 1.1); }
   else if (it === "rocket") { r.boost = 3.2; r.boostK = BIG_BOOST + 0.06; r.v = Math.max(r.v, TOP * 1.15); }
   else if (it === "bubble") r.bubble = 9;
   else if (it === "puddle" || it === "yarn") {
@@ -360,8 +380,8 @@ function places(R: Race) {
    towards the inside of a bend. It lifts off when the bend ahead is tighter than the kart can turn at this speed, and
    on the better levels drifts the long bends for the boost, as a player learns to. */
 function drive(R: Race, r: Racer, player: Racer | undefined, dt: number): Input {
-  if (r.you) return r.time !== null ? cruise(r) : NONE; // (the player's own kart, home and rolling on)
-  if (R.state !== "run" || r.time !== null) return r.time !== null ? cruise(r) : NONE;
+  if (r.time !== null) return cruise(r); // home, and rolling on (the player's own kart too)
+  if (r.you || R.state !== "run") return NONE;
   // its lane wanders, so the pack isn't a queue
   if ((r.laneT -= dt) <= 0) { r.laneT = 2.5 + R.rnd() * 5; r.lane = (R.rnd() - 0.5) * 7.5; }
   const look = 5 + r.v * 0.42, s1 = trackAt(r.d + look), s2 = trackAt(r.d + look * 2.2);

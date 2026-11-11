@@ -6,11 +6,12 @@
 /* The loading screen: the town from above under its warm haze, in light colours whatever the system theme, because the picture is light. */
 .wd-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #f2dfc9; color: #1f1a2e; text-align: center; padding: 24px; overflow: hidden; }
 .wd-load strong { font-family: var(--font-display, system-ui, sans-serif); font-size: clamp(34px, min(6vw, 11vh), 72px); line-height: 1; font-weight: 600; letter-spacing: -.015em; }
-.wd-load span { font-family: var(--font-hand, cursive); font-size: 21px; line-height: 1.2; color: #5b5470; max-width: 34ch; text-wrap: balance; }
+/* (the line under the name is in the site's own text face, not the handwriting one: this is the first screen a visitor sees) */
+.wd-load span { font-family: var(--font-body, system-ui, sans-serif); font-size: 18px; font-weight: 700; line-height: 1.35; color: #4a4360; max-width: 34ch; text-wrap: balance; }
 /* the whole screen, kept to the bottom so the near island stays in; the hazy sky at the top holds the words, softened a touch more so they read on any crop, and the camera drifts slowly in */
 .wd-load-art { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; display: block; object-fit: cover; object-position: 50% 70%; transform-origin: 50% 60%; animation: wd-drift 24s ease-out both; }
 .wd-load::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(242,223,201,.82), rgba(242,223,201,.45) 26%, rgba(242,223,201,0) 46%); pointer-events: none; }
-@keyframes wd-drift { from { transform: scale(1.06); } to { transform: scale(1); } }
+@keyframes wd-drift { from { transform: scale(1.03); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .wd-load-art { animation: none; } }
 .wd-load-text { text-shadow: 0 0 10px rgba(242,223,201,.95), 0 0 3px rgba(242,223,201,.9); position: absolute; z-index: 1; left: 0; right: 0; top: clamp(14px, 9vh, 110px); display: grid; justify-items: center; gap: 12px; padding: 0 24px; }
 .wd-bar { width: min(360px, 70vw); height: 14px; border-radius: 99px; background: rgba(31,26,46,.12); overflow: hidden; }
@@ -279,3 +280,5 @@
 .wd-raceask-bar { height: 6px; border-radius: 99px; background: #eadcc0; overflow: hidden; margin: 0 0 12px; }
 .wd-raceask-bar i { display: block; height: 100%; background: #e2613f; transition: width .2s linear; }
 .wd-pin--race { background: #33291f; width: 28px; height: 28px; font-size: 15px; z-index: 1; }
+/* a narrow phone: what a kart was ("its owner said yes", "left the race") goes under its name, not off the edge */
+@media (max-width: 480px) { .wd-race-table span { white-space: normal; } .wd-race-table small { display: block; } .wd-race-table li { grid-template-columns: 18px 1fr auto 52px; gap: 6px; padding: 5px 8px; } }

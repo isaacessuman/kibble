@@ -58,14 +58,16 @@ export function makeCircuit(phone: boolean) {
   const lights: THREE.Mesh[] = [];
   {
     const k = new Kit(), c = Math.cos(h0), s = Math.sin(h0), W = ROAD_HW + VERGE + 1.2, at = (dx: number, dz = 0) => ({ x: s0.x + dx * c + dz * s, z: s0.z - dx * s + dz * c });
-    for (const side of [-1, 1]) { const p = at(side * W); k.cyl(0.42, 0.5, 8.6, 0x3a3f4e, p.x, Y, p.z, 12); k.box(1.5, 0.5, 1.5, 0x2c2f3a, p.x, Y, p.z, h0); k.ball(0.55, 0xffc94d, p.x, Y + 8.9, p.z); }
-    k.box(W * 2 + 0.6, 1.9, 0.5, 0x2c2f3a, s0.x, Y + 6.6, s0.z, h0); k.box(W * 2 + 0.6, 0.22, 0.7, 0xffc94d, s0.x, Y + 8.5, s0.z, h0); k.box(W * 2 + 0.6, 0.22, 0.7, 0xffc94d, s0.x, Y + 6.4, s0.z, h0);
-    k.box(5.4, 1.05, 0.7, 0x17171c, s0.x, Y + 5.2, s0.z, h0); // the lights' housing
+    // (high enough that the camera of a phone held upright, which rides about six metres up, passes under the lights)
+    const UP = 1.3;
+    for (const side of [-1, 1]) { const p = at(side * W); k.cyl(0.42, 0.5, 8.6 + UP, 0x3a3f4e, p.x, Y, p.z, 12); k.box(1.5, 0.5, 1.5, 0x2c2f3a, p.x, Y, p.z, h0); k.ball(0.55, 0xffc94d, p.x, Y + 8.9 + UP, p.z); }
+    k.box(W * 2 + 0.6, 1.9, 0.5, 0x2c2f3a, s0.x, Y + 6.6 + UP, s0.z, h0); k.box(W * 2 + 0.6, 0.22, 0.7, 0xffc94d, s0.x, Y + 8.5 + UP, s0.z, h0); k.box(W * 2 + 0.6, 0.22, 0.7, 0xffc94d, s0.x, Y + 6.4 + UP, s0.z, h0);
+    k.box(5.4, 1.05, 0.7, 0x17171c, s0.x, Y + 5.2 + UP, s0.z, h0); // the lights' housing
     const m = new THREE.Mesh(k.merged("base")!, clay(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 }), { bump: 0.4, freq: 3 })); m.castShadow = !phone; group.add(m);
     // the banner, read from the grid
     const banner = tex(1024, 128, (g) => { g.fillStyle = "#1d2030"; g.fillRect(0, 0, 1024, 128); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { if ((i + j) % 2) continue; g.fillStyle = "#f7f4ee"; g.fillRect(i * 16, j * 16, 16, 16); g.fillRect(896 + i * 16, j * 16, 16, 16); } g.fillStyle = "#ffd76a"; g.font = "900 78px 'Baloo 2', system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("KIBBLE GRAND PRIX", 512, 68); }, false);
-    for (const face of [-1, 1]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, 1.7), new THREE.MeshBasicMaterial({ map: banner, toneMapped: false })); const p = at(0, face * 0.27); b.position.set(p.x, Y + 7.55, p.z); b.rotation.y = h0 + (face > 0 ? 0 : Math.PI); group.add(b); }
-    for (let i = 0; i < 5; i++) { const p = at((i - 2) * 1.0, -0.38), l = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), new THREE.MeshBasicMaterial({ color: 0x3a1512, toneMapped: false })); l.position.set(p.x, Y + 5.72, p.z); group.add(l); lights.push(l); }
+    for (const face of [-1, 1]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, 1.7), new THREE.MeshBasicMaterial({ map: banner, toneMapped: false })); const p = at(0, face * 0.27); b.position.set(p.x, Y + 7.55 + UP, p.z); b.rotation.y = h0 + (face > 0 ? 0 : Math.PI); group.add(b); }
+    for (let i = 0; i < 5; i++) { const p = at((i - 2) * 1.0, -0.38), l = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), new THREE.MeshBasicMaterial({ color: 0x3a1512, toneMapped: false })); l.position.set(p.x, Y + 5.72 + UP, p.z); group.add(l); lights.push(l); }
   }
 
   // ---- tyre walls along the outside of the bends, and arrow boards where the road turns hardest
@@ -128,7 +130,7 @@ export function makeCircuit(phone: boolean) {
   setBoxes(0, BOX_ROWS.map(() => 0));
 
   // ---- what a race leaves on the road: puddles and rolling yarn, and the bubble round a kart
-  const puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(1.5, 20).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x4fb3ff, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.82, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }), 12);
+  const puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(1.5, 20).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x4fb3ff, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.82, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }), 24);
   const yarns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.75, 1), new THREE.MeshStandardMaterial({ color: 0xff5fa8, roughness: 0.9, flatShading: true }), 8);
   const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1.75, 18, 12), new THREE.MeshStandardMaterial({ color: 0xbfeaff, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.3, depthWrite: false }), 8);
   for (const m of [puddles, yarns, bubbles]) { m.frustumCulled = false; m.count = 0; group.add(m); }

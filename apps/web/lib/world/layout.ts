@@ -1,5 +1,5 @@
 import { PLACES, NODES, EDGES, W, H, type Place, type PlaceId, type XY } from "../town-map";
-import { APRON, CAY, PADDOCK, ROAD_HW, VERGE, trackDist } from "./track";
+import { APRON, CAY, PADDOCK, ROAD_HW, STAND, TRACK, VERGE, trackDist } from "./track";
 
 /* The 3D world's geometry (Kibble Town), with no three.js in it so a test can prove it: every door and
    landmark stands on land and can be walked to from the lawn. The harbour keeps the painted town's layout
@@ -271,6 +271,8 @@ export const HOUSES: House[] = (() => {
 export type Solid = { x0: number; z0: number; x1: number; z1: number };
 /** Everything a body or the camera can't pass through that isn't round. */
 export const SOLIDS: Solid[] = [...BOXES, ...HOUSES];
+// on Kartwheel Cay: the grandstand and the podium (lib/world/circuit.ts draws them where these say)
+SOLIDS.push({ x0: STAND.x - STAND.len / 2 - 0.3, z0: STAND.z - 0.9, x1: STAND.x + STAND.len / 2 + 0.3, z1: STAND.z + 8.6 }, { x0: PADDOCK.x + 3.5, z0: PADDOCK.z + 4.8, x1: PADDOCK.x + 10.5, z1: PADDOCK.z + 7.2 });
 const inBox = (x: number, z: number, m: number) => SOLIDS.some((b) => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
 
 export type TreeKind = "round" | "pine" | "palm" | "mushroom" | "willow" | "apple";
@@ -361,6 +363,8 @@ addCircle({ x: FOUNTAIN.x, z: FOUNTAIN.z, r: 5.4 });
 // the notice board is wide: a circle at each post and one in the middle, along the way it faces
 { const ry = Math.atan2(FOUNTAIN.x - NOTICE.x, FOUNTAIN.z - NOTICE.z), ax = Math.cos(ry), az = -Math.sin(ry); for (const t of [-1.7, 0, 1.7]) addCircle({ x: NOTICE.x + ax * t, z: NOTICE.z + az * t, r: 0.6 }); }
 for (const l of LAMPS) addCircle({ x: l.x, z: l.z, r: 0.25 });
+// the start gantry's two posts and the paddock's flag pole
+{ const s = TRACK[0], w = ROAD_HW + VERGE + 1.2; for (const side of [-1, 1]) addCircle({ x: s.x - s.tz * w * side, z: s.z + s.tx * w * side, r: 0.6 }); addCircle({ x: PADDOCK.x, z: PADDOCK.z - 1.2, r: 0.3 }); }
 for (const p of PROPS) addCircle({ x: p.x, z: p.z, r: p.kind === "cart" ? 1 : p.kind === "bench" ? 0.8 : 0.5 });
 
 /** Pushes a body out of whatever it walked into. */

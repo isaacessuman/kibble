@@ -176,7 +176,8 @@ const BUILD: Record<Exclude<WorldPlaceId, "lawn">, (k: Kit, w: number, d: number
     // the odds board
     k.rbox(10, 3.6, 0.5, 0x1d2a3f, 0, 7.6, d / 2 - 3.2, 0.14);
     for (let i = 0; i < 7; i++) { const bh = 0.5 + Math.abs(Math.sin(i * 1.9)) * 1.9 + i * 0.09; k.box(0.8, bh, 0.1, i % 2 ? 0x7cffb0 : 0xffd27a, -3.9 + i * 1.3, 8, d / 2 - 2.9, 0, "glow"); }
-    k.sign("KIBBLE ODDS", 0, 1.4 + h + 0.2, d / 2 - 0.2, 8, 1.3);
+    // (proud of the roof's front, which comes out past the wall: set back under it, the top half of the name was hidden)
+    k.sign("KIBBLE ODDS", 0, 1.4 + h - 0.1, d / 2 + 0.22, 8, 1.3);
   },
   library(k, w, d) {
     k.rbox(w - 3, 13, d - 2, 0xb5694a, -1.4, 0, 0, 0.3); k.gable(d + 1, 5, w - 1.2, NAVY, -1.4, 13, 0, Math.PI / 2);

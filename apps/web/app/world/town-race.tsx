@@ -96,16 +96,18 @@ function useEngine(on: boolean, speed: number, boosting: boolean) {
 
 type Flash = { text: string; tone: "big" | "good" | "bad" | "note"; until: number };
 /** The dials while a race is on, the lights' count, and the result when it is over. */
-export function RaceHud({ api, sink, phone, setup, guests, sound, hum, live, host, kinds, onOver, onAgain, onSetup, onLeave }: {
+export function RaceHud({ api, sink, phone, setup, guests, sound, hum, live, host, kinds, note, onOver, onAgain, onSetup, onLeave }: {
   api: RefObject<WorldApi | null>; sink: MutableRefObject<((e: RaceEvent) => void) | null>; phone: boolean; setup: RaceSetup; guests: Guest[];
   sound: (freq: number, len?: number, type?: OscillatorType, vol?: number) => void; /** whether the engine is heard (it goes quiet with the music) */ hum: boolean;
-  /** other players are driving in it; whether this player called it; and who drives each kart (by its id in the race) */ live: boolean; host: boolean; kinds: Record<string, "house" | "player" | "proxy">; /** once, when everyone is home: who came where */ onOver: (order: RaceView["order"]) => void; onAgain: () => void; onSetup: () => void; onLeave: () => void;
+  /** other players are driving in it; whether this player called it; and who drives each kart (by its id in the race) */ live: boolean; host: boolean; kinds: Record<string, "house" | "player" | "proxy">; /** something to say as it starts (a driver who couldn't come) */ note: string | null; /** once, when everyone is home: who came where */ onOver: (order: RaceView["order"]) => void; onAgain: () => void; onSetup: () => void; onLeave: () => void;
 }) {
   const [v, setV] = useState<RaceView | null>(null), [flash, setFlash] = useState<Flash | null>(null), [count, setCount] = useState<string | null>(null), [record, setRecord] = useState<"time" | "cup" | null>(null), [hint, setHint] = useState(() => !read("drifted", false));
   const saved = useRef(false), was = useRef(0), told = useRef(false);
   useEngine(hum && !!v && v.state !== "done" && v.time === null, Math.round((v?.speed ?? 0) * 40) / 40, (v?.boost ?? 0) > 0);
   useEffect(() => { if (v?.state === "done" && !told.current) { told.current = true; onOver(v.order); } }, [v, onOver]);
   useEffect(() => { const t = setInterval(() => setV(api.current?.race.view() ?? null), 80); return () => clearInterval(t); }, [api]);
+  // (whatever button started the race keeps the keyboard's focus otherwise, and Space, the drift key, would press it again)
+  useEffect(() => { (document.activeElement as HTMLElement | null)?.blur?.(); }, []);
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), Math.max(0, flash.until - Date.now())); return () => clearTimeout(t); }, [flash]);
   useEffect(() => {
     const say = (text: string, tone: Flash["tone"], ms = 1500) => setFlash({ text, tone, until: Date.now() + ms });
@@ -130,9 +132,10 @@ export function RaceHud({ api, sink, phone, setup, guests, sound, hum, live, hos
   }, [sink, sound, hint]);
   // a place gained or lost has its own little sound
   useEffect(() => { if (!v || v.state !== "run" || v.time !== null) return; if (was.current && v.place !== was.current) sound(v.place < was.current ? 880 : 300, 0.1, "triangle", 0.08); was.current = v.place; }, [v, sound]);
-  // home: the best time for this kind of race, and a cup for a win at this pace
+  // over: the best time for this kind of race, and a cup for a win at this pace. Kept when the result is final (in a
+  // live race that is the host's table, which can put a late finisher ahead), not at the moment of crossing the line.
   useEffect(() => {
-    if (!v || v.time === null || saved.current) return; saved.current = true;
+    if (!v || v.state !== "done" || v.time === null || saved.current) return; saved.current = true;
     const old = read<number | null>(bestKey(setup), null), cups = read<number[]>("cups", [0, 0, 0]); let got: "time" | "cup" | null = null;
     if (old === null || v.time < old) { write(bestKey(setup), +v.time.toFixed(2)); if (old !== null) got = "time"; }
     if (v.place === 1) { if (!cups[setup.level]) got = "cup"; cups[setup.level] = (cups[setup.level] ?? 0) + 1; write("cups", cups); }
@@ -148,13 +151,13 @@ export function RaceHud({ api, sink, phone, setup, guests, sound, hum, live, hos
           <div className="wd-race-lap"><span>Lap {v.lap}/{v.laps}</span><span>{clock(Math.max(0, v.time ?? v.t))}</span></div>
         </div>
         <ol className="wd-race-order">{v.order.slice(0, 8).map((r) => <li key={r.id} className={r.you ? "you" : ""}><i>{r.place}</i>{r.name}</li>)}</ol>
-        <button className={`wd-race-item${v.item ? " has" : ""}${v.rolling ? " roll" : ""}`} onClick={() => api.current?.race.item()} disabled={!v.item} aria-label={v.item ? `Use ${ITEMS[v.item].name}` : "No treat in hand"} title={v.item ? ITEMS[v.item].tip : undefined}>
+        <button className={`wd-race-item${v.item ? " has" : ""}${v.rolling ? " roll" : ""}`} onClick={(e) => { api.current?.race.item(); e.currentTarget.blur(); }} disabled={!v.item} aria-label={v.item ? `Use ${ITEMS[v.item].name}` : "No treat in hand"} title={v.item ? ITEMS[v.item].tip : undefined}>
           <span>{v.rolling ? "🎁" : v.item ? ITEMS[v.item].icon : ""}</span>{v.item && !phone && <kbd>E</kbd>}
         </button>
         {(v.drifting || v.boost > 0) && <div className="wd-race-drift" style={{ ["--ink" as string]: v.boost > 0 && !v.drifting ? "#ffb347" : stageInk }}><i style={{ width: `${Math.round((v.drifting ? (v.stage + v.charge) / 3 : Math.min(1, v.boost / 2.3)) * 100)}%` }} /></div>}
         {phone && <button className="wd-race-driftbtn" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); api.current?.race.drift(true); }} onPointerUp={() => api.current?.race.drift(false)} onPointerCancel={() => api.current?.race.drift(false)} onContextMenu={(e) => e.preventDefault()}>Drift</button>}
         {count && <div className={`wd-race-count${count === "GO!" ? " go" : ""}`} key={count}>{count}</div>}
-        {v.state === "count" && v.t > -3.2 && v.t < -1.2 && <div className="wd-race-tip">Press {phone ? "nothing: it goes by itself" : "W just as the last light comes on for a flying start"}</div>}
+        {v.state === "count" && v.t > -3.2 && v.t < -1.2 && <div className="wd-race-tip">{note ? <>{note}<br /></> : null}{phone ? "It goes by itself on green. Push the stick forward just as the last light comes on for a flying start" : "Press W just as the last light comes on for a flying start"}</div>}
         {v.wrong && <div className="wd-race-flash bad">Wrong way!</div>}
         {!v.wrong && flash && <div className={`wd-race-flash ${flash.tone}`} key={flash.text + flash.until}>{flash.text}</div>}
         {hint && v.state === "run" && v.t > 5 && v.t < 24 && !v.drifting && v.time === null && <div className="wd-race-tip">{phone ? "Hold Drift" : "Hold Space"} while turning through a bend, then let go for a boost</div>}

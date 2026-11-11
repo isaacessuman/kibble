@@ -79,7 +79,7 @@ export function decodeGp(u: Uint8Array): GpMsg | null {
 // ------------------------------------------------------------------ one machine's side of a live race
 /** What this machine has to say about the karts it drives: the player's own, and for the host the house pets' too. */
 export function netOut(R: Race): Uint8Array<ArrayBuffer> | null {
-  const mine = R.racers.filter((r) => !r.remote && r.time === null && R.state !== "done");
+  const mine = R.state === "done" ? [] : R.racers.filter((r) => !r.remote); // (a kart that is home is still told of: it rolls on round the track)
   return mine.length ? packKarts(mine.map((r) => ({ slot: r.slot, s: kartState(r) }))) : null;
 }
 /** Another machine's karts. `may` says which slots that sender drives: nobody moves a kart that isn't theirs. */
@@ -99,7 +99,7 @@ export function gpOut(R: Race, nonce: number, e: RaceEvent): GpMsg | null {
 /** A message from another machine in this race. `may` as above; only the host's word ends the race. */
 export function gpIn(R: Race, m: GpMsg, may: (slot: number) => boolean, fromHost: boolean) {
   if (m.k === "haz") { if (may(m.by)) addHazard(R, m); }
-  else if (m.k === "hazgone") { if (may(m.who)) dropHazard(R, m.id); }
+  else if (m.k === "hazgone") { if (may(m.who)) dropHazard(R, m.id, m.who); }
   else if (m.k === "fin") { if (may(m.slot)) remoteFinished(R, m.slot, m.time); }
   else if (m.k === "left") { if (may(m.slot)) remoteLeft(R, m.slot); }
   else if (m.k === "over") { if (fromHost && R.guest && m.times.length === R.racers.length) closeRace(R, m.times); }

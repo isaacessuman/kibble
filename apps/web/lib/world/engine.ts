@@ -918,7 +918,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // A race round Kartwheel Cay. lib/world/race.ts does the driving and keeps the score; this draws it. The player's
   // pet and each rival get one of the spare karts; the rivals are pets put out for the race, like the arena's duellists.
   const circuit = makeCircuit(phone); scene.add(outside(circuit.group));
-  type Run = { R: Race; mine: { slot: number }; use: boolean; slide: Map<string, number>; lit: number; /** players in a live race, not drawn as walkers while it is on */ hide: Set<string> };
+  type Run = { R: Race; mine: { slot: number }; /** each rival's kart, whether or not its pet's model has arrived */ karts: Map<string, { slot: number }>; use: boolean; slide: Map<string, number>; lit: number; /** players in a live race, not drawn as walkers while it is on */ hide: Set<string>; /** whether the town's own karts were switched on before it */ kartsWere: boolean };
   let run: Run | null = null, raceDrift = false;
   // sparks off a drifting kart's back wheels (blue, then orange, then pink), flame from a boost, dust off the sand
   const FX = phone ? 150 : 340, fxPos = new Float32Array(FX * 3).fill(-99), fxCol = new Float32Array(FX * 3), fxVel = new Float32Array(FX * 3), fxLife = new Float32Array(FX); let fxNext = 0;
@@ -936,12 +936,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
   const startRace = (o: { rivals: WorldPet[]; laps: number; level: Level; assist: boolean; live?: LiveGrid }) => {
     if (run || ride || flight || inArena || room || photo) return false;
+    const g = o.live ? o.live.grid.slice(0, 8) : []; if (o.live && g.filter((q) => q.who === "you").length !== 1) return false;
     if (drive) leaveKart();
-    kartsOn = false; guideTo = null; aim();
+    const kartsWere = kartsOn; kartsOn = false; guideTo = null; aim();
     let R: Race;
     if (o.live) {
       // a live race: the grid is the host's, the same on every machine; a guest's machine drives only its own kart
-      const g = o.live.grid.slice(0, 8); if (g.filter((q) => q.who === "you").length !== 1) return false;
       R = createRace({ entrants: g.map((q, i) => (q.who === "you" ? { id: "me", name: opts.me.name, you: true } : { id: `race:${i}`, name: q.pet.name, remote: q.who === "remote" || !o.live!.host })), laps: o.laps, level: o.level, assist: o.assist, seed: o.live.seed, grid: true, guest: !o.live.host });
       g.forEach((q, i) => { if (q.who !== "you") api.addPlayer({ id: `race:${i}`, pet: q.pet }); });
     } else {
@@ -949,7 +949,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       rivals.forEach((pet, i) => api.addPlayer({ id: `race:${i}`, pet }));
     }
     const mine = { slot: -1 }; lendKart(mine, true);
-    run = { R, mine, use: false, slide: new Map(), lit: 0, hide: new Set(o.live?.hide ?? []) }; raceDrift = false; circuit.setLights(0, false);
+    run = { R, mine, karts: new Map(), use: false, slide: new Map(), lit: 0, hide: new Set(o.live?.hide ?? []), kartsWere }; raceDrift = false; circuit.setLights(0, false);
     const q = R.racers.find((r) => r.you)!; me.x = q.x; me.z = q.z; me.heading = q.h; vx = vz = vy = speedNow = 0; grounded = true; keys.clear();
     cam.yaw = q.h + Math.PI + 2.3; cam.pitch = 0.24; cam.dist = 8; cam.actual = 11; cam.tx = q.x; cam.tz = q.z; cam.ty = TOWN_Y + 1.9; cam.lastDrag = -9;
     calmFrom = clock + 3; stepRun(0.0001); updatePrompt(); stream();
@@ -958,21 +958,27 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const endRace = () => {
     if (!run) return;
     for (let i = 0; i < 8; i++) api.removePlayer(`race:${i}`);
-    lendKart(run.mine, false); run = null; raceDrift = false; kartsOn = true;
+    // (everyone in a live race comes back to the paddock: side by side, not all on one spot)
+    const mySlot = run.R.racers.find((r) => r.you)?.slot ?? 0, across = (mySlot - (run.R.racers.length - 1) / 2) * 1.7;
+    for (const k of run.karts.values()) lendKart(k, false);
+    lendKart(run.mine, false); kartsOn = run.kartsWere; run = null; raceDrift = false;
     circuit.setLights(0, false); circuit.setPuddles([]); circuit.setYarn([], 0); circuit.setBubbles([], 0);
-    me.x = PADDOCK.x; me.z = PADDOCK.z + 3; me.y = heightAt(me.x, me.z); me.heading = Math.PI; me.root.rotation.x = me.root.rotation.z = 0; vx = vz = vy = speedNow = leanNow = 0; grounded = true; keys.clear();
+    me.x = PADDOCK.x + across; me.z = PADDOCK.z + 3.4; me.y = heightAt(me.x, me.z); me.heading = Math.PI; me.root.rotation.x = me.root.rotation.z = 0; vx = vz = vy = speedNow = leanNow = 0; grounded = true; keys.clear();
     cam.yaw = 0; cam.pitch = 0.3; cam.dist = 8; cam.tx = me.x; cam.tz = me.z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
     calmFrom = clock + 3; updatePrompt(); stream();
   };
-  const bubbleAt: Array<{ x: number; y: number; z: number }> = [];
+  const bubbleAt: Array<{ x: number; y: number; z: number }> = [], pudAt: Array<{ x: number; z: number }> = [], yarnAt: Array<{ x: number; z: number }> = [], SIDES = [-1, 1];
+  const raceIn = { steer: 0, gas: false, brake: false, drift: false, use: false }, kartAt = { x: 0, z: 0, y: 0, h: 0, pitch: 0, roll: 0 };
   const stepRun = (dt: number) => {
     const u = run!, R = u.R, down = (a: string, b: string) => keys.has(a) || keys.has(b);
     const steer = THREE.MathUtils.clamp((down("KeyD", "ArrowRight") ? 1 : 0) - (down("KeyA", "ArrowLeft") ? 1 : 0) + joy.x, -1, 1), brake = down("KeyS", "ArrowDown") || joy.y < -0.55;
-    // a phone has no pedal: the kart goes by itself there, and the stick pulled back brakes
-    const gas = !brake && (phone || down("KeyW", "ArrowUp") || joy.y > 0.3);
-    const inp = { steer, gas, brake, drift: raceDrift || keys.has("Space") || down("ShiftLeft", "ShiftRight"), use: u.use }; u.use = false;
+    // A phone has no pedal: once the lights are green the kart goes by itself there, and the stick pulled back brakes.
+    // While they count down it waits, as a kart with a pedal does: pushing the stick forward on the last light is its
+    // flying start. (Going "by itself" from the first light was read as a foot down too early, and every phone stalled.)
+    const gas = !brake && (down("KeyW", "ArrowUp") || joy.y > 0.3 || (phone && R.state !== "count"));
+    const inp = raceIn; inp.steer = steer; inp.gas = gas; inp.brake = brake; inp.drift = raceDrift || keys.has("Space") || down("ShiftLeft", "ShiftRight"); inp.use = u.use; u.use = false;
     // (a long frame is run as two steps: the race is the same race at 30 frames a second as at 60)
-    if (dt > 0.024) { stepRace(R, dt / 2, inp); stepRace(R, dt / 2, { ...inp, use: false }); } else stepRace(R, dt, inp);
+    if (dt > 0.024) { stepRace(R, dt / 2, inp); inp.use = false; stepRace(R, dt / 2, inp); } else stepRace(R, dt, inp);
     for (const e of R.events) {
       if (e.k === "count") { u.lit = e.n === 3 ? 2 : e.n === 2 ? 4 : 5; circuit.setLights(u.lit, false); }
       else if (e.k === "go") circuit.setLights(5, true);
@@ -980,19 +986,22 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       opts.onRace?.(e);
     }
     R.events.length = 0;
+    if (run !== u) return; // (the page ended the race on hearing of something: nothing more to draw)
     bubbleAt.length = 0;
     for (const r of R.racers) {
       const sl = damp(u.slide.get(r.id) ?? 0, r.drift * 0.44, 9, dt); u.slide.set(r.id, sl);
       const lift = r.rescue > 0 ? Math.sin((1 - r.rescue / 1.3) * Math.PI) * 2.6 : 0, hop = r.hop > 0 ? Math.sin((1 - r.hop / 0.26) * Math.PI) * 0.42 : 0;
       // the nose turned into the slide, and round and round after a hit: the look of it only, the race is run on r.h
-      const yaw = r.h - sl + (r.spin > 0 ? r.spin * 11 : 0), y = TOWN_Y + 0.06 + lift + hop, fx0 = Math.sin(yaw), fz0 = Math.cos(yaw);
-      const k = { x: r.x, z: r.z, y, h: yaw, pitch: r.boost > 0 ? -0.07 : 0, roll: sl * 0.16 };
+      const yaw = r.h - sl + (r.spin > 0 && !reduced ? r.spin * 11 : 0), y = TOWN_Y + 0.06 + lift + hop, fx0 = Math.sin(yaw), fz0 = Math.cos(yaw);
+      const k = kartAt; k.x = r.x; k.z = r.z; k.y = y; k.h = yaw; k.pitch = r.boost > 0 ? -0.07 : 0; k.roll = sl * 0.16;
       if (r.you) {
         placeKart(u.mine.slot, k); me.x = r.x - fx0 * 0.16; me.z = r.z - fz0 * 0.16; me.y = y + 0.52; me.heading = yaw; me.root.rotation.x = k.pitch; me.root.rotation.z = k.roll;
         leanNow = damp(leanNow, steer * 0.2 * Math.min(1, r.v / 10), 8, dt);
       } else {
+        // its kart is there from the first frame; the pet sits in it once its model has arrived (or never, if it never does)
+        let ks = u.karts.get(r.id); if (!ks) { ks = { slot: -1 }; lendKart(ks, true); u.karts.set(r.id, ks); } if (ks.slot >= 0) placeKart(ks.slot, k);
         const m = remotes.get(r.id);
-        if (m) { lendKart(m, true); if (m.slot >= 0) placeKart(m.slot, k); m.x = m.tx = r.x - fx0 * 0.16; m.z = m.tz = r.z - fz0 * 0.16; m.y = y + 0.52; m.heading = m.th = yaw; m.placed = true; m.root.visible = true; m.blob.visible = false; m.root.rotation.x = k.pitch; m.root.rotation.z = k.roll; animate(m, false, 0, dt); m.blob.visible = false;
+        if (m) { m.root.rotation.order = "YXZ"; m.x = m.tx = r.x - fx0 * 0.16; m.z = m.tz = r.z - fz0 * 0.16; m.y = y + 0.52; m.heading = m.th = yaw; m.placed = true; m.root.visible = true; m.blob.visible = false; m.root.rotation.x = k.pitch; m.root.rotation.z = k.roll; animate(m, false, 0, dt); m.blob.visible = false;
           // its name, small, and not at all when it is right in front of the camera
           const far = hyp3(camera.position.x - r.x, camera.position.y - y, camera.position.z - r.z); m.tag.visible = far > 9; m.tag.scale.set(2.3, 0.52, 1); }
       }
@@ -1000,12 +1009,14 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       if (reduced || r.rescue > 0) continue;
       // what comes off the back of it
       const bx = r.x - fx0 * 1.25, bz = r.z - fz0 * 1.25, rx = fz0, rz = -fx0, back = -r.v * 0.22;
-      if (r.drift) for (const side of [-1, 1]) { if (Math.random() < (phone ? 0.5 : 0.9)) puff(bx + rx * side * 1.0, y + 0.22, bz + rz * side * 1.0, fx0 * back + (Math.random() - 0.5) * 3, 1.6 + Math.random() * 2.4, fz0 * back + (Math.random() - 0.5) * 3, SPARK[r.stage], r.stage ? 0.36 : 0.2); }
+      if (r.drift) for (const side of SIDES) { if (Math.random() < (phone ? 0.5 : 0.9)) puff(bx + rx * side * 1.0, y + 0.22, bz + rz * side * 1.0, fx0 * back + (Math.random() - 0.5) * 3, 1.6 + Math.random() * 2.4, fz0 * back + (Math.random() - 0.5) * 3, SPARK[r.stage], r.stage ? 0.36 : 0.2); }
       if (r.boost > 0) for (let n = phone ? 1 : 2; n > 0; n--) puff(bx + (Math.random() - 0.5) * 0.5, y + 0.55, bz + (Math.random() - 0.5) * 0.5, -fx0 * 7 + (Math.random() - 0.5) * 2, 0.6 + Math.random() * 1.6, -fz0 * 7 + (Math.random() - 0.5) * 2, Math.random() < 0.5 ? 0xffb347 : 0xff5a2a, 0.3);
       if (r.surface && r.v > 6 && Math.random() < 0.5) puff(bx + (Math.random() - 0.5) * 1.4, y + 0.2, bz + (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 2, 1.2 + Math.random(), (Math.random() - 0.5) * 2, r.surface === 1 ? 0x8a7a55 : 0x4f8a3c, 0.45);
-      if (r.scrape && r.v > 4) puff(r.x + rx * (Math.random() < 0.5 ? 1 : -1), y + 0.4, r.z + rz * (Math.random() < 0.5 ? 1 : -1), (Math.random() - 0.5) * 5, 2 + Math.random() * 2, (Math.random() - 0.5) * 5, 0xffe08a, 0.25);
+      // (off the side the wall is on: the kart's right is the other way from `rx`, which points to its left)
+      if (r.scrape && r.v > 4) { const side = r.off > 0 ? -1 : 1; puff(r.x + rx * side, y + 0.4, r.z + rz * side, (Math.random() - 0.5) * 5, 2 + Math.random() * 2, (Math.random() - 0.5) * 5, 0xffe08a, 0.25); }
     }
-    circuit.setPuddles(R.hazards.filter((h) => h.kind === "puddle")); circuit.setYarn(R.hazards.filter((h) => h.kind === "yarn"), clock); circuit.setBubbles(bubbleAt, clock);
+    pudAt.length = 0; yarnAt.length = 0; for (const h of R.hazards) (h.kind === "puddle" ? pudAt : yarnAt).push(h);
+    circuit.setPuddles(pudAt); circuit.setYarn(yarnAt, clock); circuit.setBubbles(bubbleAt, clock);
     speedNow = 0; grounded = true; vx = vz = vy = 0;
   };
   const raceView = (): RaceView | null => {
@@ -1214,7 +1225,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       // racing: close behind the kart and low, looking a little up the road; wider and further back the faster it goes
       const R = run.R, r = R.racers.find((q) => q.you)!, fast = Math.max(0, r.v / TOP), boosting = r.boost > 0, tall = camera.aspect < 1;
       // (as the lights count down it swings round from the front of the grid to behind the kart)
-      const swing = R.state === "count" ? 2.3 * THREE.MathUtils.smoothstep(-R.t, 1.2, 3.4) : 0;
+      const swing = R.state === "count" && !reduced ? 2.3 * THREE.MathUtils.smoothstep(-R.t, 1.2, 3.4) : 0;
       if (clock - cam.lastDrag > 0.9 || R.state === "count") { cam.yaw = dampAngle(cam.yaw, r.h + Math.PI + swing, R.state === "count" ? 4 : 6.5, dt); cam.pitch = damp(cam.pitch, tall ? 0.3 : 0.21, 3, dt); }
       const ax = Math.sin(r.h) * 2.2, az = Math.cos(r.h) * 2.2;
       cam.tx = damp(cam.tx, r.x + ax, 14, dt); cam.tz = damp(cam.tz, r.z + az, 14, dt); cam.ty = damp(cam.ty, TOWN_Y + 1.7, 8, dt);
@@ -1293,7 +1304,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const aim = () => { const t = guideTo ?? objective; beam.visible = !!t; if (t) beam.position.set(t.x, heightAt(t.x, t.z) + 35, t.z); };
   const stepGuide = () => {
     const t = guideTo ?? objective;
-    if (!t || ride || flight || inArena || room || photo) { trail.visible = false; wayNow = null; return; }
+    if (!t || ride || flight || inArena || room || photo || run) { trail.visible = false; wayNow = null; return; }
     const key = `${t.x.toFixed(1)},${t.z.toFixed(1)}`;
     if (key !== wayKey) { wayKey = key; way = routeTo(t.x, t.z); wayAt.x = 1e9; }
     if (hyp(me.x - wayAt.x, me.z - wayAt.z) > 1.2 || !wayNow) { wayAt.x = me.x; wayAt.z = me.z; wayNow = routeFrom(way!, me.x, me.z); }
@@ -1345,7 +1356,9 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       let ki = -1, kd = 3.9; for (let i = 0; i < karts.length; i++) { const d = hyp(karts[i].x - me.x, karts[i].z - me.z); if (d < kd) { kd = d; ki = i; } }
       if (ki >= 0 && (!p || kd < 2 || ((p.kind === "pet" || p.kind === "player" || p.kind === "visitor") && kd < best))) p = { kind: "kart", kart: ki };
     }
-    if (!p && !between && hyp(PADDOCK.x - me.x, PADDOCK.z - me.z) < 5.5) p = { kind: "race" };
+    // (at the paddock the race is the button, unless a pet or player is right at this pet's side: after a live race
+    // everyone stands there together, and "meet" kept the race card from being opened at all)
+    if (!between && hyp(PADDOCK.x - me.x, PADDOCK.z - me.z) < 5.5 && (!p || ((p.kind === "pet" || p.kind === "player" || p.kind === "visitor") && best > 1.3))) p = { kind: "race" };
     if (run) p = null;
     promptNow = p;
     const sailing = ride ? { to: ride.to.name, left: Math.max(0, Math.ceil((ride.path.total - ride.d) / ride.speed)) } : null;
@@ -1377,11 +1390,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // one frame of the town: everything moves on by dt, then it is drawn
   const step = (dt: number) => {
     clock += dt;
-    if (run) { wantJump = false; if (!frozen) stepRun(dt); }
+    if (run) { wantJump = false; stepRun(dt); } // (a race isn't stopped by a story line arriving: that waits until it is over)
     else if (ride || flight) { wantJump = false; if (ride) stepRide(dt); else stepFlight(dt); }
     else if (drive) { wantJump = false; if (!frozen && !photo) stepDrive(dt); else karts[drive.i].v = 0; }
     else if (!frozen && !photo) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
-    stepFx(dt); circuit.tick(clock, run?.R.boxes);
+    // (the track's moving parts only while there is someone near enough to see them)
+    if (run || fx.visible) stepFx(dt); if (run || (me.x - PADDOCK.x) ** 2 + (me.z - PADDOCK.z) ** 2 < 280 * 280) circuit.tick(clock, run?.R.boxes);
     stepFerries(dt); stepPlanes(dt); me.blob.visible = !ride && !flight && !drive && !run && !(room && camera.aspect < 1);
     stepNpcs(dt);
     stepRemotes(dt);
@@ -1500,7 +1514,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     }
     if (goUp && !noUp) { easyFor = 0; upWait = 10; shiftRung = -1; wentUp = clock; calmFrom = clock + 5; return; }
     // whether the next frame is timed
-    const cap = canDown && slow && steady && sinceProbe >= 15, up = !phone && !noUp && rung > 0 && (askedUp === 2 ? sinceProbe >= 3 : easyFor >= 8 && sinceProbe >= upWait);
+    // (no frame is stopped to be timed in the middle of a race: only a step down is ever worth that there)
+    const cap = !run && canDown && slow && steady && sinceProbe >= 15, up = !run && !phone && !noUp && rung > 0 && (askedUp === 2 ? sinceProbe >= 3 : easyFor >= 8 && sinceProbe >= upWait);
     probe = cap || up; if (up && !askedUp) askedUp = 1;
   };
   const frame = (now: number) => {
@@ -1823,7 +1838,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         scene.add(group); guests.push({ visitor, x, z, group });
       });
     },
-    view: () => ({ x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, heading: me.heading, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }),
+    view: () => ({ x: run ? PADDOCK.x : room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: run ? PADDOCK.z + 3.4 : room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, heading: me.heading, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }),
     resume: (s) => {
       if (!walkable(s.x, s.z) || insideBox(s.x, s.z)) return;
       me.x = s.x; me.z = s.z; me.y = heightAt(s.x, s.z); me.heading = s.heading; vx = vz = 0; speedNow = 0;

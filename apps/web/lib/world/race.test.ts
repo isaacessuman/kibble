@@ -84,5 +84,21 @@ describe("the Kibble Grand Prix", () => {
     expect(lead.rocket ?? 0).toBe(0); expect((lead.puddle ?? 0) + (lead.bubble ?? 0)).toBeGreaterThan(650); expect(lead.zoomies ?? 0).toBeLessThan(120);
     expect(last.puddle ?? 0).toBe(0); expect((last.zoomies ?? 0) + (last.rocket ?? 0)).toBeGreaterThan(800); expect(mid.yarn).toBeGreaterThan(250);
   });
+  it("says so when a kart is driven the wrong way, and counts no lap for rolling back over the line and forward again", () => {
+    const R = createRace({ entrants: field(0), laps: 3, level: 0, assist: false, seed: 4 }); while (R.state === "count") stepRace(R, DT, NONE);
+    const me = R.racers[0], at = besideTrack(120, 0); me.x = at.x; me.z = at.z; me.i = placeOn(at.x, at.z)!.i; me.d = 120; me.h = at.h + Math.PI; me.v = 10;
+    for (let k = 0; k < 80; k++) stepRace(R, DT, { ...NONE, gas: true }); expect(me.wrong).toBeGreaterThan(1);
+    // over the line the right way (lap 1 begins), back over it, and forward again: still lap 1, and no lap timed
+    const line = (d: number, h = 0) => { const q = besideTrack(d, 0); me.x = q.x; me.z = q.z; me.h = q.h + h; me.v = 0; me.wrong = 0; stepRace(R, DT, NONE); };
+    me.i = placeOn(besideTrack(LAP - 3, 0).x, besideTrack(LAP - 3, 0).z)!.i; me.d = LAP - 3; me.lap = -1; me.high = -1; R.events.length = 0;
+    line(LAP - 2); line(2); expect(me.lap).toBe(0); line(LAP - 2); expect(me.lap).toBe(-1); line(2); expect(me.lap).toBe(0); line(LAP - 2); line(2); expect(me.lap).toBe(0);
+    expect(R.events.filter((e) => e.k === "lap")).toHaveLength(0);
+  });
+  it("keeps a bigger boost when a smaller one is added, and lets a kart that is home roll on", () => {
+    const R = createRace({ entrants: field(0), laps: 2, level: 0, assist: false, seed: 4 }); while (R.state === "count") stepRace(R, DT, NONE);
+    const me = R.racers[0]; me.boost = 3; me.boostK = 1.42; me.drift = 1; me.stage = 1; me.charge = 1; me.v = 15; stepRace(R, DT, { ...NONE, gas: true, steer: 1 });
+    expect(me.drift).toBe(0); expect(me.boostK).toBeCloseTo(1.42, 5); expect(me.boost).toBeGreaterThan(2.9);
+    me.time = 30; me.v = 0; for (let k = 0; k < 240; k++) stepRace(R, DT, NONE); expect(me.v).toBeGreaterThan(TOP * 0.3);
+  });
   it("puts its boxes and pads on the road", () => { for (const b of [...BOX_ROWS, ...PADS]) { expect(Math.abs(b.off)).toBeLessThan(ROAD_HW - 1); expect(b.d).toBeGreaterThan(30); expect(b.d).toBeLessThan(LAP - 20); } expect(TOP).toBeGreaterThan(15); expect(VERGE).toBeGreaterThan(2); });
 });

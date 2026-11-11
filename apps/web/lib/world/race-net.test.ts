@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRace, stepRace, type Input, type Race } from "./race";
 import { decodeGp, encodeGp, gpIn, gpOut, idHash, netIn, netOut, packKarts, unpackKarts, type GpMsg } from "./race-net";
-import { besideTrack, placeOn, trackAt } from "./track";
+import { LAP, besideTrack, placeOn, trackAt } from "./track";
 
 const DT = 1 / 60;
 /** A simple hand on the wheel: steer for a spot up the road, drift the tight bends, use whatever is picked up. */
@@ -26,9 +26,9 @@ describe("what a live race says between machines", () => {
   it("round-trips the grid, the road's litter, a finish, the result and a goodbye, and drops nonsense", () => {
     const all: GpMsg[] = [
       { k: "start", nonce: 4_000_000_001, laps: 3, level: 2, seed: 123456789, grid: [{ kind: "house", ref: 2 }, { kind: "player", ref: idHash("a.near") }, { kind: "proxy", ref: idHash("b.near") }, { kind: "house", ref: 0 }] },
-      { k: "haz", nonce: 7, id: 3004, kind: "yarn", d: 222.5, off: -3.4, by: 3 }, { k: "hazgone", nonce: 7, id: 3004, who: 1, by: 3 }, { k: "fin", nonce: 7, slot: 1, time: 58.321 }, { k: "over", nonce: 7, times: [61.2, 58.321, null, 70] }, { k: "left", nonce: 7, slot: 2 },
+      { k: "haz", nonce: 7, id: 3004, kind: "yarn", d: 222.56, off: -3.4, by: 3 }, { k: "hazgone", nonce: 7, id: 3004, who: 1, by: 3 }, { k: "fin", nonce: 7, slot: 1, time: 58.321 }, { k: "over", nonce: 7, times: [61.2, 58.321, null, 70] }, { k: "left", nonce: 7, slot: 2 },
     ];
-    for (const m of all) { const back = decodeGp(encodeGp(m))!; expect(back.k).toBe(m.k); expect(JSON.stringify(back, (_, v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v))).toBe(JSON.stringify(m, (_, v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v))); }
+    for (const m of all) { const back = decodeGp(encodeGp(m))!; expect(back.k).toBe(m.k); expect(JSON.stringify(back, (_, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v))).toBe(JSON.stringify(m, (_, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v))); }
     expect(decodeGp(new Uint8Array(3))).toBeNull(); expect(decodeGp(new Uint8Array(70))).toBeNull(); expect(decodeGp(Uint8Array.of(9, 0, 0, 0, 1, 0))).toBeNull();
     expect(decodeGp(encodeGp({ k: "start", nonce: 1, laps: 5 as 3, level: 0, seed: 1, grid: [{ kind: "house", ref: 0 }, { kind: "house", ref: 1 }] }))).toBeNull(); // five laps isn't a race here
     expect(decodeGp(encodeGp({ k: "haz", nonce: 1, id: 2001, kind: "puddle", d: 10, off: 0, by: 5 }))).toBeNull(); // a number that isn't its maker's
@@ -91,5 +91,39 @@ describe("two players in one race, each on their own machine", () => {
     gpIn(H, { k: "over", nonce: 5, times: [1, 1, 1, 1] }, mayGuest, false); expect(H.state).toBe("run");
     gpIn(G, { k: "over", nonce: 5, times: [20, 21, 22, 23] }, mayGuest, false); expect(G.state).toBe("run"); // not from the host
     gpIn(H, { k: "fin", nonce: 5, slot: 1, time: 30 }, mayGuest, false); expect(H.racers[1].time).toBeNull(); // the guest can't say the host is home
+  });
+  it("doesn't take a player's word that they are home when their kart isn't, nor a time their clock can't have", () => {
+    const H = make("host"), G = make("guest"), link = () => { const u = netOut(G); if (u) netIn(H, u, mayGuest); };
+    // in the countdown, and a few seconds in: the guest says it has finished in ten seconds
+    gpIn(H, { k: "fin", nonce: 5, slot: 2, time: 10 }, mayGuest, false); expect(H.racers[2].time).toBeNull(); expect(H.first).toBeNull();
+    for (let i = 0; i < 60 * 14; i++) { stepRace(H, DT, hands(H)); stepRace(G, DT, hands(G)); if (i % 5 === 0) link(); }
+    gpIn(H, { k: "fin", nonce: 5, slot: 2, time: 10.001 }, mayGuest, false); expect(H.racers[2].time).toBeNull(); expect(H.first).toBeNull(); expect(H.state).toBe("run");
+    // really home (as the host sees it too), but with a clock that stopped for ten seconds on the way: the host's own clock is used
+    const g = G.racers[2], end = besideTrack(LAP - 2, 0); g.lap = 1; g.high = 1; g.x = end.x; g.z = end.z; g.h = end.h; g.i = placeOn(end.x, end.z)!.i; g.d = LAP - 2; g.v = 18;
+    for (let i = 0; i < 30 && g.time === null; i++) { stepRace(G, DT, { steer: 0, gas: true, brake: false, drift: false, use: false }); stepRace(H, DT, hands(H)); link(); }
+    expect(g.time).not.toBeNull(); gpIn(H, { k: "fin", nonce: 5, slot: 2, time: g.time! - 10 }, mayGuest, false);
+    expect(H.racers[2].time).not.toBeNull(); expect(Math.abs(H.racers[2].time! - H.t)).toBeLessThan(0.01);
+  });
+  it("believes something left on the road only where its maker's kart is, and not too often; and something used up only by a kart that is there", () => {
+    const H = make("host"), G = make("guest"), link = () => { const u = netOut(G); if (u) netIn(H, u, mayGuest); };
+    for (let i = 0; i < 60 * 12; i++) { stepRace(H, DT, hands(H)); stepRace(G, DT, hands(G)); if (i % 5 === 0) link(); }
+    const g = H.racers[2], host = H.racers[1], n0 = H.hazards.length, put = (id: number, d: number, off = g.off) => gpIn(H, { k: "haz", nonce: 5, id, kind: "puddle", d, off, by: 2 }, mayGuest, false);
+    put(2002, (g.d + LAP / 2) % LAP); expect(H.hazards.filter((h) => h.id === 2002)).toHaveLength(0); // the far side of the island
+    put(2005, (g.d + 40) % LAP, host.off); expect(H.hazards.length).toBe(n0); // forty metres up the road, where a rival might be
+    put(2003, (g.d - 3 + LAP) % LAP); expect(H.hazards.filter((h) => h.id === 2003)).toHaveLength(1); // just behind itself: a real puddle
+    put(2004, (g.d - 3 + LAP) % LAP); expect(H.hazards.filter((h) => h.id === 2004)).toHaveLength(0); // and another in the same breath: no
+    for (let i = 0; i < 70; i++) { stepRace(H, DT, hands(H)); stepRace(G, DT, hands(G)); if (i % 5 === 0) link(); }
+    put(2003, (g.d - 3 + LAP) % LAP); expect(H.hazards.filter((h) => h.id === 2003).length).toBeLessThanOrEqual(1); // a number already used
+    // a house pet's puddle a long way from the guest can't be wished away by it
+    const far = besideTrack((g.d + LAP / 2) % LAP, 0); H.hazards.push({ id: 7, kind: "puddle", x: far.x, z: far.z, d: (g.d + LAP / 2) % LAP, off: 0, life: 20, by: "race:0" });
+    gpIn(H, { k: "hazgone", nonce: 5, id: 7, who: 2, by: 0 }, mayGuest, false); expect(H.hazards.some((h) => h.id === 7)).toBe(true);
+    const near = besideTrack(g.d, g.off); H.hazards.push({ id: 8, kind: "puddle", x: near.x, z: near.z, d: g.d, off: g.off, life: 20, by: "race:0" });
+    gpIn(H, { k: "hazgone", nonce: 5, id: 8, who: 2, by: 0 }, mayGuest, false); expect(H.hazards.some((h) => h.id === 8)).toBe(false);
+  });
+  it("makes the host's table the result on every machine, a late finisher's own row included, and shows a kart that is home still rolling", () => {
+    const H = make("host"), G = make("guest"); for (let i = 0; i < 60 * 10; i++) { stepRace(H, DT, hands(H)); stepRace(G, DT, hands(G)); }
+    G.racers[2].time = 60.5; gpIn(G, { k: "over", nonce: 5, times: [58, 59, 61.2, 62] }, mayHost, true);
+    expect(G.state).toBe("done"); expect(G.racers[2].time).toBe(61.2); expect(G.racers.map((r) => r.place)).toEqual([1, 2, 3, 4]);
+    const A = make("host"); for (let i = 0; i < 60 * 6; i++) stepRace(A, DT, hands(A)); A.racers[1].time = 40; expect(unpackKarts(netOut(A)!)!.some((k) => k.slot === 1)).toBe(true);
   });
 });

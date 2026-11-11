@@ -40,7 +40,7 @@ describe("positions between players", () => {
 
 describe("asking to race another player's pet", () => {
   it("round-trips a question, an answer and a result in seven bytes with no text", () => {
-    for (const m of [{ kind: "ask", nonce: 4_000_000_123, a: 0, b: 0 }, { kind: "yes", nonce: 7, a: 0, b: 0 }, { kind: "no", nonce: 0, a: 0, b: 0 }, { kind: "result", nonce: 99, a: 2, b: 6 }] as const) { const u = encodeRaceMsg(m); expect(u.byteLength).toBe(7); expect(decodeRaceMsg(u)).toEqual(m); }
+    for (const m of [{ kind: "ask", nonce: 4_000_000_123, a: 0, b: 0 }, { kind: "yes", nonce: 7, a: 0, b: 0 }, { kind: "no", nonce: 0, a: 0, b: 0 }, { kind: "result", nonce: 99, a: 2, b: 6 }, { kind: "yes", nonce: 8, a: 1, b: 0 }, { kind: "call", nonce: 8, a: 0, b: 0 }, { kind: "ready", nonce: 8, a: 0, b: 0 }, { kind: "busy", nonce: 8, a: 0, b: 0 }] as const) { const u = encodeRaceMsg(m); expect(u.byteLength).toBe(7); expect(decodeRaceMsg(u)).toEqual(m); }
   });
   it("drops anything malformed", () => {
     expect(decodeRaceMsg(new Uint8Array(6))).toBeNull(); expect(decodeRaceMsg(new Uint8Array(8))).toBeNull(); expect(decodeRaceMsg(new Uint8Array(7))).toBeNull(); // kind 0
