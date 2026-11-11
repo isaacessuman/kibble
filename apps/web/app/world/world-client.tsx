@@ -20,6 +20,11 @@ import { newClaim } from "@/lib/claim-code";
 import { PETS } from "@/lib/guest-sign";
 import { nearToYocto } from "@/lib/wallet";
 import type { Board } from "../api/town/board/route";
+import { FeedCard, FeedPanel, useTownFeed } from "./town-live";
+import { ArenaStage } from "./town-arena";
+import { RoomStage } from "./town-room";
+import { ROOMS, isRoomPlace } from "@/lib/world/rooms";
+import { PhotoMode } from "./town-photo";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 import { BringNft, Diner, Fountain, NoticeBoard, Postcard, VisitorPanel } from "./town-panels";
 import type { LivePlayer, LiveSession } from "@/lib/world/live-client";
@@ -173,7 +178,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   const [live, setLive] = useState<"off" | "asking" | "joining" | "on">("off"), [livePlayers, setLivePlayers] = useState<LivePlayer[]>([]), [liveNote, setLiveNote] = useState<string | null>(null), [micOn, setMicOn] = useState(false), [people, setPeople] = useState(false), [reported, setReported] = useState<string[]>([]);
   const session = useRef<LiveSession | null>(null);
   const [myPets, setMyPets] = useState<Pet[]>([]), [bring, setBring] = useState<null | { nfts: Nft[] | null; busy: string | null; err: string | null }>(null), [vnote, setVnote] = useState<string | null>(null), [showMap, setShowMap] = useState(false), [found, setFound] = useState<string[]>([]);
-  const readVisitors = useRef<() => void>(() => undefined), shownDuel = useRef<number | null | undefined>(undefined);
+  const readVisitors = useRef<() => void>(() => undefined);
   const doneRef = useRef(done), sayRef = useRef(say), gameRef = useRef(game), embersRef = useRef(0), feedingRef = useRef(feeding), arcadeRef = useRef(arcade), walletRef = useRef(wallet), beats = useRef(new Map<number, string>()), beatsLoading = useRef(new Set<number>()); doneRef.current = done; sayRef.current = say; gameRef.current = game; feedingRef.current = feeding; arcadeRef.current = arcade; walletRef.current = wallet;
 
   useEffect(() => {
@@ -264,7 +269,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
         if (!on) return;
         lostAt.current = api.current?.view() ?? null;
         if (session.current) setLiveNote("The town had to redraw itself, so you're offline. Go online again to rejoin.");
-        setReady(false); setProgress(0); setLive("off"); setPeople(false); setGen((g) => g + 1);
+        setReady(false); setProgress(0); setLive("off"); setPeople(false); setPhoto(false); setShowFeed(false); setGen((g) => g + 1);
       },
     })).then((x) => {
       if (!on) { x.dispose(); return; }
@@ -341,9 +346,6 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
     const read = () => fetch("/api/town/board", { cache: "no-store" }).then((r) => r.json() as Promise<Board>).then((b) => {
       if (!on) return;
       setBoard(b);
-      const s = b.settled;
-      if (s?.winner && shownDuel.current !== undefined && shownDuel.current !== s.duelId && Date.now() - s.at < 3 * 60_000) setLiveNote(`${names.get(s.winner) ?? `Pet ${s.winner}`} just won a duel at the arena.`);
-      shownDuel.current = s?.duelId ?? null;
     }).catch(() => undefined);
     void read();
     const t = setInterval(read, 30_000);
@@ -533,6 +535,13 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
 
   // the music: on by default, and started by the first key or tap, as browsers require
   const [nowPlaying, setNowPlaying] = useState<Track | null>(null), [songCard, setSongCard] = useState<Track | null>(null);
+  // what just happened on NEAR: fireworks, a card, and the arena's scoreboard (./town-live.tsx)
+  const [showFeed, setShowFeed] = useState(false), [photo, setPhoto] = useState(false);
+  const openPhoto = () => { if (api.current?.photo(true)) { setPanel(null); setShowFeed(false); setPhoto(true); } else setLiveNote("Land or step off the ferry first, then take a photo."); };
+  const closePhoto = useCallback(() => { api.current?.photo(false); setPhoto(false); }, []);
+  const [arenaHold, setArenaHold] = useState(false);
+  const chain = useTownFeed(api, ready, narrating || !!game, arenaHold);
+  const inArena = !!state.inArena, inRoom = state.inRoom ?? null;
   const music = useMemo(() => createMusic(setNowPlaying), []);
   useEffect(() => { if (!nowPlaying) { setSongCard(null); return; } setSongCard(nowPlaying); const t = setTimeout(() => setSongCard(null), 5600); return () => clearTimeout(t); }, [nowPlaying]);
   useEffect(() => {
@@ -587,7 +596,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   };
 
   return (
-    <main className={`wd${live === "on" ? " wd--live" : ""}`} onClickCapture={leaving}>
+    <main className={`wd${live === "on" ? " wd--live" : ""}${photo ? " wd--photo" : ""}`} onClickCapture={leaving}>
       <canvas key={gen} ref={canvas} className="wd-canvas" aria-label="Kibble Town, a 3D world you walk around as your pet" />
       {!ready && !failed && (
         <div className="wd-load">
@@ -614,8 +623,16 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
             <span className="wd-area">{state.area}</span>
             <button className={`wd-chip wd-chip--btn${musicOn ? " on" : ""}`} onClick={toggleMusic} aria-pressed={musicOn} aria-label="Music">♪</button>
             {nowPlaying && <button className="wd-chip wd-chip--btn" onClick={() => music.skip()} aria-label="Next song" title="Next song">{"⏭\uFE0E"}</button>}
+            {!narrating && !game && !arcade && !inArena && !inRoom && <button className="wd-chip wd-chip--btn" onClick={openPhoto} aria-label="Photo mode" title="Photo mode">📷</button>}
+            {!narrating && !game && !arcade && <button className="wd-chip wd-chip--btn" onClick={() => { setPanel(null); setShowFeed(true); }} aria-label="What just happened on NEAR" title="What just happened on NEAR">📡</button>}
           </div>
-          {state.flying ? (
+          {/* inside, the card stays mounted while the story speaks or a game runs (hidden, not closed), so a replay
+              keeps its place and the room doesn't read the chain again */}
+          {inArena ? (
+            <div style={{ display: narrating || game ? "none" : "contents" }}><ArenaStage api={api} onHold={setArenaHold} onLeave={() => api.current?.leaveArena()} /></div>
+          ) : inRoom ? (
+            <div style={{ display: narrating || game ? "none" : "contents" }}><RoomStage api={api} place={inRoom} onLeave={() => api.current?.leaveRoom()} /></div>
+          ) : state.flying ? (
             <div className="wd-goal"><small>The seaplane · {state.flying.alt} m up</small>{state.flying.to ? <>Flying to {state.flying.to}{state.flying.left !== null ? ` · ${state.flying.left}s` : ""}</> : "You're flying it"}<span className="wd-goal-note">{state.flying.to ? (phone ? "Push the stick to take over." : "Press W, A, S or D to take over.") : phone ? "Steer with the stick: up to climb, down to dive. Push it right out to go faster." : "W and S climb and dive, A and D turn, Shift goes faster."}</span></div>
           ) : state.sailing ? (
             <div className="wd-goal"><small>The ferry</small>Sailing to {state.sailing.to} · {state.sailing.left}s<span className="wd-goal-note">{phone ? "Hold Run to go faster." : "Hold Shift to go faster."}</span></div>
@@ -632,7 +649,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           <canvas ref={map} className="wd-map" width={208} height={208} role="button" tabIndex={0} aria-label="Open the map" onClick={() => { if (!arcade && !narrating && !game) setShowMap(true); }} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !arcade && !narrating && !game) { e.preventDefault(); setShowMap(true); } }} />
           {showMap && api.current && <WorldMap api={api.current} onClose={() => setShowMap(false)} onGo={(x, z) => { api.current?.teleport(x, z); setShowMap(false); setPanel(null); }} />}
           {liveVoice && !narrating && !game && <button className={`wd-chip wd-chip--btn wd-online${live === "on" ? " on" : ""}`} disabled={live === "joining"} onClick={openLive}>👥 {live === "on" ? `${livePlayers.length + 1} online` : live === "joining" ? "Joining…" : "Go online"}</button>}
-          {songCard && !narrating && !game && <div key={songCard.title} className="wd-now" role="status"><small>Now playing</small><b>{songCard.title}</b><span>Kibble Town Radio</span></div>}
+          {chain.flash && !narrating && !game && <FeedCard e={chain.flash} onClose={chain.dismiss} />}
+          {showFeed && !narrating && !game && <FeedPanel feed={chain.feed} onClose={() => setShowFeed(false)} />}
+          {songCard && !chain.flash && !narrating && !game && <div key={songCard.title} className="wd-now" role="status"><small>Now playing</small><b>{songCard.title}</b><span>Kibble Town Radio</span></div>}
           {liveNote && !narrating && <button className="wd-toast" onClick={() => setLiveNote(null)}>{liveNote}</button>}
           {live === "on" && !narrating && !game && !feeding && !people && !panel && <button className={`wd-talk${micOn ? " on" : ""}`} aria-pressed={micOn} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}><span aria-hidden>🎙️</span>{micOn ? "Talking" : phone ? "Hold to talk" : "Hold T to talk"}</button>}
           {(live === "asking" || live === "joining") && !narrating && !game && <Consent busy={live === "joining"} onYes={() => void joinLive()} onNo={() => setLive("off")} />}
@@ -642,7 +661,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           )}
           {panel && !narrating && !game && (panel.kind === "pet" || panel.kind === "player" || panel.kind === "landmark" || (panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner")) && (
             <aside className="wd-panel">
-              {panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner" && (<><h2>{panel.door.place.icon} {panel.door.place.name}</h2><p>{panel.door.place.about}</p><div className="wd-row"><Link className="wd-btn" href={hrefOf(panel.door.place.id)}>{panel.door.place.cta}</Link><Postcard href={postcardFor(panel.door.place.id)} /><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Stay outside</button></div></>)}
+              {panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner" && (<><h2>{panel.door.place.icon} {panel.door.place.name}</h2><p>{panel.door.place.about}</p><div className="wd-row">{panel.door.place.id === "arena" && <button className="wd-btn" onClick={() => { if (api.current?.enterArena()) setPanel(null); }}>Walk in and watch</button>}{isRoomPlace(panel.door.place.id) && <button className="wd-btn" onClick={() => { const id = panel.door.place.id; if (isRoomPlace(id) && api.current?.enterRoom(id, ROOMS[id])) setPanel(null); }}>Walk in</button>}<Link className={`wd-btn${panel.door.place.id === "arena" || isRoomPlace(panel.door.place.id) ? " wd-btn--2" : ""}`} href={hrefOf(panel.door.place.id)}>{panel.door.place.cta}</Link><Postcard href={postcardFor(panel.door.place.id)} /><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Stay outside</button></div></>)}
               {panel.kind === "pet" && (<><h2>{panel.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine">{panel.pet.species}{panel.pet.mood ? ` · ${panel.pet.mood}` : ""}</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(panel.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(panel.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${panel.pet.id}`}>Open page</Link></div>{mine && <p className="wd-small">A chat is two thoughts from {mine.name}&apos;s bowl, and both pets keep it in their diaries.</p>}<button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>)}
               {panel.kind === "player" && (() => { const pl = panel.player, row = livePlayers.find((x) => x.id === pl.id); return (<><h2>{pl.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine">{pl.pet.species} · online now</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(pl.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(pl.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${pl.pet.id}`}>Open page</Link></div><div className="wd-row" style={{ marginTop: 10 }}><button className="wd-mini" onClick={() => muteLive(pl.id, !row?.muted)}>{row?.muted ? "Unmute" : "Mute"}</button><button className="wd-mini" disabled={reported.includes(pl.id)} onClick={() => void reportLive(pl.id)}>{reported.includes(pl.id) ? "Reported" : "Report"}</button></div><button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>); })()}
               {panel.kind === "landmark" && (<><h2>{panel.landmark.name}</h2><p>{LANDMARK_LINE[panel.landmark.id][isLit(done).includes(panel.landmark.id) ? 1 : 0]}</p><div className="wd-row"><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Walk on</button></div></>)}
@@ -683,6 +702,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {feeding && <FeedSheet petId={feeding.id} petName={feeding.name} onClose={() => setFeeding(null)} onFed={() => { tone(784, 0.3); setHello("Thank you!"); }} />}
           {game === "riddles" && <Riddles onClose={() => setGame(null)} onDone={() => { setGame(null); emit({ kind: "riddles" }); }} />}
           {game === "song" && <Song onClose={() => setGame(null)} onDone={() => { setGame(null); emit({ kind: "song" }); }} />}
+          {photo && <PhotoMode api={api} pet={me?.name ?? null} phone={phone} onClose={closePhoto} />}
           {phone && !narrating && !game ? (
             <>
               <div ref={stick} className="wd-stick" onPointerDown={(e) => { stickId.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); stickMove(e); }} onPointerMove={stickMove} onPointerUp={stickEnd} onPointerCancel={stickEnd}><div ref={knob} className="wd-knob" /></div>

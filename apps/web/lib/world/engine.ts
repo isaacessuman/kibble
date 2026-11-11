@@ -11,17 +11,19 @@ import { BASE_HUE_3D, paletteTint } from "@/lib/palette";
 import { patchTint } from "@/lib/pet3d-tint";
 import { buildItem, cleanWear } from "@/lib/pet3d-items";
 import { outfitsOf, type Worn } from "@/lib/looks";
-import { DOORS, FOUNTAIN, LANDMARKS, NOTICE, SOLIDS, SPAWN, VISITOR_SPOTS, WORLD_BOUNDS as B, heightAt, insideBox, islandName, pushOut, walkable, type Doorway, type Landmark } from "./layout";
+import { BOXES, DOORS, FOUNTAIN, LANDMARKS, NOTICE, SOLIDS, SPAWN, TOWN_Y, VISITOR_SPOTS, WORLD_BOUNDS as B, heightAt, insideBox, islandName, pushOut, walkable, type Doorway, type Landmark } from "./layout";
 import { makeGround, makeSea, makeSky, paintMap } from "./terrain";
 import { makeTown } from "./buildings";
 import { makeLife } from "./life";
 import { makeClouds, makeForest, makeGrowth, makeLamps, makeLowClouds, type Patch } from "./props";
 import { LOOKS, type Look } from "./looks";
+import { makeBoard, makeFireworks, type ArenaShow, type Palette } from "./show";
 import { DOCKS, along, destinations, route, smooth, type Dock } from "./ferry";
 import { BOAT_LEN, BOAT_PAINT, DECK, boatGeometry, makeBoat } from "./boat";
 import { clay, setClayLevel } from "./clay";
 import { BOOST, HANGARS, PLANE_PAINT, SEAT, eta, nearestHangar, parked, planeGeometry, setAuto, step as flyStep, takeOff, visit, type Flight, type Hangar } from "./plane";
 import type { LandmarkId } from "./campaign";
+import { roomSpots, type RoomLook, type RoomPlace } from "./rooms";
 
 /* The 3D world: a third-person walk around Kibble Town. Raw three.js, everything but the pets made in code, all
    assets from this site. The React page around it (app/world) draws the buttons and panels; this file only says what
@@ -31,7 +33,7 @@ export type WorldPet = { id: string; name: string; species: string; palette?: st
 export type WorldVisitor = { account: string; title: string; collection: string; media: string | null; line: string | null; contract?: string; tokenId?: string };
 export type WorldPlayer = { id: string; pet: WorldPet };
 export type Prompt = { kind: "dock"; dock: Dock; ready: boolean; plane: boolean | null } | { kind: "flight" } | { kind: "player"; player: WorldPlayer } | { kind: "door"; door: Doorway } | { kind: "pet"; pet: WorldPet } | { kind: "landmark"; landmark: Landmark } | { kind: "board" } | { kind: "visitor"; visitor: WorldVisitor };
-export type WorldState = { area: string; prompt: Prompt | null; sailing?: { to: string; left: number } | null; flying?: { to: string | null; left: number | null; alt: number } | null };
+export type WorldState = { area: string; prompt: Prompt | null; sailing?: { to: string; left: number } | null; flying?: { to: string | null; left: number | null; alt: number } | null; inArena?: boolean; inRoom?: RoomPlace | null };
 export type WorldApi = {
   setJoy: (x: number, y: number) => void; jump: () => void; setSprint: (on: boolean) => void; act: () => void;
   drawMap: (g: CanvasRenderingContext2D, w: number, h: number) => void; dispose: () => void; pose: (x: number, z: number, yaw: number, pitch: number, dist: number, heading?: number) => void;
@@ -47,7 +49,29 @@ export type WorldApi = {
   stats: () => { fps: number; calls: number; tris: number; tier: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; heading: number; moving: boolean };
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
+  /** Fireworks over a place in town (something just happened there on chain). */
+  celebrate: (at: CelebrateAt, palette: Palette, count?: number) => void;
+  /** The arena's scoreboard and the two pets on its sand: a duel on now or the last one, or nothing. */
+  setArenaShow: (show: ArenaShow | null, pets?: { a: WorldPet; b: WorldPet } | null) => void;
+  /** Photo mode: the camera comes loose from the pet (drag to turn, wheel or pinch to zoom, WASD to move it) and
+      the pet stays put. `aim` sets the camera (debug and the shots for the site). */
+  photo: (on: boolean) => boolean; photoZoom: (k: number) => void; photoAim: (x: number, y: number, z: number, yaw: number, pitch: number, dist: number) => void;
+  /** The picture as it is on screen now, at the canvas's full size. */
+  snap: () => Promise<Blob | null>;
+  /** Inside the arena: on the sand with the two duellists, walled in, out again through the gate (or leaveArena). */
+  enterArena: () => boolean; leaveArena: () => void;
+  /** A duellist's speech bubble (null clears it), and how it takes the verdict: a winner's hop, a loser's slump. */
+  duelSay: (side: "a" | "b", text: string | null, tone?: "say" | "right" | "wrong") => void;
+  duelMood: (side: "a" | "b", mood: "cheer" | "sad" | null) => void;
+  /** A room (the Cup, the shelter, the market, Kibble Odds: lib/world/rooms.ts): walk in, the place's pets
+      standing in it with their badge over them; out again through its door (or leaveRoom). */
+  enterRoom: (place: RoomPlace, look: RoomLook) => boolean; leaveRoom: () => void;
+  setRoomPets: (spots: Array<{ pet: WorldPet; badge: string; title: string }>) => void;
+  /** a room pet's bubble and mood, by its place in the list */
+  roomSay: (i: number, text: string | null, tone?: "say" | "right" | "wrong") => void;
+  roomMood: (i: number, mood: "cheer" | "sad" | null) => void;
 };
+export type CelebrateAt = "arena" | "shelter" | "fountain" | "diner" | "market" | "workshop" | "trophy";
 type Opts = { look: Look; cast: WorldPet[]; me: WorldPet; phone: boolean; onState: (s: WorldState) => void; onAct: (p: Prompt) => void; onProgress: (n: number) => void; onPickup?: (left: number) => void; onLost?: () => void };
 
 const SPECIES = new Set(["blob", "bot", "cat", "frog", "owl", "pup"]);
@@ -114,8 +138,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // the light that fills every shadow comes from this world's own sky above and its warm ground below, not a studio
   const envScene = new THREE.Scene(); envScene.add(makeSky(look));
   { const g = new THREE.Mesh(new THREE.CircleGeometry(1500, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(look.grassA).lerp(new THREE.Color(look.sand), 0.45).multiplyScalar(0.55) })); g.rotation.x = -Math.PI / 2; g.position.y = -40; envScene.add(g); }
-  const room = new RoomEnvironment(); room.scale.setScalar(0.04); envScene.add(room); // a little studio light still, for the shine on the pets
-  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(envScene, 0.03).texture; scene.environment = env; scene.environmentIntensity = look.env * 1.15; pm.dispose(); room.dispose();
+  const studio = new RoomEnvironment(); studio.scale.setScalar(0.04); envScene.add(studio); // a little studio light still, for the shine on the pets
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(envScene, 0.03).texture; scene.environment = env; scene.environmentIntensity = look.env * 1.15; pm.dispose(); studio.dispose();
   opts.onProgress(0.1);
 
   const hemi = new THREE.HemisphereLight(look.hemiSky, look.hemiGround, look.hemiI); scene.add(hemi);
@@ -227,10 +251,13 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   opts.onProgress(0.97);
 
   // other people online: the same pets as the neighbours, with a name over their head and a glow while they talk
-  type Remote = Body & { player: WorldPlayer; tx: number; tz: number; th: number; moving: boolean; placed: boolean; tag: THREE.Sprite; talk: THREE.Sprite; air: number | null };
-  const remotes = new Map<string, Remote>(), loadingRemote = new Set<string>(), MAX_REMOTE = phone ? 12 : 24;
+  type Remote = Body & { player: WorldPlayer; tx: number; tz: number; th: number; moving: boolean; placed: boolean; tag: THREE.Sprite; talk: THREE.Sprite; air: number | null; base: number; mood: "cheer" | "sad" | null; bubble: THREE.Sprite | null };
+  const remotes = new Map<string, Remote>(), loadingRemote = new Map<string, number>(), MAX_REMOTE = phone ? 12 : 24;
+  // each load has its own number: an id removed and added again (a room re-dressed, the next duel) drops the older load
+  let loadSeq = 0;
+  const staged = (id: string) => id.startsWith("duel:") || id.startsWith("room:"); // pets a show puts out, not people online
   const earlyPose = new Map<string, { x: number; z: number; h: number; m: boolean; air?: number | null }>();
-  const liveNpc = new Set<string>(); // a neighbour who is online in person is shown once, as the person
+  const liveNpc = new Map<string, number>(); // a neighbour who is online in person (or on the sand) is shown once: how many copies stand in for it
   const nameTag = (text: string) => {
     const cv = document.createElement("canvas"); cv.width = 320; cv.height = 72;
     const g = cv.getContext("2d")!; g.font = "800 36px 'Baloo 2', system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -251,6 +278,152 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   // ------------------------------------------------------------------ the story's marks on the world
   const glowCv = document.createElement("canvas"); glowCv.width = glowCv.height = 128; { const g = glowCv.getContext("2d")!, r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.3, "rgba(255,255,255,.4)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }
   const glowTex = new THREE.CanvasTexture(glowCv);
+  // the show for what happens on chain: fireworks, and the board over the arena (lib/world/show.ts)
+  const fireworks = makeFireworks(scene, glowTex, phone), board = makeBoard();
+  const arenaBox = BOXES.find((b) => b.place === "arena")!, ARENA_C = { x: (arenaBox.x0 + arenaBox.x1) / 2, z: (arenaBox.z0 + arenaBox.z1) / 2 }, ARENA_FLOOR = TOWN_Y + 0.8;
+  board.sprite.position.set(ARENA_C.x, TOWN_Y + 20, ARENA_C.z); scene.add(board.sprite);
+  let duelPets: string | null = null;
+  // inside the arena (lib/world/buildings.ts arena): the sand is an ellipse a little inside the lowest stand; the
+  // ring wall is the outer one, and the gate is the gap at the south end, toward the door
+  let inArena = false;
+  const ARENA_DOOR = DOORS.find((d) => d.place.id === "arena")!, SAND = { rx: 7.1, rz: 5.5 }, RING = { rx: 12.6, rz: 9.9 };
+  const inRing = (x: number, z: number, e: { rx: number; rz: number }) => ((x - ARENA_C.x) / e.rx) ** 2 + ((z - ARENA_C.z) / e.rz) ** 2 <= 1;
+  /** how high the arena is under a spot inside its ring: the sand, then each stand going up and back */
+  const standAt = (x: number, z: number) => {
+    const q = Math.hypot(x - ARENA_C.x, (z - ARENA_C.z) / 0.7956);
+    return q < 8 ? ARENA_FLOOR : q < 9.5 ? TOWN_Y + 3.7 : q < 11 ? TOWN_Y + 5.2 : q < 12.4 ? TOWN_Y + 6.7 : TOWN_Y + 8;
+  };
+  /** the gatehouse at the south end, solid all the way up: the camera stays out of it */
+  const inGatehouse = (x: number, z: number) => Math.abs(x - ARENA_C.x) < 5.6 && z - ARENA_C.z > 7.4;
+  /** the ground under a spot: the arena's sand floor inside its ring, else the land */
+  const groundAt = (x: number, z: number) => (inRing(x, z, { rx: 8, rz: 6.4 }) ? ARENA_FLOOR : heightAt(x, z));
+  /** a spot kept on the sand; `out` is set when it pushes through the gate */
+  const onSand = (x: number, z: number) => {
+    const dx = (x - ARENA_C.x) / SAND.rx, dz = (z - ARENA_C.z) / SAND.rz, l = Math.hypot(dx, dz);
+    if (l <= 1) return { x, z, out: false };
+    return { x: ARENA_C.x + (dx / l) * SAND.rx, z: ARENA_C.z + (dz / l) * SAND.rz, out: dz > 0.75 && Math.abs(x - ARENA_C.x) < 2.4 };
+  };
+  const bubbleOf = (text: string, tone: "say" | "right" | "wrong") => {
+    const W = 512, cv = document.createElement("canvas"), g = cv.getContext("2d")!;
+    g.font = "700 34px 'Baloo 2', system-ui, sans-serif";
+    const words = text.split(/\s+/), lines: string[] = []; let line = "";
+    for (const w of words) { const t = line ? `${line} ${w}` : w; if (g.measureText(t).width > W - 64 && line) { lines.push(line); line = w; } else line = t; }
+    if (line) lines.push(line);
+    if (lines.length > 3) { lines.length = 3; lines[2] = `${lines[2].replace(/\s+\S*$/, "")}…`; }
+    // as wide as its longest line, so a short "…" or a badge is a small bubble, not a long empty bar
+    const BW = Math.round(Math.min(W, Math.max(170, Math.max(...lines.map((l) => g.measureText(l).width)) + 72)));
+    const H = 44 + lines.length * 42 + 22; cv.width = BW; cv.height = H;
+    g.font = "700 34px 'Baloo 2', system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillStyle = tone === "right" ? "#e3ffe9" : tone === "wrong" ? "#ffe6e3" : "#fffaf0"; g.strokeStyle = tone === "right" ? "#2f9e5a" : tone === "wrong" ? "#d9534f" : "rgba(31,26,46,.35)"; g.lineWidth = 5;
+    g.beginPath(); g.roundRect(6, 6, BW - 12, H - 30, 30); g.moveTo(BW / 2 - 18, H - 25); g.lineTo(BW / 2, H - 4); g.lineTo(BW / 2 + 18, H - 25); g.fill(); g.stroke();
+    g.fillStyle = "#1f1a2e"; lines.forEach((l, i) => g.fillText(l, BW / 2, 30 + i * 42 + 14, BW - 40));
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false, fog: false })); sp.renderOrder = 6;
+    const w = (phone ? 2.7 : 3.6) * (BW / W); sp.scale.set(w, w * (H / BW), 1); sp.center.set(0.5, 0); sp.position.y = 3.15;
+    return sp;
+  };
+
+  // the rooms: one room high over the harbour (nothing of the town shows from in it), dressed for the place you
+  // walked into, its pets on their spots. Built the first time you go in.
+  let room: { place: RoomPlace; look: RoomLook; door: { x: number; z: number; h: number } } | null = null;
+  const ROOM_C = { x: 0, y: 400, z: 0 }, ROOM_FLOOR = ROOM_C.y + 0.2;
+  const roomG = new THREE.Group(); roomG.position.set(ROOM_C.x, ROOM_C.y, ROOM_C.z); roomG.visible = false; scene.add(roomG);
+  let roomProps: THREE.Group | null = null, roomRects: Array<{ x0: number; x1: number; z0: number; z1: number; h: number }> = [];
+  const roomMat = (c: number, e: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, emissive: new THREE.Color(c).multiplyScalar(e) });
+  const roomM = { floor: roomMat(0x9a6b44, 0.16), wall: roomMat(0xf2ead8, 0.3), trim: roomMat(0x2f7f70, 0.25), ceil: roomMat(0xe8dcc6, 0.22), gold: new THREE.MeshStandardMaterial({ color: 0xffc94a, metalness: 0.85, roughness: 0.25, emissive: new THREE.Color(0x5a3a00) }) };
+  const signCv = document.createElement("canvas"); signCv.width = 1024; signCv.height = 200;
+  const signTex = new THREE.CanvasTexture(signCv); signTex.colorSpace = THREE.SRGBColorSpace;
+  const boardCv = document.createElement("canvas"); boardCv.width = 1024; boardCv.height = 512;
+  const boardTex = new THREE.CanvasTexture(boardCv); boardTex.colorSpace = THREE.SRGBColorSpace;
+  let roomBuilt = false;
+  const roomBox = (g: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
+  const buildRoom = () => {
+    if (roomBuilt) return; roomBuilt = true;
+    const g = roomG, M = roomM;
+    roomBox(g, 24.8, 0.4, 16.8, M.floor, 0, 0, 0);
+    roomBox(g, 24.8, 8, 0.4, M.wall, 0, 4, -8.2); roomBox(g, 0.4, 8, 16.8, M.wall, -12.2, 4, 0); roomBox(g, 0.4, 8, 16.8, M.wall, 12.2, 4, 0);
+    // the front wall, with the doorway you came in by; the town's daylight beyond it
+    roomBox(g, 10.4, 8, 0.4, M.wall, -7.2, 4, 8.2); roomBox(g, 10.4, 8, 0.4, M.wall, 7.2, 4, 8.2); roomBox(g, 4, 3, 0.4, M.wall, 0, 6.5, 8.2);
+    roomBox(g, 4, 5, 0.1, new THREE.MeshBasicMaterial({ color: 0xfff4d8 }), 0, 2.5, 8.7);
+    roomBox(g, 24.8, 0.4, 16.8, M.ceil, 0, 8.2, 0);
+    // a skirting and a band round the walls in the place's colour, and the room's name on the back wall
+    roomBox(g, 24, 0.5, 0.12, M.trim, 0, 0.45, -7.95); roomBox(g, 0.12, 0.5, 16, M.trim, -11.95, 0.45, 0); roomBox(g, 0.12, 0.5, 16, M.trim, 11.95, 0.45, 0);
+    roomBox(g, 24, 0.22, 0.12, M.trim, 0, 5.3, -7.95); roomBox(g, 0.12, 0.22, 16, M.trim, -11.95, 5.3, 0); roomBox(g, 0.12, 0.22, 16, M.trim, 11.95, 5.3, 0);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.76), new THREE.MeshBasicMaterial({ map: signTex, transparent: true })); sign.position.set(0, 6.55, -7.96); g.add(sign);
+    // lamps along the side walls: warm, and lit day and night
+    const lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd9a0).multiplyScalar(1.6) });
+    for (const x of [-11.9, 11.9]) for (const z of [-4, 1.5]) { const o = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 8), lampM); o.position.set(x * 0.985, 4.4, z); g.add(o); }
+  };
+  const tint = (m: THREE.MeshStandardMaterial, c: number, e: number) => { m.color.setHex(c); m.emissive.setHex(c).multiplyScalar(e); };
+  const drawSign = (look: RoomLook) => {
+    const g = signCv.getContext("2d")!, W = signCv.width, H = signCv.height;
+    g.clearRect(0, 0, W, H); g.fillStyle = `#${look.trim.toString(16).padStart(6, "0")}`; g.beginPath(); g.roundRect(6, 6, W - 12, H - 12, 40); g.fill();
+    g.strokeStyle = "rgba(255,255,255,.75)"; g.lineWidth = 6; g.stroke();
+    g.fillStyle = "#fff"; g.font = "800 112px 'Baloo 2', 'Fredoka', system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(look.title, W / 2, H / 2 + 6, W - 80);
+    signTex.needsUpdate = true;
+  };
+  const drawBoard = (rows: Array<{ title: string; badge: string }>) => {
+    const g = boardCv.getContext("2d")!, W = boardCv.width, H = boardCv.height;
+    g.fillStyle = "#14182c"; g.fillRect(0, 0, W, H); g.strokeStyle = "#2a6f97"; g.lineWidth = 10; g.strokeRect(5, 5, W - 10, H - 10);
+    g.font = "800 46px 'Baloo 2', system-ui, sans-serif"; g.fillStyle = "#8fd6ff"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText("OPEN MARKETS · ODDS NOW", 40, 52);
+    g.font = "700 40px 'Baloo 2', system-ui, sans-serif";
+    rows.slice(0, 7).forEach((r, i) => { const y = 118 + i * 54; g.fillStyle = "#fff"; g.textAlign = "left"; g.fillText(r.title, 40, y, 560); g.fillStyle = "#7cffb0"; g.textAlign = "right"; g.fillText(r.badge, W - 40, y); });
+    if (!rows.length) { g.fillStyle = "rgba(255,255,255,.7)"; g.textAlign = "center"; g.fillText("No markets open right now", W / 2, H / 2); }
+    boardTex.needsUpdate = true;
+  };
+  /** the props for the place, round the spots its pets stand on; and what of them is solid, to walk round */
+  const dressRoom = (look: RoomLook, at: Array<{ x: number; z: number; h: number }>, rows: Array<{ title: string; badge: string }>) => {
+    if (roomProps) { roomG.remove(roomProps); roomProps.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); if (m.material !== roomM.trim && m.material !== roomM.gold && m.material !== roomM.wall) (m.material as THREE.Material).dispose(); } }); }
+    const g = new THREE.Group(); roomProps = g; roomG.add(g); roomRects = [];
+    const solid = (x: number, z: number, w: number, d: number, h: number) => roomRects.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h });
+    if (look.props === "podium") {
+      // three steps for the first three, gold, with the cup itself behind the winner
+      const cream = roomMat(0xfbf3e4, 0.3);
+      for (const p of at.slice(0, 3)) { roomBox(g, 2.8, p.h, 2.4, cream, p.x, p.h / 2 + 0.2, p.z); roomBox(g, 2.84, 0.12, 2.44, roomM.gold, p.x, p.h + 0.2, p.z); solid(p.x, p.z, 2.8, 2.4, p.h); }
+      const cup = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.8, 0], [0.75, 0.2], [0.25, 0.5], [0.2, 1.1], [0.5, 1.5], [1.2, 1.9], [1.4, 2.8], [1.25, 2.8], [1.15, 2], [0, 1.8]].map(([x, y]) => new THREE.Vector2(x, y)), 28), roomM.gold);
+      cup.position.set(0, 0.2, -7.1); g.add(cup); roomBox(g, 2.2, 0.4, 1.4, cream, 0, 0.2, -7.1);
+      for (const x of [-9.5, 9.5]) { roomBox(g, 0.12, 6, 0.12, roomM.gold, x, 3, -7.6); const flag = roomBox(g, 1.8, 2.6, 0.05, roomM.trim, x + (x < 0 ? 0.95 : -0.95), 4.6, -7.6); flag.rotation.y = 0; }
+    } else if (look.props === "beds") {
+      // a cushion for each pet, and a rug
+      const rug = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 0.04, 40), roomMat(0xf3c9d6, 0.25)); rug.scale.z = 0.5; rug.position.set(0, 0.22, -2.4); g.add(rug);
+      for (const p of at) { const c = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 0.34, 24), roomMat([0xb48cff, 0x8fd6ff, 0xffc2e2, 0xffd27a][Math.abs(Math.round(p.x)) % 4], 0.28)); c.position.set(p.x, 0.37, p.z); g.add(c); }
+      for (const x of [-10, 10]) { roomBox(g, 1.6, 2.2, 1.2, roomMat(0xc79a6a, 0.2), x, 1.3, -7.2); solid(x, -7.2, 1.6, 1.2, 2.2); }
+    } else if (look.props === "stalls") {
+      // a stall behind each pet: a counter and a striped awning on two posts
+      const post = roomMat(0x7a4a2a, 0.2), cream = roomMat(0xfbf3e4, 0.3);
+      for (const p of at) {
+        const z = p.z - 1.5; roomBox(g, 2.6, 1.1, 0.9, post, p.x, 0.75, z); solid(p.x, z, 2.6, 0.9, 1.1);
+        for (const dx of [-1.25, 1.25]) roomBox(g, 0.14, 3.4, 0.14, post, p.x + dx, 1.9, z - 0.3);
+        for (let k = 0; k < 4; k++) roomBox(g, 0.66, 0.12, 1.5, k % 2 ? cream : roomM.trim, p.x - 0.99 + k * 0.66, 3.6, z + 0.1);
+      }
+    } else {
+      // the odds board on the back wall, drawn from the markets' own numbers
+      drawBoard(rows);
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(11, 5.5), new THREE.MeshBasicMaterial({ map: boardTex })); b.position.set(0, 2.95, -7.86); g.add(b);
+      roomBox(g, 11.4, 5.9, 0.06, roomM.trim, 0, 2.95, -7.95);
+      for (const p of at) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.2, 24), roomMat(0x2a6f97, 0.3)); c.position.set(p.x, 0.3, p.z); g.add(c); }
+    }
+  };
+  const roomPetY = new Map<string, number>();
+  /** the floor at a spot in the room: the boards, or a podium step */
+  const roomGround = (x: number, z: number) => { const lx = x - ROOM_C.x, lz = z - ROOM_C.z; for (const r of roomRects) if (lx > r.x0 && lx < r.x1 && lz > r.z0 && lz < r.z1) return ROOM_FLOOR + r.h; return ROOM_FLOOR; };
+  /** a spot kept in the room and off its props; `out` when it walks through the doorway */
+  const inRoomAt = (x: number, z: number) => {
+    let lx = x - ROOM_C.x, lz = z - ROOM_C.z; const out = lz > 7.3 && Math.abs(lx) < 1.8;
+    lx = THREE.MathUtils.clamp(lx, -11.3, 11.3); lz = THREE.MathUtils.clamp(lz, -7.4, Math.abs(lx) < 1.8 ? 7.6 : 7.4);
+    for (const r of roomRects) {
+      const m = 0.65;
+      if (lx > r.x0 - m && lx < r.x1 + m && lz > r.z0 - m && lz < r.z1 + m) {
+        const L = lx - (r.x0 - m), R = r.x1 + m - lx, T = lz - (r.z0 - m), Bt = r.z1 + m - lz, k = Math.min(L, R, T, Bt);
+        if (k === L) lx = r.x0 - m; else if (k === R) lx = r.x1 + m; else if (k === T) lz = r.z0 - m; else lz = r.z1 + m;
+      }
+    }
+    return { x: ROOM_C.x + lx, z: ROOM_C.z + lz, out };
+  };
+  const inRoomBox = (x: number, z: number) => Math.abs(x - ROOM_C.x) < 11.4 && Math.abs(z - ROOM_C.z) < 7.6;
+  let photo: { x: number; y: number; z: number } | null = null;
+  const MOVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"];
+  const placeAt = (at: CelebrateAt) => { if (at === "fountain") return FOUNTAIN; const b = BOXES.find((x) => x.place === at); return b ? { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 } : FOUNTAIN; };
   const halo = (color: number, size: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); s.scale.setScalar(size); return s; };
   // the column of light over wherever the story wants you next
   const beamCv = document.createElement("canvas"); beamCv.width = 4; beamCv.height = 128; { const g = beamCv.getContext("2d")!, r = g.createLinearGradient(0, 0, 0, 128); r.addColorStop(0, "rgba(255,255,255,0)"); r.addColorStop(1, "rgba(255,255,255,.75)"); g.fillStyle = r; g.fillRect(0, 0, 4, 128); }
@@ -335,6 +508,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   let drag: { id: number; x: number; y: number } | null = null;
   const typing = () => { const a = document.activeElement; return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement; };
   const onKey = (e: KeyboardEvent) => {
+    if (photo) { if (!typing() && MOVE_KEYS.includes(e.code)) { e.preventDefault(); keys.add(e.code); } return; } // photo mode: the keys move the camera
     if (typing() || frozen) return; // a story line, a mini-game or the feeding sheet has the keys
     if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight"].includes(e.code)) e.preventDefault();
     if (e.code === "Space") wantJump = true;
@@ -347,11 +521,11 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const move = (e: PointerEvent) => {
     if (!drag || drag.id !== e.pointerId) return;
     const k = phone ? 0.0085 : 0.0055;
-    cam.yaw -= (e.clientX - drag.x) * k; cam.pitch = THREE.MathUtils.clamp(cam.pitch + (e.clientY - drag.y) * k, -0.08, 1.15);
+    cam.yaw -= (e.clientX - drag.x) * k; cam.pitch = THREE.MathUtils.clamp(cam.pitch + (e.clientY - drag.y) * k, photo ? -0.35 : -0.08, photo ? 1.5 : 1.15);
     drag.x = e.clientX; drag.y = e.clientY; cam.lastDrag = clock;
   };
   const up = (e: PointerEvent) => { if (drag?.id === e.pointerId) drag = null; };
-  const wheel = (e: WheelEvent) => { e.preventDefault(); cam.dist = THREE.MathUtils.clamp(cam.dist * Math.exp(e.deltaY * 0.0012), 4.5, 26); };
+  const wheel = (e: WheelEvent) => { e.preventDefault(); cam.dist = THREE.MathUtils.clamp(cam.dist * Math.exp(e.deltaY * 0.0012), photo ? 2.5 : 4.5, photo ? 170 : 26); };
   window.addEventListener("keydown", onKey); window.addEventListener("keyup", onKeyUp); window.addEventListener("blur", onBlur);
   canvas.addEventListener("pointerdown", down); canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up); canvas.addEventListener("wheel", wheel, { passive: false });
 
@@ -492,7 +666,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     const push = (x: number, z: number, min: number) => { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (d < min && d > 1e-4) { p.x = x + (dx / d) * min; p.z = z + (dz / d) * min; } };
     for (const n of npcs) if (n.root.visible) push(n.x, n.z, 1.25);
     for (const r of remotes.values()) if (r.root.visible) push(r.x, r.z, 1.3);
-    for (const g of guests) push(g.x, g.z, 1.55);
+    if (!room) for (const g of guests) push(g.x, g.z, 1.55); // the room is over the lawn: the stands are down there
     return p;
   };
   const stepMove = (dt: number) => {
@@ -502,7 +676,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     const len = Math.hypot(ix, iz) || 1, dx = (ix / len) * cs - (iz / len) * sn, dz = -(ix / len) * sn - (iz / len) * cs, want = mag * (run ? 15 : 9.5);
     const k = mag > 0.02 ? (grounded ? 11 : 3.5) : grounded ? 13 : 1.2;
     vx = damp(vx, dx * want, k, dt); vz = damp(vz, dz * want, k, dt);
-    const moved = (nx: number, nz: number) => { const p = others(pushOut(nx, nz)); return walkable(p.x, p.z) && !insideBox(p.x, p.z) ? p : null; };
+    let gate = false;
+    const moved = (nx: number, nz: number) => {
+      if (inArena) { const q = onSand(nx, nz); gate ||= q.out; return others({ x: q.x, z: q.z }); }
+      if (room) { const q = inRoomAt(nx, nz); gate ||= q.out; return others({ x: q.x, z: q.z }); }
+      const p = others(pushOut(nx, nz)); return walkable(p.x, p.z) && !insideBox(p.x, p.z) ? p : null;
+    };
     const fx = me.x + vx * dt, fz = me.z + vz * dt;
     const p = moved(fx, fz) ?? moved(fx, me.z) ?? moved(me.x, fz);
     if (p) { me.x = THREE.MathUtils.clamp(p.x, B.x0, B.x1); me.z = THREE.MathUtils.clamp(p.z, B.z0, B.z1); } else { vx *= 0.5; vz *= 0.5; }
@@ -513,7 +692,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       // the camera drifts round behind a pet walking sideways, unless the player just turned it
       if (clock - cam.lastDrag > 1.4) cam.yaw = dampAngle(cam.yaw, Math.atan2(-vx, -vz), 0.55 * (speedNow / 9.5) * Math.min(1, Math.abs(Math.sin(angle(Math.atan2(-vx, -vz) - cam.yaw))) * 1.6), dt);
     } else leanNow = damp(leanNow, 0, 8, dt);
-    const ground = heightAt(me.x, me.z);
+    if (gate) { if (room) leaveRoom(); else leaveArena(); return; }
+    const ground = inArena ? ARENA_FLOOR : room ? ROOM_FLOOR : heightAt(me.x, me.z);
     if (wantJump && grounded) { vy = 10.5; grounded = false; }
     wantJump = false;
     if (grounded) { me.y = damp(me.y, ground, 20, dt); if (me.y - ground > 0.45) grounded = false; }
@@ -525,12 +705,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     const hop = moving ? Math.abs(Math.sin(b.phase)) * (0.2 + speed * 0.012) : 0, sq = moving ? Math.cos(b.phase * 2) * 0.05 : Math.sin(b.phase) * 0.018;
     b.root.position.set(b.x, b.y, b.z); b.root.rotation.y = b.heading;
     b.inner.position.y = hop; b.inner.scale.set(1 + sq * 0.6, 1 - sq, 1 + sq * 0.6);
-    b.blob.position.set(b.x, heightAt(b.x, b.z) + 0.07, b.z); const s = 1 - Math.min(0.5, (b.y - heightAt(b.x, b.z) + hop) * 0.25); b.blob.scale.setScalar(s);
+    const gy = b.y > 200 ? roomGround(b.x, b.z) : groundAt(b.x, b.z); b.blob.position.set(b.x, gy + 0.07, b.z); const s = 1 - Math.min(0.5, (b.y - gy + hop) * 0.25); b.blob.scale.setScalar(s * (b.root.scale.x || 1));
   };
 
   const stepNpcs = (dt: number) => {
     for (const n of npcs) {
-      const d = Math.hypot(n.x - me.x, n.z - me.z), near = d < 130;
+      const d = Math.hypot(n.x - me.x, n.z - me.z), near = d < 130 && !room;
       n.root.visible = n.blob.visible = near && !liveNpc.has(n.pet.id); if (!near) continue;
       if (n.asleep) { n.moving = false; n.inner.rotation.x = 0.3; animate(n, false, 0, dt * 0.4); continue; }
       if (d < 5) { n.moving = false; n.heading = dampAngle(n.heading, Math.atan2(me.x - n.x, me.z - n.z), 6, dt); animate(n, false, 0, dt); continue; }
@@ -549,7 +729,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const rideBoats = new Map<string, THREE.Group>(), ridePlanes = new Map<string, ReturnType<typeof makePlane>>();
   const stepRemotes = (dt: number) => {
     for (const r of remotes.values()) {
-      const near = r.placed && Math.hypot(r.tx - me.x, r.tz - me.z) < 130;
+      const roomPet = r.player.id.startsWith("room:"), near = r.placed && Math.hypot(r.tx - me.x, r.tz - me.z) < 130 && (room ? roomPet : !roomPet);
       r.root.visible = r.blob.visible = near;
       if (!near) { const pl = ridePlanes.get(r.player.id), b = rideBoats.get(r.player.id); if (pl) pl.group.visible = false; if (b) b.visible = false; continue; }
       r.x = damp(r.x, r.tx, 9, dt); r.z = damp(r.z, r.tz, 9, dt); r.heading = dampAngle(r.heading, r.th, 10, dt);
@@ -561,7 +741,13 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         r.y = damp(r.y, r.air, 4, dt); pl.group.position.set(r.x, r.y - SEAT.y, r.z); pl.group.rotation.set(0, r.heading, 0); pl.prop.rotation.z += dt * 40; pl.disc.visible = true;
         animate(r, false, 0, dt); r.blob.visible = false; continue;
       }
-      r.y = heightAt(r.x, r.z);
+      const duel = r.player.id.startsWith("duel:");
+      if (duel) { const side = r.player.id === "duel:a" ? -1 : 1; r.tx = ARENA_C.x + side * (inArena ? (phone ? 2.1 : 2.6) : 3.2); r.tz = ARENA_C.z; }
+      const hop = r.mood === "cheer" ? Math.abs(Math.sin(clock * 6.5)) * 0.9 : 0;
+      r.y = duel ? ARENA_FLOOR + hop : roomPet ? (roomPetY.get(r.player.id) ?? ROOM_FLOOR) + hop : heightAt(r.x, r.z);
+      if (roomPet) r.inner.rotation.x = damp(r.inner.rotation.x, r.mood === "sad" ? 0.42 : 0, 5, dt);
+      // big enough to be seen over the wall from outside; life size once you're on the sand with them
+      if (duel) { const want = r.base * (inArena ? 1.15 : 1.8); r.root.scale.setScalar(damp(r.root.scale.x, want, 6, dt)); r.inner.rotation.x = damp(r.inner.rotation.x, r.mood === "sad" ? 0.42 : 0, 5, dt); }
       // out at sea they're on the ferry: a boat of their own under them
       const atSea = r.y < 0.15; let b = rideBoats.get(r.player.id);
       if (atSea && !b) { b = makeBoat(boatParts, boatMats, BOAT_PAINT[hashOf(r.player.id) % BOAT_PAINT.length], false); scene.add(b); rideBoats.set(r.player.id, b); }
@@ -572,6 +758,21 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   };
 
   const stepCamera = (dt: number) => {
+    if (photo) {
+      // photo mode: an orbit round a point you move, no walls in the way, never under the ground or the sea
+      const ix = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + joy.x;
+      const iz = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) + joy.y;
+      const sp0 = (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 2.5 : 1) * (6 + cam.dist * 0.6) * dt, sn = Math.sin(cam.yaw), cs = Math.cos(cam.yaw);
+      photo.x = THREE.MathUtils.clamp(photo.x + (ix * cs - iz * sn) * sp0, B.x0, B.x1); photo.z = THREE.MathUtils.clamp(photo.z + (-ix * sn - iz * cs) * sp0, B.z0, B.z1);
+      photo.y = damp(photo.y, Math.max(heightAt(photo.x, photo.z), 0) + 1.5, 4, dt);
+      cam.actual = damp(cam.actual, cam.dist, 6, dt);
+      const cp = Math.cos(cam.pitch), x = photo.x + Math.sin(cam.yaw) * cp * cam.actual, z = photo.z + Math.cos(cam.yaw) * cp * cam.actual;
+      const y = Math.max(photo.y + Math.sin(cam.pitch) * cam.actual, Math.max(heightAt(x, z), 0) + 0.6);
+      camera.position.set(x, y, z); camera.lookAt(photo.x, photo.y, photo.z);
+      if (Math.abs(camera.fov - baseFov) > 0.05) { camera.fov = damp(camera.fov, baseFov, 3, dt); camera.updateProjectionMatrix(); }
+      sun.target.position.set(photo.x, photo.y, photo.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 170);
+      return;
+    }
     chaseCam = flight?.stage === "air";
     if (chaseCam && flight) {
       // in the air: behind and a little above the plane, swinging round with it, pulling back and widening on a boost
@@ -587,13 +788,24 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       sun.target.position.set(f.x, f.y, f.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 170);
       return;
     }
-    if (Math.abs(camera.fov - baseFov) > 0.05) { camera.fov = damp(camera.fov, baseFov, 3, dt); camera.updateProjectionMatrix(); }
-    cam.tx = damp(cam.tx, me.x, 11, dt); cam.tz = damp(cam.tz, me.z, 11, dt); cam.ty = damp(cam.ty, me.y + 1.5, grounded ? 7 : 3.5, dt);
+    // a tall phone screen on the sand sees too little across it: wide enough there to have both duellists in
+    const fovWant = (inArena || room) && camera.aspect < 1 ? Math.min(80, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) / camera.aspect))) : baseFov;
+    if (Math.abs(camera.fov - fovWant) > 0.05) { camera.fov = damp(camera.fov, fovWant, 3, dt); camera.updateProjectionMatrix(); }
+    // on the sand you're a spectator: the camera watches the middle, between you and the two duellists
+    if (inArena || room) cam.pitch = THREE.MathUtils.clamp(cam.pitch, 0.12, 0.7);
+    // in a room the camera looks lower the taller the screen, so the pets stand above the card (a phone looks lowest)
+    // a phone screen in a room is all card and pets: your own pet steps out of the shot rather than fill it
+    me.root.visible = !(room && camera.aspect < 1);
+    const mid = inArena ? ARENA_C : room ? { x: ROOM_C.x, z: ROOM_C.z - 3 } : null;
+    const fx0 = mid ? me.x * 0.45 + mid.x * 0.55 : me.x, fz0 = mid ? me.z * 0.45 + mid.z * 0.55 : me.z;
+    cam.tx = damp(cam.tx, fx0, 11, dt); cam.tz = damp(cam.tz, fz0, 11, dt); // a phone looks lower on the sand, so the pets ride up above the card at the bottom
+    cam.ty = damp(cam.ty, inArena || room ? (room ? ROOM_FLOOR + THREE.MathUtils.clamp(-0.4 + (camera.aspect - 0.46) * 5.5, -0.4, 2.6) : ARENA_FLOOR + (camera.aspect < 1 ? 0.6 : 2.6)) : me.y + 1.5, grounded ? 7 : 3.5, dt);
     const geared = cam.dist * (0.82 + Math.max(0, cam.pitch) * 0.5), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     const ux = Math.sin(cam.yaw) * cp, uy = sp, uz = Math.cos(cam.yaw) * cp;
     // a building between the pet and the camera pulls the camera in: fast going in, slow coming back
     let free = geared;
     for (const b of SOLIDS) {
+      if ((inArena && b === arenaBox) || room) continue;
       let t0 = 0.5, t1 = geared, hit = true;
       for (let k = 0; k < 2; k++) {
         const o = k ? cam.tz : cam.tx, u = k ? uz : ux, lo = k ? b.z0 : b.x0, hi = k ? b.z1 : b.x1;
@@ -602,9 +814,12 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
       }
       if (hit && t0 < t1 && cam.ty + uy * t0 < ("place" in b ? BUILDING_TOP : 9.5)) free = Math.min(free, Math.max(0.8, t0 - 0.4));
     }
+    if (inArena) while (free > 1.5 && (!inRing(cam.tx + ux * free, cam.tz + uz * free, RING) || inGatehouse(cam.tx + ux * free, cam.tz + uz * free))) free -= 0.5;
+    if (room) while (free > 1.5 && !inRoomBox(cam.tx + ux * free, cam.tz + uz * free)) free -= 0.5;
     cam.actual = damp(cam.actual, free, free < cam.actual ? 22 : 2.4, dt);
-    const x = cam.tx + ux * cam.actual, z = cam.tz + uz * cam.actual; let y = cam.ty + uy * cam.actual + Math.max(0, 2.2 - cam.actual) * 2.4; // backed against a wall, the camera looks down from above instead
-    const floor = Math.max(heightAt(x, z), 0) + 0.7; if (y < floor) y = floor;
+    const x = cam.tx + ux * cam.actual, z = cam.tz + uz * cam.actual; let y = cam.ty + uy * cam.actual + (inArena || room ? 0 : Math.max(0, 2.2 - cam.actual) * 2.4);
+    if (room) y = Math.min(y, ROOM_C.y + 7.5); // backed against a wall, the camera looks down from above instead
+    const floor = (room ? ROOM_FLOOR : inArena ? standAt(x, z) : Math.max(groundAt(x, z), 0)) + 0.7; if (y < floor) y = floor;
     camera.position.set(x, y, z); camera.lookAt(cam.tx, cam.ty + 0.25, cam.tz);
     sun.target.position.set(me.x, me.y, me.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 170);
   };
@@ -612,12 +827,13 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const updatePrompt = () => {
     let p: Prompt | null = null, best = Infinity;
     for (const n of npcs) { const d = Math.hypot(n.x - me.x, n.z - me.z); if (d < 3.3 && d < best && !liveNpc.has(n.pet.id)) { best = d; p = { kind: "pet", pet: n.pet }; } }
-    for (const r of remotes.values()) { const d = Math.hypot(r.x - me.x, r.z - me.z); if (r.placed && d < 3.6 && d < best) { best = d; p = r.player.id.startsWith("called:") ? { kind: "pet", pet: r.player.pet } : { kind: "player", player: r.player }; } }
+    for (const r of remotes.values()) { const d = Math.hypot(r.x - me.x, r.z - me.z); if (r.placed && !r.player.id.startsWith("duel:") && d < 3.6 && d < best) { best = d; p = r.player.id.startsWith("called:") ? { kind: "pet", pet: r.player.pet } : { kind: "player", player: r.player }; } }
     for (const v of guests) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 3.6 && d < best) { best = d; p = { kind: "visitor", visitor: v.visitor }; } }
     if (!p && Math.hypot(NOTICE.x - me.x, NOTICE.z - me.z) < 4.4) p = { kind: "board" };
     if (!p) for (const f of ferries) if (Math.hypot(f.dock.stand.x - me.x, f.dock.stand.z - me.z) < 4.2) { const pl = planeOf(f.dock.id); p = { kind: "dock", dock: f.dock, ready: !f.away, plane: pl ? !pl.busy && pl.at === pl.home && pl.f.stage === "park" : null }; break; }
     if (ride || flight) p = flight?.stage === "air" ? { kind: "flight" } : null;
-    const between = !!(ride || flight);
+    if (inArena || room) p = null;
+    const between = !!(ride || flight || inArena || room);
     // a door beats a pet that's further away than it is: a resident standing by the Odds door doesn't block the way in
     if (!between && (!p || p.kind === "pet" || p.kind === "player" || p.kind === "visitor")) for (const d of DOORS) { const q = Math.hypot(d.x - me.x, d.z - me.z); if (q < (d.place.id === "lawn" ? 0 : 5.2) && q < best) { best = q; p = { kind: "door", door: d }; } }
     if (!p && !between) { const q = Math.hypot(FOUNTAIN.x - me.x, FOUNTAIN.z - me.z); if (q < 7) p = { kind: "door", door: DOORS.find((d) => d.place.id === "lawn")! }; }
@@ -625,16 +841,16 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     promptNow = p;
     const sailing = ride ? { to: ride.to.name, left: Math.max(0, Math.ceil((ride.path.total - ride.d) / ride.speed)) } : null;
     const fl = flight?.stage === "air" ? flight.plane.f : null, flying = fl ? { to: fl.auto?.dock.name ?? null, left: eta(fl), alt: Math.round(fl.y) } : null;
-    const area = ride ? "At sea" : fl ? `Flying over ${islandName(me.x, me.z) === "Open sea" ? "the sea" : islandName(me.x, me.z)}` : islandName(me.x, me.z), key = `${area}|${sailing ? `${sailing.to}:${sailing.left}` : ""}|${flying ? `${flying.to}:${flying.left}:${Math.round(flying.alt / 5)}` : ""}|${p ? (p.kind === "dock" ? `${p.dock.id}:${p.ready}:${p.plane}` : "") : ""}|${p ? (p.kind === "pet" ? p.pet.id : p.kind === "door" ? p.door.place.id : p.kind === "landmark" ? p.landmark.id : p.kind === "visitor" ? p.visitor.account : p.kind === "player" ? p.player.id : p.kind === "flight" ? "flight" : "board") : ""}`;
-    if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p, sailing, flying }); }
+    const area = room ? room.look.title.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : inArena ? "The Arena" : ride ? "At sea" : fl ? `Flying over ${islandName(me.x, me.z) === "Open sea" ? "the sea" : islandName(me.x, me.z)}` : islandName(me.x, me.z), key = `${area}|${sailing ? `${sailing.to}:${sailing.left}` : ""}|${flying ? `${flying.to}:${flying.left}:${Math.round(flying.alt / 5)}` : ""}|${p ? (p.kind === "dock" ? `${p.dock.id}:${p.ready}:${p.plane}` : "") : ""}|${inArena ? "in" : ""}${room ? room.place : ""}|${p ? (p.kind === "pet" ? p.pet.id : p.kind === "door" ? p.door.place.id : p.kind === "landmark" ? p.landmark.id : p.kind === "visitor" ? p.visitor.account : p.kind === "player" ? p.player.id : p.kind === "flight" ? "flight" : "board") : ""}`;
+    if (key !== lastState) { lastState = key; opts.onState({ area, prompt: p, sailing, flying, inArena, inRoom: room?.place ?? null }); }
   };
 
   const frame = (now: number) => {
     if (!alive) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
-    if (ride || flight) { wantJump = false; if (ride) stepRide(dt); else stepFlight(dt); } else if (!frozen) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
-    stepFerries(dt); stepPlanes(dt); me.blob.visible = !ride && !flight;
+    if (ride || flight) { wantJump = false; if (ride) stepRide(dt); else stepFlight(dt); } else if (!frozen && !photo) stepMove(dt); else { vx = vz = speedNow = 0; wantJump = false; }
+    stepFerries(dt); stepPlanes(dt); me.blob.visible = !ride && !flight && !(room && camera.aspect < 1);
     stepNpcs(dt);
     stepRemotes(dt);
     animate(me, !ride && !flight && speedNow > 0.5 && grounded, speedNow, dt);
@@ -648,7 +864,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     if (objective) { const d = Math.hypot(objective.x - me.x, objective.z - me.z); beamMat.opacity = (0.45 + Math.sin(clock * 2.4) * 0.12) * Math.min(1, Math.max(0, (d - 6) / 12)); }
     for (let i = pickups.length - 1; i >= 0; i--) {
       const p = pickups[i]; p.mesh.position.y = p.y + 1.1 + Math.sin(clock * 2.6 + i) * 0.22; p.mesh.rotation.y = clock * 2;
-      if (!flight && Math.hypot(p.x - me.x, p.z - me.z) < 2.4) { scene.remove(p.mesh); pickups.splice(i, 1); opts.onPickup?.(pickups.length); }
+      if (!flight && !room && Math.hypot(p.x - me.x, p.z - me.z) < 2.4) { scene.remove(p.mesh); pickups.splice(i, 1); opts.onPickup?.(pickups.length); }
     }
     if (!reduced) {
       for (const o of moving) {
@@ -658,7 +874,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         if (a.kind === "twinkle") { o.scale.copy(b.s).multiplyScalar(0.7 + 0.4 * Math.abs(Math.sin(clock * 1.8 + a.phase))); o.rotation.z = clock * 0.6 + a.phase; }
       }
     }
-    sea.tick(clock); forest.tick(clock); clouds.tick(clock); lowClouds.tick(clock);
+    sea.tick(clock); forest.tick(clock); clouds.tick(clock); lowClouds.tick(clock); fireworks.tick(dt);
+    if (board.sprite.visible) board.sprite.position.y = TOWN_Y + 20 + Math.sin(clock * 0.8) * 0.25;
     // the mist of a cloud you're flying through, and the fog thickening with it
     const m = camera.position.y > 40 ? lowClouds.mistAt(camera.position.x, camera.position.y, camera.position.z) : 0;
     misty = damp(misty, m, 5, dt); mist.visible = misty > 0.01; mistMat.opacity = misty * 0.6; (scene.fog as THREE.FogExp2).density = fogD0 * (1 + misty * 9);
@@ -684,7 +901,99 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     }
   };
 
+  const boardOut = () => { board.sprite.position.set(ARENA_C.x, TOWN_Y + 20, ARENA_C.z); board.sprite.scale.set(19, 19 * 0.625, 1); };
+  // inside, the card on screen is the scoreboard: the big board would only hang over the gatehouse, out of view
+  const boardIn = () => { board.sprite.scale.set(0, 0, 0); };
+  const leaveArena = () => {
+    if (!inArena) return;
+    inArena = false; boardOut();
+    const x = ARENA_DOOR.x, z = ARENA_DOOR.z + 2.5;
+    me.x = x; me.z = z; me.y = heightAt(x, z); me.heading = 0; vx = vz = vy = speedNow = 0; grounded = true;
+    // out of the gate facing the town, the camera behind, and whatever key walked you out let go
+    keys.clear(); cam.yaw = Math.PI; cam.pitch = 0.32; cam.dist = 7; cam.tx = x; cam.tz = z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
+    updatePrompt(); stream();
+  };
+  let roomGen = 0;
+  const clearRoomPets = () => { for (const id of [...remotes.keys(), ...loadingRemote.keys()]) if (id.startsWith("room:")) api.removePlayer(id); roomPetY.clear(); };
+  /** out of a room by its place's door, facing the town, the camera behind */
+  const leaveRoom = () => {
+    if (!room) return;
+    const d = room.door; room = null; roomG.visible = false; clearRoomPets(); keys.clear();
+    me.x = d.x; me.z = d.z; me.y = heightAt(d.x, d.z); me.heading = d.h; vx = vz = vy = speedNow = 0; grounded = true;
+    cam.yaw = d.h + Math.PI; cam.pitch = 0.32; cam.dist = 7; cam.tx = d.x; cam.tz = d.z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
+    updatePrompt(); stream();
+  };
   const api: WorldApi = {
+    enterRoom: (place, look) => {
+      if (ride || flight || photo || inArena) return false;
+      const door = DOORS.find((q) => q.place.id === place), box = BOXES.find((b) => b.place === place);
+      if (!door || !box) return false;
+      // the way out: a step out of the door, away from the building
+      const cx = (box.x0 + box.x1) / 2, cz = (box.z0 + box.z1) / 2, ox = door.x - cx, oz = door.z - cz, l = Math.hypot(ox, oz) || 1;
+      const out = pushOut(door.x + (ox / l) * 2.5, door.z + (oz / l) * 2.5);
+      if (room) clearRoomPets();
+      room = { place, look, door: { x: out.x, z: out.z, h: Math.atan2(ox, oz) } };
+      buildRoom(); roomG.visible = true; drawSign(look);
+      tint(roomM.floor, look.floor, 0.16); tint(roomM.wall, look.wall, 0.3); tint(roomM.trim, look.trim, 0.25); tint(roomM.ceil, look.wall, 0.2);
+      dressRoom(look, [], []); keys.clear();
+      const x = ROOM_C.x, z = ROOM_C.z + 4.6;
+      me.x = x; me.z = z; me.y = ROOM_FLOOR; me.heading = Math.PI; vx = vz = vy = speedNow = 0; grounded = true;
+      cam.yaw = 0; cam.pitch = 0.3; cam.dist = 9; cam.tx = x; cam.tz = z; cam.ty = ROOM_FLOOR + 2.4; cam.actual = 5; cam.lastDrag = clock;
+      updatePrompt(); stream();
+      return true;
+    },
+    leaveRoom,
+    setRoomPets: (spots) => {
+      if (!room) return;
+      clearRoomPets();
+      const look = room.look, podium = look.props === "podium";
+      // the Cup's first three on the podium (the winner in the middle, highest); everyone else in an arc in front
+      const steps = [{ x: 0, z: -5, h: 1.2 }, { x: -3, z: -5, h: 0.8 }, { x: 3, z: -5, h: 0.5 }];
+      const top = podium ? steps.slice(0, Math.min(3, spots.length)) : [];
+      // at the Cup the rest stand either side of the podium, a step forward each pair
+      const rest = podium
+        ? Array.from({ length: spots.length - top.length }, (_, k) => ({ x: (k % 2 ? 1 : -1) * (6 + Math.floor(k / 2) * 2.9), z: -4.4 + Math.floor(k / 2) * 1.3, h: 0 }))
+        : roomSpots(spots.length, 18, 3.4).map((p) => ({ ...p, h: 0 }));
+      const at = [...top, ...rest];
+      dressRoom(look, at, spots.map((s) => ({ title: s.title, badge: s.badge })));
+      const place = room.place, gen = ++roomGen;
+      spots.forEach((s, i) => {
+        const id = `room:${i}`, p = at[i], x = ROOM_C.x + p.x, z = ROOM_C.z + p.z;
+        roomPetY.set(id, ROOM_FLOOR + p.h + (look.props === "beds" ? 0.34 : look.props === "board" ? 0.2 : 0));
+        api.addPlayer({ id, pet: s.pet });
+        const tries = { n: 0 }, put = () => {
+          if (room?.place !== place || gen !== roomGen || !roomPetY.has(id)) return;
+          api.movePlayer(id, x, z, 0, false);
+          if (!api.playerSpot(id) && ++tries.n < 40) { window.setTimeout(put, 250); return; }
+          api.roomSay(i, s.badge);
+        };
+        put();
+      });
+    },
+    roomSay: (i, text, tone = "say") => {
+      const r = remotes.get(`room:${i}`); if (!r) return;
+      if (r.bubble) { r.root.remove(r.bubble); r.bubble.material.map?.dispose(); r.bubble.material.dispose(); r.bubble = null; }
+      // a badge, not a speech: smaller than the arena's bubbles, so a row of them doesn't run together
+      if (text) { r.bubble = bubbleOf(text, tone); r.bubble.scale.multiplyScalar(phone ? 1 : 0.8); r.bubble.position.y = 3.25; r.root.add(r.bubble); }
+    },
+    roomMood: (i, mood) => { const r = remotes.get(`room:${i}`); if (r) r.mood = mood; },
+    enterArena: () => {
+      if (ride || flight || photo || room) return false;
+      inArena = true; boardIn(); keys.clear();
+      // you watch from the north end of the sand, the two pets between you and the gate
+      const x = ARENA_C.x, z = ARENA_C.z - SAND.rz + 1.2;
+      me.x = x; me.z = z; me.y = ARENA_FLOOR; me.heading = 0; vx = vz = vy = speedNow = 0; grounded = true;
+      cam.yaw = Math.PI; cam.pitch = 0.3; cam.dist = 12; cam.tx = x; cam.tz = z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
+      updatePrompt(); stream();
+      return true;
+    },
+    leaveArena,
+    duelSay: (side, text, tone = "say") => {
+      const r = remotes.get(`duel:${side}`); if (!r) return;
+      if (r.bubble) { r.root.remove(r.bubble); r.bubble.material.map?.dispose(); r.bubble.material.dispose(); r.bubble = null; }
+      if (text) { r.bubble = bubbleOf(text, tone); r.root.add(r.bubble); }
+    },
+    duelMood: (side, mood) => { const r = remotes.get(`duel:${side}`); if (r) r.mood = mood; },
     setJoy: (x, y) => { joy.x = x; joy.y = y; },
     jump: () => { wantJump = true; },
     setSprint: (on) => { sprint = on; },
@@ -724,11 +1033,39 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         const m = o as THREE.Mesh; m.geometry?.dispose?.(); const mt = m.material as THREE.Material | THREE.Material[] | undefined;
         for (const x of Array.isArray(mt) ? mt : mt ? [mt] : []) { for (const v of Object.values(x)) if (v instanceof THREE.Texture && !gone.has(v)) { gone.add(v); v.dispose(); } x.dispose(); }
       });
-      free(scene); free(envScene);
+      fireworks.dispose(); board.dispose(); free(scene); free(envScene);
       for (const pass of composer.passes) (pass as { dispose?: () => void }).dispose?.();
       composer.dispose(); target.dispose(); env.dispose(); renderer.dispose(); renderer.forceContextLoss();
     },
     peek: () => ({ scene, camera, passes: { bloom, ao, rays } }),
+    photo: (on) => {
+      if (on && (ride || flight || inArena || room)) return false;
+      if (on && !photo) { photo = { x: me.x, y: me.y + 1.5, z: me.z }; cam.dist = Math.max(cam.dist, 9); cam.lastDrag = clock + 9999; keys.clear(); }
+      if (!on && photo) { photo = null; cam.dist = THREE.MathUtils.clamp(cam.dist, 4.5, 26); cam.pitch = THREE.MathUtils.clamp(cam.pitch, -0.08, 1.15); cam.lastDrag = clock; keys.clear(); cam.tx = me.x; cam.tz = me.z; }
+      return true;
+    },
+    photoZoom: (k) => { if (photo) cam.dist = THREE.MathUtils.clamp(cam.dist * k, 2.5, 170); },
+    photoAim: (x, y, z, yaw, pitch, dist) => { photo = { x, y, z }; cam.yaw = yaw; cam.pitch = pitch; cam.dist = cam.actual = dist; },
+    snap: () => new Promise((res) => {
+      // drawn again now and read straight away, before the browser clears the canvas
+      if (tier >= 1) composer.render(0); else renderer.render(scene, camera);
+      canvas.toBlob((b) => res(b), "image/jpeg", 0.92);
+    }),
+    celebrate: (at, palette, count) => { const p = placeAt(at); fireworks.burst(p.x, TOWN_Y + 8, p.z, palette, count); },
+    setArenaShow: (show, pets) => {
+      board.set(show);
+      const want = show && pets ? `${pets.a.id}:${pets.b.id}` : null;
+      if (want === duelPets) return;
+      api.removePlayer("duel:a"); api.removePlayer("duel:b"); duelPets = want;
+      if (!want || !pets) return;
+      // on the sand, facing each other across the middle
+      for (const [side, pet, dx] of [["a", pets.a, -3.2], ["b", pets.b, 3.2]] as const) {
+        const id = `duel:${side}`, x = ARENA_C.x + dx, z = ARENA_C.z, h = Math.atan2(-dx, 0);
+        api.addPlayer({ id, pet });
+        const tries = { n: 0 }, put = () => { if (duelPets !== want) return; api.movePlayer(id, x, z, h, false); if (!api.playerSpot(id) && ++tries.n < 40) window.setTimeout(put, 250); };
+        put();
+      }
+    },
     pose: (x, z, yaw, pitch, dist, heading) => {
       calmFrom = clock + 4;
       if (insideBox(x, z)) return;
@@ -747,6 +1084,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     freeze: (on) => { frozen = on; },
     teleport: (x, z) => {
       calmFrom = clock + 4;
+      if (room) { room = null; roomG.visible = false; clearRoomPets(); }
+      if (inArena) { inArena = false; boardOut(); }
       if (ride) { const f = ride.ferry; f.x = f.dock.berth.x; f.z = f.dock.berth.z; f.ry = f.dock.berth.ry; ride = null; }
       if (flight) { const p = flight.plane; p.f = parked(p.home); p.at = p.home; p.busy = false; p.back = 0; flight = null; me.root.rotation.x = me.root.rotation.z = 0; }
       const p = pushOut(x, z), ok = walkable(p.x, p.z) && !insideBox(p.x, p.z), at = ok ? p : pushOut(SPAWN.x, SPAWN.z);
@@ -767,27 +1106,29 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     land: () => { if (flight?.stage !== "air") return; const f = flight.plane.f; if (setAuto(f, landingAt(nearestHangar(f.x, f.z), flight.plane))) updatePrompt(); },
     airports: () => HANGARS.map((h) => ({ id: h.dock.id, name: h.dock.name })),
     addPlayer: (p) => {
-      if (remotes.has(p.id) || loadingRemote.has(p.id) || remotes.size + loadingRemote.size >= MAX_REMOTE || p.pet.id === opts.me.id) return;
-      loadingRemote.add(p.id);
+      if (remotes.has(p.id) || loadingRemote.has(p.id) || (!staged(p.id) && ([...remotes.keys(), ...loadingRemote.keys()].filter((k) => !staged(k)).length >= MAX_REMOTE || p.pet.id === opts.me.id))) return;
+      const token = ++loadSeq; loadingRemote.set(p.id, token);
       const sp = species(p.pet.species), pet = { ...p.pet, species: sp };
       void loadModel(`/world/pets/${sp}.glb`).then((model) => {
-        if (!alive || !loadingRemote.delete(p.id)) return; // they left while the model loaded
+        if (!alive || loadingRemote.get(p.id) !== token) return; // they left (or came back as someone else) while the model loaded
+        loadingRemote.delete(p.id);
         dress(model, pet, false);
         const b = makeBody(wearing(model, pet, 1.85, !phone, false), SPAWN.x, SPAWN.z);
-        const tag = nameTag(p.pet.name), talk = halo(0x7cffb0, 1.2); talk.position.y = 3.65; talk.visible = false; b.root.add(tag, talk); b.root.visible = b.blob.visible = false;
-        remotes.set(p.id, { ...b, player: p, tx: b.x, tz: b.z, th: 0, moving: false, placed: false, tag, talk, air: null });
-        liveNpc.add(p.pet.id);
+        const tag = nameTag(p.pet.name); if (staged(p.id)) { tag.material.color.setHex(0xffffff); tag.material.toneMapped = false; }
+        const talk = halo(0x7cffb0, 1.2); talk.position.y = 3.65; talk.visible = false; b.root.add(tag, talk); b.root.visible = b.blob.visible = false;
+        remotes.set(p.id, { ...b, player: p, tx: b.x, tz: b.z, th: 0, moving: false, placed: false, tag, talk, air: null, base: b.root.scale.x, mood: null, bubble: null });
+        liveNpc.set(p.pet.id, (liveNpc.get(p.pet.id) ?? 0) + 1);
         const early = earlyPose.get(p.id); if (early) { api.movePlayer(p.id, early.x, early.z, early.h, early.m, early.air); earlyPose.delete(p.id); }
-      }).catch(() => loadingRemote.delete(p.id));
+      }).catch(() => { if (loadingRemote.get(p.id) === token) loadingRemote.delete(p.id); });
     },
     removePlayer: (id) => {
       loadingRemote.delete(id); earlyPose.delete(id);
       const r = remotes.get(id); if (!r) return;
       const rb = rideBoats.get(id); if (rb) { scene.remove(rb); rideBoats.delete(id); }
       const rp = ridePlanes.get(id); if (rp) { scene.remove(rp.group); rp.paint.dispose(); ridePlanes.delete(id); }
-      scene.remove(r.root, r.blob); r.tag.material.map?.dispose(); r.tag.material.dispose(); r.talk.material.dispose();
+      scene.remove(r.root, r.blob); r.tag.material.map?.dispose(); r.tag.material.dispose(); r.talk.material.dispose(); if (r.bubble) { r.bubble.material.map?.dispose(); r.bubble.material.dispose(); }
       r.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !(o as THREE.Sprite).isSprite) m.dispose(); });
-      remotes.delete(id); liveNpc.delete(r.player.pet.id);
+      remotes.delete(id); { const k = (liveNpc.get(r.player.pet.id) ?? 1) - 1; if (k > 0) liveNpc.set(r.player.pet.id, k); else liveNpc.delete(r.player.pet.id); }
     },
     movePlayer: (id, x, z, h, m, air) => {
       const r = remotes.get(id);
@@ -807,13 +1148,13 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
         scene.add(group); guests.push({ visitor, x, z, group });
       });
     },
-    view: () => ({ x: me.x, z: me.z, heading: me.heading, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }),
+    view: () => ({ x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, heading: me.heading, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }),
     resume: (s) => {
       if (!walkable(s.x, s.z) || insideBox(s.x, s.z)) return;
       me.x = s.x; me.z = s.z; me.y = heightAt(s.x, s.z); me.heading = s.heading; vx = vz = 0; speedNow = 0;
       cam.yaw = s.yaw; cam.pitch = s.pitch; cam.dist = s.dist; cam.actual = s.dist; cam.tx = s.x; cam.tz = s.z; cam.ty = me.y + 1.5;
     },
-    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: me.x, z: me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, heading: me.heading, moving: speedNow > 0.5 && grounded }),
+    stats: () => ({ fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tier, x: room ? room.door.x : inArena ? ARENA_DOOR.x : me.x, z: room ? room.door.z : inArena ? ARENA_DOOR.z + 2.5 : me.z, y: me.y, flying: flight?.stage === "air", sailing: !!ride, heading: me.heading, moving: speedNow > 0.5 && grounded }),
   };
   updatePrompt(); stream(); life.tick(0, me.x, me.z);
   // every material built now, behind the loading screen, rather than in the first seconds of walking
