@@ -30,8 +30,10 @@ export default async function Town() {
     const attention = neighbours.filter((p) => p.mood === "hungry" || p.mood === "asleep").slice(0, 4);
     const rest = neighbours.filter((p) => !attention.includes(p));
     const cast = [...house, ...attention, ...rest].slice(0, CAST);
+    // no pets read at all is NEAR not answering: keep the last good cast rather than saving an empty town (12 Nov)
+    if (cast.length === 0) throw new Error("NEAR did not answer");
     return { total, pets: await withOwners(cast) };
-  });
+  }).catch(() => ({ total: 0, pets: [] as Awaited<ReturnType<typeof withOwners>> }));
   return (
     <>
       <Nav active="Town" />

@@ -55,7 +55,8 @@ const COMBAT_FILMS = [
 ];
 
 export default async function Guide() {
-  const [pets, nearUsd, fees] = await swr("page:guide2", 30_000, () => Promise.all([livePets("oldest").catch(() => []), refreshNearPrice().catch(() => null), liveFees()]));
+  // an empty pet list is NEAR not answering: it isn't saved over the last good copy (12 Nov)
+  const [pets, nearUsd, fees] = await swr("page:guide2", 30_000, () => Promise.all([livePets("oldest").catch(() => []), refreshNearPrice().catch(() => null), liveFees()]).then((r) => { if (r[0].length === 0) throw new Error("NEAR did not answer"); return r; }));
   const usd = nearUsd ?? 0;
   const t0 = THOUGHT_TIERS[0].near;
   const bellies = pets.reduce((a, p) => a + p.balanceUsd, 0);

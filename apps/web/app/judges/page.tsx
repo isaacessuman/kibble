@@ -92,7 +92,12 @@ export default async function Judges() {
       keyRing("brain.kibble.near").catch(() => null),
       keyRing("oddsbrain.kibble.near").catch(() => null),
       readStats().catch(() => null),
-    ]),
+    ]).then((r) => {
+      // a read that found no pets at all is NEAR not answering (there are always some): throwing keeps the last
+      // good copy in swr instead of saving the zeros and showing them to every visitor (12 Nov)
+      if (r[0].length === 0) throw new Error("NEAR did not answer");
+      return r;
+    }),
   );
   const pets = views.map((v) => fromView(v));
   const thoughts = views.reduce((n, v) => n + (v.thoughts ?? 0), 0);

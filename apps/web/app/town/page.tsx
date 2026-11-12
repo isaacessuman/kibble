@@ -23,8 +23,11 @@ export default async function Town() {
     const seen = new Set(house.map((p) => p.id));
     const neighbours = page.filter((p) => !seen.has(p.id));
     const attention = neighbours.filter((p) => p.mood === "hungry" || p.mood === "asleep").slice(0, 4);
-    return withOwners([...house, ...attention, ...neighbours.filter((p) => !attention.includes(p))].slice(0, CAST));
-  });
+    const cast = [...house, ...attention, ...neighbours.filter((p) => !attention.includes(p))].slice(0, CAST);
+    // no pets read at all is NEAR not answering: keep the last good cast rather than saving an empty town (12 Nov)
+    if (cast.length === 0) throw new Error("NEAR did not answer");
+    return withOwners(cast);
+  }).catch(() => [] as Awaited<ReturnType<typeof withOwners>>);
   const models = [...new Set(pets.map((p) => townModel(p.species)))];
   return (
     <>

@@ -4,6 +4,8 @@
 .ft{display:flex;flex-direction:column;gap:18px;--holo:#a993ee;--holo-soft:#f4f0ff;--holo-ink:#5a3fc4}
 .ft-lbl{font:800 11px/1.2 var(--font-body);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
 .ft-lbl--accent{color:var(--holo-ink)}
+/* a block of its own, so the line it sits on doesn't grow when the body font arrives (12 Nov: the whole page moved 4 px on phones) */
+.ft-top .ft-lbl{display:block}
 .ft-h1{font:600 clamp(32px,4.4vw,52px)/1 var(--font-display);margin:6px 0 0;color:var(--ink);letter-spacing:-.015em}
 .ft-h2{font:600 24px/1.1 var(--font-display);margin:0;color:var(--ink)}
 .ft-small{margin:0;font-size:13px;line-height:1.45;color:var(--ink-soft)}

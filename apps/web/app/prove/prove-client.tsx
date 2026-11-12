@@ -156,7 +156,7 @@ function PetProof({ pets, initialId, onPet }: { pets: PickPet[]; initialId: stri
       const tok = cachedToken(petId);
       const bearer = tok?.kind === "owner" ? tok.token : accountToken(account.current) ?? (await guestOwnerToken(petId).catch(() => null));
       const r = await fetch(`/api/pet/${petId}/prove`, { cache: "no-store", headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.ok ? undefined : "The check took too long. Press Check again." }));
       if (mineSeq !== seq.current) return;
       if (!r.ok) throw new Error(d.error ?? "Could not check that pet");
       // the server says whether this browser's sign-in is the owner's (a wallet token for another pet isn't)

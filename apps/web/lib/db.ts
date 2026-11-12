@@ -25,6 +25,10 @@ function fail(what: string, status: number, body: string): never {
   throw new Error(`The store is unavailable (${what} ${status}). Try again in a moment.`);
 }
 
+/** Every store call gets a deadline (12 Nov): a store that hangs, rather than refusing, used to hold the request
+    until the host cut it off. A call that brings its own signal keeps it. */
+const dbFetch = (url: string, init: RequestInit = {}) => fetch(url, { signal: AbortSignal.timeout(10_000), ...init });
+
 function headers(extra: Record<string, string> = {}) {
   return { apikey: KEY!, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", ...extra };
 }
@@ -33,7 +37,7 @@ function headers(extra: Record<string, string> = {}) {
 async function readWithRetry(url: string): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const r = await fetch(url, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      const r = await dbFetch(url, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(10_000) });
       if ((r.status === 429 || r.status >= 500) && attempt < 2) { await new Promise((ok) => setTimeout(ok, 250 * (attempt + 1))); continue; }
       return r;
     } catch (e) {
@@ -56,7 +60,7 @@ export async function getDoc<T>(key: string): Promise<T | null> {
 
 export async function putDoc(key: string, kind: DocKind, data: unknown): Promise<void> {
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}?on_conflict=key`, {
+    const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?on_conflict=key`, {
       method: "POST",
       headers: headers({ Prefer: "resolution=merge-duplicates,return=minimal" }),
       body: JSON.stringify({ key, kind, data, updated_at: new Date().toISOString() }),
@@ -72,7 +76,7 @@ export async function putDoc(key: string, kind: DocKind, data: unknown): Promise
     (one feed transaction, one birth story) that no burst of parallel requests can take twice. */
 export async function insertDoc(key: string, kind: DocKind, data: unknown): Promise<boolean> {
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}`, {
+    const r = await dbFetch(`${URL_}/rest/v1/${TABLE}`, {
       method: "POST",
       headers: headers({ Prefer: "return=minimal" }),
       body: JSON.stringify({ key, kind, data, updated_at: new Date().toISOString() }),
@@ -111,7 +115,7 @@ export async function bumpDoc(key: string, kind: DocKind, field: string, by: num
       // a field named by digits alone would read as an array index, so callers use a letter first
       if (/^\d/.test(field)) throw new Error(`bumpDoc: field "${field}" must not start with a digit`);
       const match = field in cur ? `data->>${field}=eq.${old}` : `data->${field}=is.null`;
-      const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&${match}`, {
+      const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&${match}`, {
         method: "PATCH",
         headers: headers({ Prefer: "return=representation" }),
         body: JSON.stringify({ data: { ...cur, [field]: next }, updated_at: new Date().toISOString() }),
@@ -142,7 +146,7 @@ export async function takeLease(key: string, ms: number): Promise<string | false
     const old = Number(cur.until ?? 0);
     if (old > now) return false;
     if (usingSupabase) {
-      const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>until=eq.${old}`, {
+      const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>until=eq.${old}`, {
         method: "PATCH",
         headers: headers({ Prefer: "return=representation" }),
         body: JSON.stringify({ data: { until: now + ms, owner }, updated_at: new Date().toISOString() }),
@@ -163,7 +167,7 @@ export async function releaseLease(key: string, owner: string | false): Promise<
   if (!owner) return;
   try {
     if (usingSupabase) {
-      const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>owner=eq.${encodeURIComponent(owner)}`, {
+      const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>owner=eq.${encodeURIComponent(owner)}`, {
         method: "PATCH",
         headers: headers({ Prefer: "return=minimal" }),
         body: JSON.stringify({ data: { until: 0 }, updated_at: new Date().toISOString() }),
@@ -181,7 +185,7 @@ export async function releaseLease(key: string, owner: string | false): Promise<
 /** Keep a lease you hold a while longer (a long job renewing between steps); false if it is no longer yours. */
 export async function renewLease(key: string, owner: string, ms: number): Promise<boolean> {
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>owner=eq.${encodeURIComponent(owner)}`, {
+    const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>owner=eq.${encodeURIComponent(owner)}`, {
       method: "PATCH",
       headers: headers({ Prefer: "return=representation" }),
       body: JSON.stringify({ data: { until: Date.now() + ms, owner }, updated_at: new Date().toISOString() }),
@@ -198,7 +202,7 @@ export async function renewLease(key: string, owner: string, ms: number): Promis
 /** Remove a document; a missing one is fine. */
 export async function deleteDoc(key: string): Promise<void> {
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}`, { method: "DELETE", headers: headers({ Prefer: "return=minimal" }) });
+    const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}`, { method: "DELETE", headers: headers({ Prefer: "return=minimal" }) });
     if (!r.ok) fail("delete", r.status, await r.text());
     return;
   }
@@ -212,7 +216,7 @@ export async function deleteDoc(key: string): Promise<void> {
 export async function deleteOlder(prefix: string, beforeMs: number): Promise<number> {
   if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error("Bad prefix");
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&updated_at=lt.${new Date(beforeMs).toISOString()}`, { method: "DELETE", headers: headers({ Prefer: "return=representation" }) });
+    const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&updated_at=lt.${new Date(beforeMs).toISOString()}`, { method: "DELETE", headers: headers({ Prefer: "return=representation" }) });
     if (!r.ok) fail("delete", r.status, await r.text());
     return ((await r.json()) as unknown[]).length;
   }
@@ -228,7 +232,7 @@ export async function deleteOlder(prefix: string, beforeMs: number): Promise<num
 export async function listPrefix<T>(prefix: string, limit = 10): Promise<Array<{ key: string; data: T }>> {
   if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error("Bad prefix");
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&select=key,data&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
+    const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&select=key,data&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
     if (!r.ok) fail("list", r.status, await r.text());
     return (await r.json()) as Array<{ key: string; data: T }>;
   }
@@ -244,7 +248,7 @@ export async function listPrefix<T>(prefix: string, limit = 10): Promise<Array<{
 /** Newest documents of a kind, most recent first. */
 export async function listDocs<T>(kind: DocKind, limit = 10): Promise<Array<{ key: string; data: T }>> {
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}?kind=eq.${kind}&select=key,data&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
+    const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?kind=eq.${kind}&select=key,data&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
     if (!r.ok) fail("list", r.status, await r.text());
     return (await r.json()) as Array<{ key: string; data: T }>;
   }
@@ -262,7 +266,7 @@ export async function listDocs<T>(kind: DocKind, limit = 10): Promise<Array<{ ke
 export async function listKeys(prefix: string, limit = 100): Promise<string[]> {
   if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error("Bad prefix");
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&select=key&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
+    const r = await dbFetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&select=key&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
     if (!r.ok) fail("list", r.status, await r.text());
     return ((await r.json()) as Array<{ key: string }>).map((x) => x.key);
   }

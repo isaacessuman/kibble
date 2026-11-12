@@ -197,7 +197,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   // 5. the hardware: our own check of the Intel TDX quote and the NVIDIA GPU evidence, with our own nonce
   // (lib/tee-attest.ts, cached 10 minutes), and whether the reply's signer is a machine that passed
   const model = lastReply?.model ?? tierModel ?? "Qwen/Qwen3.8-27B";
-  const att = await attestationChecked(model).catch(() => null);
+  // a cold check (Intel, NVIDIA, NEAR AI) can take a minute; past 22 s the page shows "could not check right now"
+  // instead of the host cutting the whole request off, and the check carries on to fill the cache (12 Nov)
+  const att = await Promise.race([attestationChecked(model), new Promise<null>((r) => setTimeout(() => r(null), 22_000))]).catch(() => null);
   const signer = lastReply?.signing_address ?? null;
   const machine = att?.candidates.find((c) => c.role === "model" && signer && c.signingAddress.toLowerCase() === signer.toLowerCase()) ?? att?.candidates.find((c) => c.role === "model");
   const gateway = att?.candidates.find((c) => c.role === "gateway");

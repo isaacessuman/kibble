@@ -189,7 +189,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             {row("Pays if it tops the season", `${nearFmt(getSh)} NEAR`, "is-up")}
           </div>
           {impactLevel(buyImpact) > 0 && <ImpactNote pct={buyImpact} side="buy" />}
-          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || blocked || busy !== null || payNear < minBuy || losing} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
+          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => { void Promise.resolve(wallet.connect()).catch(() => undefined); }}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || blocked || busy !== null || payNear < minBuy || losing} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side" onKeyDown={submitOnKey("sell")}>
           <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - FEE_RATE * (1 - p0))).toFixed(3)} after fees)</span></div>

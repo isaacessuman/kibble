@@ -52,7 +52,7 @@ export function RNearCard() {
   }, [tab, way, amount, amt, held, account, build]);
 
   async function send(action: string, amt?: string) {
-    if (!account) return wallet.connect();
+    if (!account) return void Promise.resolve(wallet.connect()).catch(() => undefined);
     setBusy(true); setError(null); setDone(null);
     try {
       const tx = action === "instant" && quote ? quote : await build(action, amt);

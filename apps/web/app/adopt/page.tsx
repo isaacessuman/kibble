@@ -203,7 +203,9 @@ export default function Adopt() {
       const t = setTimeout(() => setPhase("mint"), 4000);
       const r = await fetch("/api/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nick: useNick, name: name.trim(), petsKey: petsPair.publicKey, arenaKey: arenaPair.publicKey, code: code.trim(), ownerToken }) });
       clearTimeout(t);
-      const d = await r.json();
+      // a request the host cuts off (about a minute) comes back as an empty or HTML page, not JSON (12 Nov)
+      const d = (await r.json().catch(() => ({}))) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (!r.ok && !d.error && r.status >= 500) d.error = "This took too long. Press Adopt again: your code isn't lost, and the same code finishes it.";
       // the keys stay until the adoption succeeds (5 Nov scan: clearing them after a failed resume left the made
       // account unreachable and the code spent); unused keys with a new nickname cost nothing
       // only a half-done adoption (409, "press Adopt again") keeps its nickname; after any other refusal the next

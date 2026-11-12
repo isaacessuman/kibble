@@ -288,7 +288,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       } else {
         const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: pet.id, text, token: access?.token }) });
         r = res;
-        d = await res.json();
+        d = await res.json().catch(() => ({}));
+        if (!res.ok && !d.error && res.status >= 500) d.error = `${pet.name} couldn't answer just now. Try again in a moment.`;
       }
       if (r.status === 403 && !/sealed chat/i.test(d.error ?? "")) {
         forgetToken(pet.id);

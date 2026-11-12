@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
   // everywhere, including API routes and static files the proxy skips.
   async redirects() {
     // the hired-errands board folded into Errands (3 Nov)
-    return [{ source: "/errands/wanted", destination: "/errands", permanent: true }, { source: "/errands/post", destination: "/errands", permanent: true }];
+    return [{ source: "/errands/wanted", destination: "/errands", permanent: true }, { source: "/errands/post", destination: "/errands", permanent: true }, { source: "/lottery", destination: "/odds/lottery", permanent: false }];
   },
   async headers() {
     return [{

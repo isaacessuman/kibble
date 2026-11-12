@@ -14,6 +14,8 @@ export async function POST(req: Request) {
     const message = e instanceof Error ? e.message : "";
     const known = /free pets|free codes|busy for a moment|Free codes are busy/.test(message);
     if (!known) console.error("free code", message);
+    // the code store (Supabase) down or paused: say so, and point at the path that doesn't need it (12 Nov)
+    if (/store is unavailable|aborted due to timeout|TimeoutError/.test(message)) return NextResponse.json({ error: "Free pets are paused for a moment. Try again shortly, or adopt with a NEAR wallet meanwhile." }, { status: 503 });
     return NextResponse.json({ error: known ? message : "Something went wrong on our side. Try again in a minute." }, { status: known ? 429 : 500 });
   }
 }

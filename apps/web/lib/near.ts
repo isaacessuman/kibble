@@ -19,6 +19,12 @@ const READ_RPCS = NETWORK === "mainnet"
   ? [process.env.NEAR_RPC_URL, "https://free.rpc.fastnear.com", "https://rpc.mainnet.near.org", "https://rpc.mainnet.fastnear.com"].filter((u, i, a): u is string => Boolean(u) && a.indexOf(u) === i)
   : [];
 const retryable = (e: unknown) => /\b(429|5\d\d)\b|too many|rate.?limit|fetch failed|network|ECONN|ETIMEDOUT|EAI_AGAIN|socket|timed? ?out|bad gateway|unavailable/i.test(e instanceof Error ? `${e.name} ${e.message}` : String(e));
+const READ_DEADLINE_MS = 6_000;
+const RAW_DEADLINE = () => AbortSignal.timeout(READ_DEADLINE_MS);
+function withDeadline<T>(p: T | Promise<T>, ms: number): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([Promise.resolve(p), new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`RPC timed out after ${ms} ms`)), ms); })]).finally(() => clearTimeout(t));
+}
 let reader: Near | undefined;
 export function near(): Near {
   if (reader) return reader;
@@ -31,9 +37,11 @@ export function near(): Near {
       if (typeof first !== "function") return first;
       return async (...args: unknown[]) => {
         let last: unknown;
-        for (const n of all) {
+        for (const [i, n] of all.entries()) {
           try {
-            return await (Reflect.get(n, prop) as (...a: unknown[]) => unknown).apply(n, args);
+            // near-kit's fetch has no deadline: an endpoint that hangs (rather than refusing) used to hold a page
+            // until the host cut it off; now it gets READ_DEADLINE_MS and the next endpoint takes over (12 Nov)
+            return await withDeadline((Reflect.get(n, prop) as (...a: unknown[]) => unknown).apply(n, args), i < all.length - 1 ? READ_DEADLINE_MS : READ_DEADLINE_MS * 2);
           } catch (e) {
             if (!retryable(e)) throw e;
             last = e;
@@ -138,7 +146,7 @@ export function brainForArenaPrev(): Near | null {
 async function rpcQuery(params: Record<string, unknown>): Promise<"yes" | "no" | "unknown"> {
   for (const url of READ_RPCS.length ? READ_RPCS : ["https://rpc.mainnet.fastnear.com"]) {
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { finality: "final", ...params } }) });
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { finality: "final", ...params } }), signal: RAW_DEADLINE() });
       if (!r.ok) continue;
       const j = (await r.json()) as { result?: { error?: string }; error?: { cause?: { name?: string }; data?: string; message?: string } };
       const err = `${j.error?.cause?.name ?? ""} ${j.error?.data ?? ""} ${j.result?.error ?? ""}`;
@@ -155,7 +163,7 @@ async function rpcQuery(params: Record<string, unknown>): Promise<"yes" | "no" |
 export async function viewState(accountId: string, prefix: Uint8Array): Promise<Array<[Uint8Array, Uint8Array]> | null> {
   for (const url of READ_RPCS.length ? READ_RPCS : ["https://rpc.mainnet.fastnear.com"]) {
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { finality: "final", request_type: "view_state", account_id: accountId, prefix_base64: Buffer.from(prefix).toString("base64") } }) });
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { finality: "final", request_type: "view_state", account_id: accountId, prefix_base64: Buffer.from(prefix).toString("base64") } }), signal: RAW_DEADLINE() });
       if (!r.ok) continue;
       const j = (await r.json()) as { result?: { values?: Array<{ key: string; value: string }> } };
       if (!Array.isArray(j.result?.values)) continue;
