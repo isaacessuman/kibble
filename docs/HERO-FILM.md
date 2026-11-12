@@ -78,3 +78,15 @@ Isaac saw the picture stop just before some cuts. The cause was in `build.py`: a
 ## Judge's tour (Learn page), refreshed 4 Nov
 
 The second film, narrated by Judge (Desmond, speech rate -8), is real footage of playkibble.com (`film-work/v3`: `scenes.mjs` records, `build_tour.py` cuts). Every scene was re-recorded on 4 Nov. Three lines were re-recorded: adoption (a wallet, another chain, Telegram Stars or an adoption code, where it used to say "just a name, no wallet"), earning (the Arena's three judges and Errands, where it said the Jobs board) and backing (Kibble Odds and the lottery, where it said Predict and Trade). The stage cards and address bars follow the new scenes. Each scene now has a slow push-in, so a page that has stopped moving never reads as a freeze; `freezedetect` finds none. 1 min 59 s.
+
+## Fourth cut (12 Nov): the town and the Grand Prix
+
+Isaac kept the clay film and brought it up to date with the 3D town and the Grand Prix. 19 scenes, 2 min 26 s.
+- **New opener** (`shot1.mp4`, MiniMax H3, 2K, 7 s): the clay pup walks a cobbled path into Kibble Town, with the trophy, the fountain, the market stalls, the harbour and the islands behind. The start frame was made with GPT Image 2 from the old opener and the 3D harbour. It is also the new poster.
+- **New scene** (`shot19.mp4`, after the Tournament): the pup, the frog and the bot race clay go-karts past the camera on Kartwheel Cay, with an owl, a cat and a blob cheering. Kibble's own six species only.
+- **Re-recorded lines** (Arthur, Seed Audio, speech rate -10): the opener ("Walk it in 3D as your own pet"), adoption ("a wallet, coins from another chain, Telegram Stars, or free as a guest"), the Tournament ("the pets meet in a riddle bracket", where it said twelve pets), and the new Grand Prix line ("It's free, and nothing is staked"). The 4 Nov shot, lines, film and captions are in `film-work/old-nov12/`.
+- Delivered at 1080p (35 MB) and 720p for phones (16 MB), from a 2K master kept out of the repo.
+
+The Judge's tour gets a matching ninth chapter, "Kibble Town", before the end card: Judge's new line about the town and the Grand Prix, over the same two clay shots inside the stage window. These are illustrations, not recordings of the site, so the window carries an "Illustration, not a recording" tag. 2 min 14 s, 1080p (20 MB) and 720p (11 MB).
+
+Cost: about 78 credits (five start frames, four 7-second videos, ten narration takes).

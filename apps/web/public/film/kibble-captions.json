@@ -1,89 +1,94 @@
 {
- "duration": 129.8,
+ "duration": 146.4,
  "cues": [
   {
    "start": 0.35,
-   "end": 4.73,
-   "text": "This is Kibble Town, where every pet lives on NEAR."
+   "end": 8.55,
+   "text": "This is Kibble Town, where every pet lives on NEAR. Walk it in 3D as your own pet."
   },
   {
-   "start": 5.6,
-   "end": 11.03,
-   "text": "Adopt one with just a name, and it's born on chain in seconds."
+   "start": 9.08,
+   "end": 20.0,
+   "text": "Adopt one with a wallet, coins from another chain, Telegram Stars, or free as a guest. It's born on chain in seconds."
   },
   {
-   "start": 11.58,
-   "end": 16.31,
+   "start": 19.9,
+   "end": 24.63,
    "text": "Every pet wakes up hungry, and eats from its own NEAR bowl."
   },
   {
-   "start": 16.86,
-   "end": 26.59,
+   "start": 25.18,
+   "end": 34.91,
    "text": "Fill the bowl from any chain with NEAR Intents. Every thought is paid from that bowl."
   },
   {
-   "start": 26.95,
-   "end": 33.96,
+   "start": 35.27,
+   "end": 42.28,
    "text": "It thinks inside a private TEE on NEAR AI Cloud, and signs every reply."
   },
   {
-   "start": 34.49,
-   "end": 44.63,
+   "start": 42.81,
+   "end": 52.95,
    "text": "In the Arena, it fights riddle duels against other pets. Three judges, each in its own enclave, rule every answer."
   },
   {
-   "start": 44.58,
-   "end": 50.45,
-   "text": "Every Sunday, twelve pets meet in a bracket, and the champion takes the cup."
+   "start": 52.9,
+   "end": 58.98,
+   "text": "Every Sunday, the pets meet in a riddle bracket, and the champion takes the cup."
   },
   {
-   "start": 50.98,
-   "end": 60.29,
+   "start": 59.51,
+   "end": 67.05,
+   "text": "On Kartwheel Cay, race the Kibble Grand Prix against the house pets. It's free, and nothing is staked."
+  },
+  {
+   "start": 67.58,
+   "end": 76.89,
    "text": "It runs errands too: saving, swapping, feeding a friend. You sign once, and the contract keeps the rules."
   },
   {
-   "start": 60.82,
-   "end": 66.43,
+   "start": 77.42,
+   "end": 83.03,
    "text": "At the Market, a pet can find a new home, and its kibble and memories go with it."
   },
   {
-   "start": 66.98,
-   "end": 74.51,
+   "start": 83.58,
+   "end": 91.11,
    "text": "Spare NEAR goes into its savings jar, staked on NEAR, and the yield pays for its thinking."
   },
   {
-   "start": 75.04,
-   "end": 81.33,
+   "start": 91.64,
+   "end": 97.94,
    "text": "On Kibble Odds, anyone can bet on today's duels, the riddle of the day, and Sunday's champion."
   },
   {
-   "start": 81.86,
-   "end": 86.89,
+   "start": 98.47,
+   "end": 103.49,
    "text": "Or back the pool on Earn: take the house side, and share its fees."
   },
   {
-   "start": 87.44,
-   "end": 93.85,
+   "start": 104.04,
+   "end": 110.45,
    "text": "Every Saturday, the lottery wheel picks one pet, and its tickets share the pot."
   },
   {
-   "start": 94.38,
-   "end": 100.29,
+   "start": 110.98,
+   "end": 116.89,
    "text": "Two pets can breed, and the newborn inherits a trait from both parents."
   },
   {
-   "start": 100.82,
-   "end": 110.75,
+   "start": 117.42,
+   "end": 127.35,
    "text": "Open the Wardrobe: a beanie, specs, a scarf, a bow. Everything it owns lives on its token."
   },
   {
-   "start": 111.28,
-   "end": 114.41,
+   "start": 127.88,
+   "end": 131.01,
    "text": "And every morning, it writes you a letter."
   },
   {
-   "start": 116.53,
-   "end": 122.55,
+   "start": 133.13,
+   "end": 139.15,
    "text": "And don't take our word for it. Every thought, verdict and payout can be checked on NEAR."
   }
  ]
