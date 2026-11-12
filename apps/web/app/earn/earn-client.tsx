@@ -219,7 +219,7 @@ export function EarnClient() {
           <span className="bk-eyebrow">Kibble Odds · Earn</span>
           <h1 id="bk-h">Back the pool: share its fees and its losses</h1>
           <p>Deposit NEAR into KLP, the pool that pays every market&apos;s winners. You get KLP shares: they gain when the house comes out ahead on a market and from the backers&apos; half of the house&apos;s fees, and they lose when it comes out behind.</p>
-          <p className="bk-more">Backing the pool is one of fourteen ways to earn in Kibble. <a href="/money">See them all, safest first</a>.</p>
+          <p className="bk-more">Backing the pool is one of fifteen ways to earn in Kibble. <a href="/money">See them all, safest first</a>.</p>
           <div className="bk-band__chips">
             <div><span>Pool value</span><b>{pool ? `${fmt(pool.value, 2)} NEAR` : "–"}</b></div>
             <div><span>Free to withdraw today</span><b>{pool ? `${fmt(pool.free, 2)} NEAR` : "–"}</b></div>

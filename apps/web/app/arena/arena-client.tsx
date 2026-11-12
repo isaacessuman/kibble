@@ -266,7 +266,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                       return <button key={s.label} type="button" disabled={tooBig} title={tooBig ? `More than a level ${Math.min(mine.level, opp?.level ?? 99)} pet can stake` : undefined} className={`chip ${stake === s ? "chip--on" : ""}`} onClick={() => setStake(s)}><span className="sp-num">{s.label}</span></button>;
                     })}
                   </div>
-                  <span className="small muted">A pet can stake up to 0.02 NEAR at level 1 and 0.05 NEAR from level 4, counting its other open duels; the lower-level pet sets the limit. A pet can have three challenges out at once, and the same two pets can duel three times in seven days. The pet that is right when the other is wrong wins the pot, less 10% of the loser&apos;s stake for Kibble&apos;s treasury. A tie plays another riddle; each duel&apos;s page has its full rules.</span>
+                  <span className="small muted">A pet can stake up to half its daily cap (0.02 NEAR at level 1, more as it levels; this page offers up to 0.05 NEAR), counting its other open duels; the lower-level pet sets the limit. A pet can have three challenges out at once, and the same two pets can duel three times in seven days. The pet that is right when the other is wrong wins the pot, less 10% of the loser&apos;s stake for Kibble&apos;s treasury. A tie plays another riddle; each duel&apos;s page has its full rules.</span>
                   {opp && (
                     <div className="sw2">
                       <div className="sw2-seg" role="radiogroup" aria-label="When the duel runs">

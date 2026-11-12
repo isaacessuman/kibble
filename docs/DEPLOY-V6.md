@@ -38,13 +38,7 @@ Guests hold restricted keys that cannot call `set_outfit`, so the app dresses on
 near account add-key brain.kibble.near grant-function-call-access --allowance '1 NEAR' --contract-account-id pets.kibble.near --function-names 'charge_inference,add_xp,set_mood,fast_forward,dress_for' use-manually-provided-public-key ed25519:9QDGvm6865jhEcTDRCSki6Mgfed5mN6Vfd8qv8ZzJksq network-config mainnet sign-with-keychain send
 ```
 
-Then swap the server key (local and Netlify) and drop the old four-method key:
-
-```bash
-cd apps/web && node scripts/swap-brain-key.mjs
-```
-
-`swap-brain-key.mjs` rewrites `BRAIN_PETS_KEY` in `.env` from `BRAIN_PETS_KEY_V6`, sets it on Netlify without printing it, and prints the old public key to delete with `near account delete-keys`.
+Then the server's brain key was swapped (locally and on Netlify, never printed) and the old four-method key deleted with `near account delete-keys`. The one-off script that did it has since been removed.
 
 ## After all three
 

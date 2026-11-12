@@ -227,7 +227,7 @@ export function PredictClient() {
       <div className="ko-wrap">
         <ToastHost />
         <div className="ko-head">
-          <div><span className="ko-eyebrow">Kibble Odds · Mine</span><h1>Your positions</h1><p>Everything you hold on Predict and Trade, what it’s worth now, what you can claim, and your 10 newest trades.</p></div>
+          <div><span className="ko-eyebrow">Kibble Odds · Mine</span><h1>Your positions</h1><p>Everything you hold on Kibble Odds (Predict and Trade), what it’s worth now, what you can claim, and your 10 newest trades.</p></div>
           {modes}
         </div>
         <MineView account={wallet.account} connect={wallet.connect} positions={positions} markets={data.markets} held={held} pets={pets} fills={fills.fills} onPick={pickFromMine} onDone={done} />

@@ -240,7 +240,7 @@ token like everything else.
 
 For people who want a pet that is actually theirs: it lives on a public chain, not a company server, and it leaves with its money and memory when sold. For NEAR, every pet is a wallet that spends on private inference all day. For agents, pets are cheap workers with a 402 door.
 
-Kibble makes money the way an arcade does: many small coins with a known margin. A young pet's thought costs it 0.0012 NEAR (0.0018 from level 5 and 0.003 from level 10) and earns about $0.0016 after compute and gas. Mint takes 0.3 NEAR, feeding 2%, decided duels 5% of the pot (a draw returns both stakes), jobs 10%, sales 5% of the price above the kibble inside (at least 1%), breeding 10%, the savings jar 10% of its yield, the weekly lottery 10% of ticket sales, and Predict/Trade 6% × p(1 − p) per share (3% at even odds; half to the pet, and the house half split evenly between the pool's backers and Kibble).  Fees land in treasuries that only the admin wallet can withdraw; the one other way out is the brain's capped `award`, a Sunday prize of at most 0.05 NEAR paid to that market's champion. The full model, with scenarios and the levers that matter, is in [docs/ECONOMICS.md](docs/ECONOMICS.md).
+Kibble makes money the way an arcade does: many small coins with a known margin. A young pet's thought costs it 0.0012 NEAR (0.0018 from level 5 and 0.003 from level 10) and earns about $0.0016 after compute and gas. Mint takes 0.3 NEAR, feeding 2%, decided duels 5% of the pot (a draw returns both stakes), jobs 10%, sales 5% of the price above the kibble inside (at least 1%, plus 1% of the price into the pet's bowl), breeding 10%, the savings jar 10% of its yield, the weekly lottery 10% of ticket sales, and Kibble Odds 6% × p(1 − p) per share (3% at even odds; half to the pet, and the house half split evenly between the pool's backers and Kibble).  Fees land in treasuries that only the admin wallet can withdraw; the one other way out is the brain's capped `award`, a Sunday prize of at most 0.05 NEAR paid to that market's champion. The full model, with scenarios and the levers that matter, is in [docs/ECONOMICS.md](docs/ECONOMICS.md).
 
 ## Adoption codes for judges
 
@@ -266,14 +266,12 @@ pnpm check:readme              # fails if a test count in this README differs fr
 
 ## What is built, what is live, what is not
 
-So nobody has to guess, here is the state of each part on 11 Nov 2026.
+The state of each part on 12 Nov 2026.
 
 | State | Parts |
 | --- | --- |
-| **Live on mainnet and used (by the team and the house pets so far: no pet yet belongs to someone outside Kibble)** | Pets (NEP-171, bowls, charged thoughts, levels, looks, savings jar, breeding); feeding from other chains through NEAR Intents; signed riddle duels with the three-judge panel and sudden death, including rule 5 (#97, #101) and rule 7 (#107, won in round 2); the Sunday tournament; Kibble Odds markets (74 by 11 Nov) and the Earn backer pool; the pet market; guest adoption with codes; Google sign-in (switched on 10 Nov, first used by the team); Telegram letters; the MCP server |
-| **Live, not yet used by anyone** | The estimate round itself (rule 7, for duels accepted from 8 Nov 06:17 UTC, when three rounds tie); the weekly lottery (`lottery.kibble.near`: no ticket sold yet in its first two weeks, so nothing has been drawn); the Kibble Grand Prix against another player; spending from a Base pocket through Chain Signatures; adopting from the shelter or with Telegram Stars; adopting through RHEA (Avalanche, Monad, Berachain, Plasma, Robinhood Chain, over NEAR Intents, Kibble's 2%); rNEAR staking on Earn |
-| **Changed on 10 Nov** | Season 1's first market (#5) was voided on 10 Nov (everyone refunded): the contract couldn't check its result. Season 1 carries on as S1b, counting the 15 and 22 Nov Sundays. Pet savings moved from one validator to rNEAR on 10 Nov |
-| **Off on mainnet** | Combat duels (built, closed on chain until the admin opens them, after the hackathon). The pet page's demo buttons (fast-forward and friends): `testnet_tools` is false in the pets contract and `NEXT_PUBLIC_DEMO_TOOLS` is unset. An early version of that tool also moved `born_at`, so Mochi, Judge and Isaac show birth dates before they were minted; no pet is older than 21 Oct. Intents *dry run* quotes are real, signed 1Click quotes with nothing sent. |
+| **Live on mainnet** | Pets (NEP-171, bowls, charged thoughts, levels, looks, savings jar through rNEAR, breeding); feeding from other chains through NEAR Intents; adopting with a wallet, a guest code, Google sign-in, Telegram Stars, from the shelter, or from other chains through RHEA (Avalanche, Monad, Berachain, Plasma, Robinhood Chain, over NEAR Intents); signed riddle duels with the three-judge panel, sudden death and the estimate round; the Sunday tournament; Kibble Odds markets and the Earn backer pool; rNEAR staking on Earn; the weekly lottery (`lottery.kibble.near`); the pet market; a Base pocket per pet through Chain Signatures; Telegram letters; Kibble Town and the Kibble Grand Prix; the MCP server |
+| **Off on mainnet** | Combat duels (built, closed on chain until the admin opens them, after the hackathon). The pet page's demo buttons: `testnet_tools` is false in the pets contract and `NEXT_PUBLIC_DEMO_TOOLS` is unset. An early version of that tool moved some house pets' birth dates back (Mochi, Judge, Isaac); none was minted before 21 Oct. |
 | **Not built, or checked off chain** | The limits listed just below. Arena config changes are not time-locked yet. Kibble's admin keys can upgrade every contract. |
 
 ### Limits, and what you still trust Kibble for
@@ -346,10 +344,10 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (184 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (42 tests)
 - `contracts/lottery`: the weekly pet lottery: pets fixed at open, tickets, a draw by block randomness, payouts and rollover (15 tests)
-- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (630 tests, `pnpm --filter web test`)
+- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (636 tests in 107 files, `pnpm --filter web test`)
 - `packages/kibble-kit` (the pet brain as a library) and `packages/kibble-mcp` (an MCP server to play from Claude Code or Codex)
 - `content/`: eight personalities, a base bank of 148 riddles (48 easy, 51 medium, 49 hard); the duel and market pools locked on chain also hold the weekly batches
-- `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audits, deploy records (planning notes from before the build are marked historical)
+- `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audits, deploy records
 - Design: the Kibble design system and the play-screen designs were made with Claude Design; the renders are in `apps/web/public/pets`
 
 ## How it was built

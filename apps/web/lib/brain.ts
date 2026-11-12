@@ -43,7 +43,7 @@ export function filePrompts(): Record<string, string> {
   return out;
 }
 
-/** Private TEE models only, by level. See RESEARCH.md §3. The charged thought reads its model from the
+/** Private TEE models only, by level. The charged thought reads its model from the
     contract (prompt key `model:<tier>`, `chainWords`); this is what those keys are set to, and the
     model for the work that is never charged to a pet. The large tier thinks with the 35B model too
     (Isaac, 29 Oct) until qwen3.5-397b can sign inside an enclave: every charged thought must be signed. */

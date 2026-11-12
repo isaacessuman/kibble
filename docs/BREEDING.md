@@ -1,8 +1,8 @@
-# Breeding: the pre-build sketch (21 Oct)
+# Breeding: the first sketch (21 Oct)
 
 > Historical. Breeding shipped on 22 Oct as pets v7; the record of what was deployed is `docs/DEPLOY-V7.md` and the code is `contracts/pets/src/lib.rs` (constants `BREED_FEE_BPS`, `BREED_COOLDOWN`, `BREED_MIN_LEVEL`; views `family_of(pet_id)` and `studs(from_index, limit)`; guests may `set_stud_fee`, breeding itself needs a wallet). Names and fields below are the sketch, not the contract. What shipped differs in its numbers: 10% of the stud fee to the treasury (not 5%), a 2-day rest for both parents (not 7), level 2 for both, 20 XP to each parent, and the breeder attaches the stud fee plus the full mint fee (0.3 NEAR) and the first bowl (at least 0.2 NEAR), naming the fee it expects (`expected_fee`) so the stud's owner can't raise it mid-sale. The inheritance odds below (5/25/50, a comet 1 in 100, a fresh personality 1 in 5) are what the contract rolls: from pets v18.2 (3 Nov) each roll is unbiased, so they come out at exactly those weights.
 
-Design agreed 21 Oct (BUILD-PLAN November item 11, economics in ECONOMICS.md). This is the shape of the code, written before the build window so the November work is typing, not deciding. Written before the build; what shipped is in the note above.
+Design agreed 21 Oct (economics in ECONOMICS.md). What shipped is in the note above.
 
 ## Rules (from the plan)
 

@@ -60,7 +60,7 @@ const ROLES: Record<string, string> = {
   "kibble.near": "you: admin of all three contracts, where withdrawals land",
   "pets.kibble.near": "pet NFTs, bowls, savings jar, Base pocket",
   "arena.kibble.near": "duels, jobs and market escrow",
-  "odds.kibble.near": "Predict and Trade markets",
+  "odds.kibble.near": "Kibble Odds markets",
   "brain.kibble.near": "the referee: charges thoughts, settles duels, delivers jobs",
   "relayer.kibble.near": "pays guests' gas, savings ticks",
   "oddsbrain.kibble.near": "the odds brain: opens and settles markets",

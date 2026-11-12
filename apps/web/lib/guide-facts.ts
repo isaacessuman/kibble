@@ -77,7 +77,7 @@ export const FACTS: Fact[] = [
   { key: "duelRounds", value: 3, says: "rounds of sudden death at most", file: "contracts/arena/src/signed.rs", pattern: "pub const MAX_ROUNDS: u8 = (\\d+);" },
   { key: "signInDays", value: 30, unit: "days", says: "one wallet sign-in lasts", file: "apps/web/lib/auth.ts", pattern: "const ACCOUNT_TTL = (\\d+) \\* 24 \\* 60 \\* 60 \\* 1000;" },
   { key: "sundayHourUtc", value: 10, unit: "UTC", says: "the hour Sunday's bracket starts", file: "apps/web/lib/tournament.ts", pattern: "d\\.getUTCDate\\(\\) \\+ \\(7 - day\\), (\\d+)\\);" },
-  { key: "unstakeEpochs", value: 4, says: "epochs (about 12 hours each) before unstaked NEAR comes back", file: "contracts/pets/src/savings.rs", pattern: "pub const UNLOCK_EPOCHS: u64 = (\\d+);" },
+  { key: "unstakeEpochs", value: 4, says: "epochs (about 7 to 8 hours each) before unstaked NEAR comes back", file: "contracts/pets/src/savings.rs", pattern: "pub const UNLOCK_EPOCHS: u64 = (\\d+);" },
   { key: "hireNear", value: 0.01, unit: "NEAR", says: "an app pays to hire a pet", file: "apps/web/app/api/hire/[id]/route.ts", pattern: "const PRICE_YOCTO = ([\\d_]+)n;", scale: "yoctoNear" },
 ];
 

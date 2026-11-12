@@ -4,7 +4,7 @@ import { quoteSigned } from "./oneclick-signature";
 
 /* NEAR Intents 1-Click: feed a pet from any chain. We ask for a quote that delivers wNEAR to
    the pets contract with the pet's id in the message; the contract's ft_on_transfer credits the
-   pet and unwraps. No API key is required; one lowers the fee. See RESEARCH.md §2. */
+   pet and unwraps. No API key is required; one lowers the fee. */
 
 const BASE = "https://1click.chaindefuser.com/v0";
 const TREASURY = process.env.TREASURY_ACCOUNT ?? "kibble.near";
