@@ -173,7 +173,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     setCanFull(typeof document !== "undefined" && "requestFullscreen" in document.documentElement);
   }, []);
   const toggleBig = () => setBig((b) => { try { localStorage.setItem("kibble.town.big", b ? "0" : "1"); } catch { /* ignore */ } return !b; });
-  const goFull = () => { const el = frameRef.current; if (!el) return; if (document.fullscreenElement) void document.exitFullscreen(); else void el.requestFullscreen().catch(() => undefined); };
+  const goFull = () => { const el = boxRef.current; if (!el) return; if (document.fullscreenElement) void document.exitFullscreen(); else void el.requestFullscreen().catch(() => undefined); };
 
   const [picked, setPicked] = useState<string | null>(null);
   const [placeId, setPlaceId] = useState<PlaceId | null>(null);
@@ -230,6 +230,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   const keys = useRef<Set<string>>(new Set());
   const sceneRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const interacted = useRef(false);
   const pickedRef = useRef<string | null>(null);
   pickedRef.current = picked;
@@ -393,7 +394,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     if (!el) return;
     const fit = () => {
       const w = el.clientWidth;
-      if (document.fullscreenElement === el) { setScale(Math.min(el.clientWidth / W, el.clientHeight / H)); return; }
+      if (document.fullscreenElement && document.fullscreenElement === boxRef.current) { setScale(Math.min(el.clientWidth / W, el.clientHeight / H)); return; }
       setScale(big ? (w * (w < 900 ? 1.9 : 1.5)) / W : Math.max(0.2, Math.min(w / W, Math.max(360, window.innerHeight - 120) / H)));
     };
     fit();
@@ -765,7 +766,9 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   return (
     <main className={`tw ${big ? "tw--big" : ""} ${scale < 0.45 ? "tw--tiny" : ""} ${night ? "tw--night" : ""}`}>
       <h1 className="sr-only">Kibble Harbour</h1>
-      <div className="tw-frame" ref={frameRef} style={{ "--kb-night": sky.night, "--kb-dusk": sky.dusk, "--kb-evening": sky.evening, "--boost": boost } as CSSProperties}>
+      <div className="tw-frame" ref={boxRef} style={{ "--kb-night": sky.night, "--kb-dusk": sky.dusk, "--kb-evening": sky.evening, "--boost": boost } as CSSProperties}>
+        {/* only the map pans: the clock, the tools and the panels stay put on the frame above it */}
+        <div className="tw-pan" ref={frameRef}>
         <div
           ref={sceneRef}
           className="tw-scene"
@@ -841,6 +844,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             })}
             {wishing && <span className="tw-ripple" aria-hidden="true" style={{ left: FOUNTAIN.x, top: FOUNTAIN.y }} />}
           </div>
+        </div>
         </div>
 
         <button type="button" className={`tw-pill tw-clock ${dayDemo !== null ? "is-demo" : ""}`} onClick={() => setDayDemo((d) => (d === null ? Date.now() : null))} aria-label={dayDemo !== null ? "Stop the day demo" : "Play a whole day in one minute"} title={dayDemo !== null ? "Back to real time" : "Play a whole day in one minute"}>

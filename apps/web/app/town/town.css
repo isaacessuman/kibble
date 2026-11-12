@@ -4,7 +4,9 @@
 .tw{display:flex;flex-direction:column;gap:14px;padding:12px max(12px,env(safe-area-inset-left,0px)) 40px max(12px,env(safe-area-inset-right,0px));max-width:1600px;margin:0 auto;box-sizing:border-box;width:100%}
 
 /* the frame and the world */
-.tw-frame{position:relative;border-radius:var(--radius-lg);background:var(--cream-100);box-shadow:var(--shadow-card);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:grid;place-items:center}
+.tw-frame{position:relative;border-radius:var(--radius-lg);background:var(--cream-100);box-shadow:var(--shadow-card);overflow:hidden}
+.tw-pan{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:grid;place-items:center;border-radius:inherit}
+.tw-frame:fullscreen .tw-pan{height:100%}
 .tw-frame:fullscreen{border-radius:0;background:var(--cream-100)}
 .tw-scene{position:relative;outline:none;cursor:crosshair;touch-action:pan-x pan-y;flex:none}
 .tw-scene:focus-visible{box-shadow:inset 0 0 0 3px var(--kibble)}
@@ -157,7 +159,7 @@
   .tw-tools{flex-wrap:nowrap;overflow-x:auto;max-width:calc(100% - 20px);scrollbar-width:none;justify-content:flex-start;left:10px}
   .tw-tools::-webkit-scrollbar{display:none}
 }
-.tw--big .tw-frame{max-height:calc(100vh - 110px);place-items:start}
+.tw--big .tw-pan{max-height:calc(100vh - 110px);place-items:start}
 /* a thumbnail map: only your pets and the picked one wear a name tag */
 .tw--tiny .tw-pet:not(.tw-pet--mine):not(.tw-pet--on) .tw-tag{display:none}
 
