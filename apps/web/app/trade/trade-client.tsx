@@ -245,7 +245,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link><Link href="/predict?view=mine"><b>Mine</b><span>positions and claims</span></Link></nav>
       </div>
       <div className="kt-tiles">
-        <div className="kt-panel kt-tile"><em>Season volume</em><b>{nearFmt(yocto(m.volume))} NEAR</b><span>{m.trades} trades</span></div>
+        <div className="kt-panel kt-tile"><em>Season volume</em><b>{nearFmt(yocto(m.volume))} NEAR</b><span>{m.trades} {Number(m.trades) === 1 ? "trade" : "trades"}</span></div>
         <div className="kt-panel kt-tile"><em>Favourite</em><b>{top?.p?.name ?? "–"}</b><span>{top ? `${Math.round(top.now * 100)}% to top the season` : "none yet: no pet leads by half a point"}</span></div>
         <div className="kt-panel kt-tile"><em>Biggest climber this week</em><b>{climber && climber.week > 0 ? climber.p?.name : "–"}</b><span className="is-up">{climber && climber.week > 0 ? `+${climber.week.toFixed(1)} pts` : "no moves yet"}</span></div>
         <div className="kt-panel kt-tile"><em>Days left</em><b>{daysLeft}</b><span>closes {new Date(ms(m.close_at)).toUTCString().slice(0, 11)}</span></div>

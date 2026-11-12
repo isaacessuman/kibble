@@ -55,7 +55,7 @@ export default async function OddsHome() {
     const lead = f ? `${name(m.outcomes[f.i])} ${pct(f.p)}` : "";
     const even = m.prices.every((p) => Math.abs(p - m.prices[0]) < 2_000);
     if (k.kind === "tournament") return { m, href: `/predict?m=${m.id}`, title: `Sunday tournament ${k.week}`, sub: `${m.outcomes.length} pets · closes ${new Date(Number(BigInt(m.close_at) / 1_000_000n)).toUTCString().slice(0, 3)} ${hhmm(m.close_at)} UTC`, pets: [f ? art(m.outcomes[f.i]) : "/pets/cat-crown.webp"], chip: even ? `${pct(m.prices[0])} each` : lead };
-    if (k.kind === "season") return { m, href: `/trade`, title: `Season ${k.season.replace(/^S/, "").replace(/\D+$/, "")}: which pet tops it?`, sub: `${m.outcomes.length} pets · closes ${new Date(Number(BigInt(m.close_at) / 1_000_000n)).toUTCString().slice(5, 11)} · ${m.trades} trades`, pets: [f ? art(m.outcomes[f.i]) : "/brand/mark@2x.webp"], chip: even ? `${pct(m.prices[0])} each` : lead };
+    if (k.kind === "season") return { m, href: `/trade`, title: `Season ${k.season.replace(/^S/, "").replace(/\D+$/, "")}: which pet tops it?`, sub: `${m.outcomes.length} pets · closes ${new Date(Number(BigInt(m.close_at) / 1_000_000n)).toUTCString().slice(5, 11)} · ${m.trades} ${Number(m.trades) === 1 ? "trade" : "trades"}`, pets: [f ? art(m.outcomes[f.i]) : "/brand/mark@2x.webp"], chip: even ? `${pct(m.prices[0])} each` : lead };
     return { m, href: `/predict?m=${m.id}`, title: `Will ${name(k.pet)} crack today's riddle?`, sub: `Riddle of ${k.day} · closes ${hhmm(m.close_at)} UTC`, pets: [art(k.pet)], chip: `Yes ${pct(m.prices[0])}` };
   });
 
@@ -102,7 +102,7 @@ export default async function OddsHome() {
             <div className="oh-kpi"><b>{value !== null ? n2(value) : "?"}</b><span>NEAR in the pool</span></div>
             <div className="oh-kpi"><b>{free !== null ? n2(free) : "?"}</b><span>NEAR free to back new markets</span></div>
             <div className="oh-kpi"><b>{unread ? "–" : open.length}</b><span>{unread ? "markets: NEAR didn't answer just now" : `${open.length === 1 ? "market" : "markets"} open now`}</span></div>
-            <div className="oh-kpi"><b>{unread ? "–" : n2(volume)}</b><span>{unread ? "traded so far: try again in a minute" : `NEAR traded so far · ${trades} trades`}</span></div>
+            <div className="oh-kpi"><b>{unread ? "–" : n2(volume)}</b><span>{unread ? "traded so far: try again in a minute" : `NEAR traded so far · ${trades} ${trades === 1 ? "trade" : "trades"}`}</span></div>
           </section>
 
           <div className="oh-grid">
