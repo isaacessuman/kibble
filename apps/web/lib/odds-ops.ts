@@ -325,6 +325,12 @@ async function featured(now: number): Promise<string> {
     pairs = a.flatMap((x) => g.filter((y) => y.id !== x.id).map((y) => ({ x, y, gap: Math.abs(tier(x.level) - tier(y.level)) * 100 + Math.abs(x.level - y.level) })));
   }
   if (!pairs.length) return "featured skipped: no pair of different pets";
+  // the arena refuses a fourth duel between the same two pets in seven days (pair_full), so drop pairs at the
+  // cap: otherwise one capped pair is picked every bell and its create_duel fails every time (Dozer and
+  // Crumb, 10–12 Nov scan)
+  const underCap = async (q: (typeof pairs)[number]) => Number(await near().view(ARENA, "pair_duels", { pet_a: q.x.id, pet_b: q.y.id }).catch(() => 0)) < PAIR_CAP;
+  pairs = (await Promise.all(pairs.map(async (q) => ((await underCap(q)) ? q : null)))).filter((q): q is (typeof pairs)[number] => !!q);
+  if (!pairs.length) return "featured skipped: every pair has duelled three times this week";
   const best = Math.min(...pairs.map((q) => Math.floor(q.gap / 100)));
   const fair = pairs.filter((q) => Math.floor(q.gap / 100) === best).sort((q, r) => q.gap - r.gap || Number(q.x.id) - Number(r.x.id) || Number(q.y.id) - Number(r.y.id));
   const close = fair.filter((q) => q.gap - fair[0].gap <= 2);

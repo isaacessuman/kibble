@@ -13,7 +13,9 @@ if (!model) throw new Error("usage: check-evidence.mts <model>");
 const RPC = process.env.NEAR_RPC ?? "https://rpc.mainnet.fastnear.com";
 // a busy public RPC answers 429: try the next one
 let view: { result?: { result: number[] } } | null = null;
-for (const url of [RPC, "https://free.rpc.fastnear.com", "https://rpc.mainnet.near.org"]) {
+// two rounds: when every endpoint is busy, wait a few seconds and try them all again
+for (const url of [RPC, "https://free.rpc.fastnear.com", "https://rpc.mainnet.near.org", "WAIT", RPC, "https://free.rpc.fastnear.com"]) {
+  if (url === "WAIT") { await new Promise((ok) => setTimeout(ok, 5000)); continue; }
   view = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: "pets.kibble.near", method_name: "enclave_keys", args_base64: Buffer.from(JSON.stringify({ model })).toString("base64") } }) }).then((x) => x.json()).catch(() => null);
   if (view?.result) break;
 }

@@ -40,3 +40,8 @@ film-work/
 # internal working notes, kept locally only
 docs/SUBMISSION.md
 docs/VIDEO-SCRIPT.md
+
+# keys and certificates
+*.pem
+*.key
+*.p12
