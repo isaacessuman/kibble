@@ -234,6 +234,8 @@ function ChainTab({ petId, petName, onFed, feeBps }: { petId: string; petName: s
             <button key={a} type="button" className={`chip ${usd === a ? "chip--on" : ""}`} onClick={() => setUsd(a)}>${a}</button>
           ))}
         </div>
+        {tok?.price ? <span className="small muted">You&apos;ll send about <span className="num">{(usd / tok.price).toLocaleString("en-GB", { maximumSignificantDigits: 4 })} {tok.symbol}</span>{Math.abs(tok.price - 1) < 0.05 ? "" : ` at $${tok.price.toLocaleString("en-GB", { maximumSignificantDigits: 5 })}`}. The deposit address comes with the exact amount and what {petName} gets.</span>
+          : <span className="small muted">The deposit address comes with the exact amount to send and what {petName} gets.</span>}
       </div>
       <div className="stack" style={{ gap: 6 }}>
         <label className="small" htmlFor="refund">Your address on that chain, for refunds if anything fails</label>

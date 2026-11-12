@@ -68,7 +68,7 @@ export function WantedClient({ pets, live, market, fee }: { pets: P[]; live: boo
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{[1, 3, 5, 8, 10].map((l) => <button key={l} type="button" className={chip(level === l)} aria-pressed={level === l} onClick={() => setLevel(l)}>{l === 1 ? "Any" : `${l}+`}</button>)}</div>
           </fieldset>
           <fieldset style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-            <legend className="label muted" style={{ marginBottom: 10 }}>At least this many duel wins</legend>
+            <legend className="label muted" style={{ marginBottom: 10 }}>At least this many staked duel wins</legend>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{[0, 3, 10, 20].map((w) => <button key={w} type="button" className={chip(wins === w)} aria-pressed={wins === w} onClick={() => setWins(w)}>{w === 0 ? "Any" : `${w}+`}</button>)}</div>
           </fieldset>
           <div><button type="button" className={chip(rare)} aria-pressed={rare} onClick={() => setRare(!rare)}>Must have a rare trait</button></div>
@@ -93,7 +93,7 @@ export function WantedClient({ pets, live, market, fee }: { pets: P[]; live: boo
             {fit.slice(0, 6).map((p) => (
               <a key={p.id} href={`/market/${p.id}`} style={{ display: "flex", gap: 12, alignItems: "center", background: "var(--cream-000)", borderRadius: 16, padding: "6px 12px", textDecoration: "none", color: "var(--ink)" }}>
                 <PetSprite src={stallArt(p.pet)} species={p.pet.species} mood={p.pet.mood} name={p.name} size={60} />
-                <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}><b style={{ fontSize: 17 }}>{p.name}</b><span className="small muted">{cap(p.species)} · level {p.level} · {p.wins} wins{p.rare !== "none" ? ` · ${p.rare}` : ""}</span></span>
+                <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}><b style={{ fontSize: 17 }}>{p.name}</b><span className="small muted">{cap(p.species)} · level {p.level} · {p.wins} staked duel {p.wins === 1 ? "win" : "wins"}{p.rare !== "none" ? ` · ${p.rare}` : ""}</span></span>
                 <span className="ms-num small">{near(p.book).toFixed(3)} inside</span>
               </a>
             ))}

@@ -16,7 +16,10 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const pet = validPetId(id) ? await livePet(id) : null;
+  // a pet that doesn't exist answers 404 here, before the page starts streaming (12 Nov: it said 200)
+  if (!validPetId(id)) notFound();
+  const pet = await livePet(id).catch(() => undefined); // NEAR not answering: the page itself says so
+  if (pet === null) notFound();
   return { title: pet ? `${pet.name}'s stall · Kibble market` : "Kibble market", description: pet ? `${pet.name} comes with its kibble inside. Buy it, or make an offer, for sale or not.` : undefined };
 }
 

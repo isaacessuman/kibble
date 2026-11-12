@@ -14,9 +14,12 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // a duel that doesn't exist answers 404 here, before the page starts streaming (12 Nov: it said 200)
+  if (!/^\d{1,9}$/.test(id)) notFound();
   const t = await readDuelTranscript(Number(id)).catch(() => null);
   if (!t) {
-    const d = Number.isInteger(Number(id)) ? await getDuel(Number(id)).catch(() => null) : null;
+    const d = await getDuel(Number(id)).catch(() => undefined);
+    if (d === null) notFound();
     if (!d) return { title: "Kibble duel" };
     const [a, b] = await Promise.all([getPetView(d.pet_a), getPetView(d.pet_b)]);
     const title = `${a?.name ?? `Pet #${d.pet_a}`} vs ${b?.name ?? `Pet #${d.pet_b}`} · Kibble duel #${d.id}`;

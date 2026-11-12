@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { preload } from "react-dom";
 import { has3d } from "@/lib/pet3d";
 import { notFound } from "next/navigation";
@@ -18,6 +19,7 @@ import { loadMemory } from "@/lib/store";
 import { careRecord, settleForm, snapshot } from "@/lib/care";
 import { CareCalendar } from "./care-calendar";
 import { publicTurns } from "@/lib/chat-privacy";
+import { swr } from "@/lib/swr";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,10 +43,14 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const [memory, all, challenge, skill, codePet] = await Promise.all([
     // a store outage leaves the chat empty; the pet itself is read from the chain and still shows
     loadMemory(pet.id).catch(() => ({ summary: "", messages: [], events: [], tricks: [] }) as Awaited<ReturnType<typeof loadMemory>>),
-    livePets("oldest"), pendingChallenge(pet.id), ratingOf(pet.id).catch(() => null), getDoc(codePetKey(pet.id)).then((d) => !!d, () => false)]);
+    // the other pets (Play's friends, a challenger's or parent's name): the leaderboard plus one owner read per
+    // pet made every visit wait on the chain (12 Nov), so the last saved list is served and refreshed after
+    swr("pet-page:others", 30_000, () => livePets("oldest").then((l) => { if (!l.length) throw new Error("NEAR did not answer"); return l; })).catch(() => [] as Awaited<ReturnType<typeof livePets>>),
+    pendingChallenge(pet.id), ratingOf(pet.id).catch(() => null), getDoc(codePetKey(pet.id)).then((d) => !!d, () => false),
+    // the care log: note today's hunger (alongside the reads above: careRecord below reads it back)
+    bot ? undefined : snapshot(pet.id, pet.mood).catch(() => undefined)]);
   const others = all.filter((p) => p.id !== pet.id);
-  // the care log: note today's hunger, grow up at level 5, and read the record for the calendar
-  if (!bot) await snapshot(pet.id, pet.mood).catch(() => undefined);
+  // grow up at level 5, and read the record for the calendar
   const form = pet.form ?? (bot ? null : await settleForm(pet, memory).catch(() => null));
   const record = await careRecord(pet, memory).catch(() => null);
   const lastReply = memory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.chatId);
@@ -60,7 +66,8 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const life = (
     <>
       {record && <CareCalendar pet={pet} record={record} form={form} />}
-      <Family petId={pet.id} petName={pet.name} studFee={pet.studFee ?? null} />
+      {/* its own chain reads (family_of, then each relative): streamed in later, so the page above never waits on them */}
+      <Suspense fallback={null}><Family petId={pet.id} petName={pet.name} studFee={pet.studFee ?? null} /></Suspense>
       <div className="grid cols-4">
         <StatTile label="Earned" value={money(pet.earnedUsd)} />
         <StatTile label="Stakes won – lost" value={`${pet.duelWins} – ${pet.duelLosses}`} delta="duels with a stake, as the pets contract counts them" />

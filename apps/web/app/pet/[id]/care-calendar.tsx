@@ -18,7 +18,7 @@ export function CareCalendar({ pet, record, form }: { pet: Pet; record: CareReco
   const misses = record.hungryDays + record.asleepDays;
   const stats: Array<[string, string]> = [
     ["Age", `${pet.ageDays} ${pet.ageDays === 1 ? "day" : "days"}`],
-    ["Days fed", `${record.daysFed} of ${record.age}`],
+    ["Days fed", `${record.daysFed} of ${record.age} calendar days`], // (the calendar counts the birthday and today, so one more than the age in whole days)
     ["Longest streak", `${record.longestStreak} ${record.longestStreak === 1 ? "day" : "days"}`],
     ["Hungry days", String(record.hungryDays)],
     ["Days asleep", String(record.asleepDays)],

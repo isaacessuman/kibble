@@ -392,7 +392,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
       const d = loadDone(me.id); doneRef.current = d; setDone(d); applyStory(d, true);
       const ch = current(d)?.chapter; if (ch) void loadBeat(ch);
       try { if (localStorage.getItem(`kibble.isles.reward.${me.id}`)) setReward({ state: "done" }); if (localStorage.getItem("kibble.isles.music") === "off") setMusicOn(false); } catch { /* no saved settings */ }
-      if (!d.length && !back) setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined })));
+      // the opening lines once a visit: a reload in the same tab goes straight to the town (12 Nov), the goal card still says what to do
+      let heard = false; try { heard = sessionStorage.getItem(`kibble.isles.intro.${me.id}`) === "1"; sessionStorage.setItem(`kibble.isles.intro.${me.id}`, "1"); } catch { /* private mode: play it */ }
+      if (!d.length && !back && !heard) setSay(chapterOf(1).intro.map((l, i) => ({ text: voice(l), title: i === 0 ? "Chapter 1 · The Lamps Go Out" : undefined })));
       if (debug) (window as unknown as { __world: WorldApi }).__world = x;
     }).catch((e) => { console.error(e); if (on) setFailed(true); });
     return () => { on = false; joinNo.current++; session.current?.leave(); session.current = null; w?.dispose(); api.current = null; };

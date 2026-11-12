@@ -74,3 +74,4 @@ button.tg-big{border:0;font-family:inherit;cursor:pointer}
 @keyframes tgs-up{from{transform:translateY(100%)}}
 @keyframes tgs-fade{from{opacity:0}}
 .tgs-proof{align-self:center;color:var(--sky,#0f5f94);font-weight:800;font-size:13px}
+.tg-empty .tg-note{font-size:14px;background:#fff3dc;border-radius:12px;padding:10px 12px}.tg-note a{font-weight:700;color:#c4560a}

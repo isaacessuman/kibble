@@ -304,3 +304,4 @@
 .wd-pin--door { width: 20px; height: 20px; font-size: 11px; background: rgba(255,248,234,.78); }
 .wd-pin--door:hover, .wd-pin--door:focus-visible { transform: translate(-50%, -50%) scale(1.35); }
 @media (max-width: 700px) { .wd-pin { width: 22px; height: 22px; font-size: 12px; } .wd-pin--door { width: 16px; height: 16px; font-size: 9px; } .wd-pin--race { width: 24px; height: 24px; } }
+.wd-pin--me { width: 12px; height: 12px; box-shadow: 0 0 0 2px #e2613f; opacity: .9; } /* smaller, so the island name under it still reads (12 Nov) */

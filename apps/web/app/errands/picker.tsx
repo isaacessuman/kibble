@@ -33,6 +33,16 @@ export function ErrandsPicker({ sponsorLive = false }: { sponsorLive?: boolean }
         {!wallet.account && <Button variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>}
         <Button href="/adopt">Adopt a pet</Button>
       </div>
+      {/* for a visitor (12 Nov): what the errands are, and a real pet's errands to look at, so the page isn't empty */}
+      <ul className="stack" style={{ gap: 10, listStyle: "none", padding: 0, margin: "8px 0 0" }}>
+        {[
+          ["Savings jar", "put spare NEAR to work, staked through rNEAR, and cash it out to your wallet later"],
+          ["Feed a friend", "send a meal from your pet's bowl to another pet"],
+          ["Swaps from its Base pocket", "your pet's own Base address, through NEAR Chain Signatures"],
+          ["Standing rules", "a rule it follows on its own, like topping up its jar, within limits you sign once"],
+        ].map(([t, d]) => <li key={t} className="card" style={{ padding: "14px 18px" }}><b>{t}</b><span className="small muted" style={{ display: "block" }}>{d}</span></li>)}
+      </ul>
+      <a className="small" href="/pet/3/errands">See a real pet&apos;s errands page: Judge, pet #3</a>
     </main>
   );
   return (

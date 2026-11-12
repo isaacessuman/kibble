@@ -1,6 +1,6 @@
 import "server-only";
 import { wornMap } from "./looks";
-import { PETS, getLeaderboard, getPetView, near, yoctoToUsd, type PetView } from "./near";
+import { getLeaderboard, getPetToken, getPetView, yoctoToUsd, type PetView } from "./near";
 import { moodFor, type Pet } from "./pets";
 import { withForms } from "./care";
 
@@ -59,7 +59,7 @@ export async function livePet(id: string): Promise<Pet | null> {
     try {
       const [v, token] = await Promise.all([
         getPetView(id),
-        near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>,
+        getPetToken(id),
       ]);
       const pet = v ? (await withForms([fromView(v, token?.owner_id ?? "")]))[0] : null;
       if (pet) { lastGood.set(id, { at: Date.now(), pet }); if (lastGood.size > 500) lastGood.delete(lastGood.keys().next().value as string); }
@@ -76,18 +76,14 @@ export async function livePet(id: string): Promise<Pet | null> {
 /** Every live pet, ranked by the contract, with its owner. */
 /** Attach owners to a list of views (one nft_token read each, cached upstream). */
 export async function withOwners(views: PetView[]): Promise<Pet[]> {
-  const owners = await Promise.all(
-    views.map((v) => (near().view(PETS, "nft_token", { token_id: v.id }) as Promise<{ owner_id?: string } | null>).then((t) => t?.owner_id ?? "").catch(() => "")),
-  );
+  const owners = await Promise.all(views.map((v) => getPetToken(v.id).then((t) => t?.owner_id ?? "").catch(() => "")));
   return withForms(views.map((v, i) => fromView(v, owners[i])));
 }
 
 export async function livePets(kind = "oldest"): Promise<Pet[]> {
   try {
     const views = await getLeaderboard(kind, 50);
-    const owners = await Promise.all(
-      views.map((v) => (near().view(PETS, "nft_token", { token_id: v.id }) as Promise<{ owner_id?: string } | null>).then((t) => t?.owner_id ?? "").catch(() => "")),
-    );
+    const owners = await Promise.all(views.map((v) => getPetToken(v.id).then((t) => t?.owner_id ?? "").catch(() => "")));
     return await withForms(views.map((v, i) => fromView(v, owners[i])));
   } catch {
     return [];

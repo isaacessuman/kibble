@@ -6,6 +6,8 @@ import { StarsSheet, resumeAdoption, type StarsItem } from "./stars-sheet";
 import { useWallet } from "@/lib/wallet";
 import { telegramCarry } from "@/lib/move";
 
+const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
+
 /* The big pet (design A): the pet fills the screen with a speech bubble, three rings (full, happy,
    smart) and three big buttons. Inside Telegram it signs in with Telegram's initData, so the pets this
    person follows with @PlayKibbleBot show up at once; a guest pet or a wallet's pets join them. */
@@ -102,7 +104,8 @@ export function TgHome() {
           <div className="tg-empty">
             <img src="/pets/cut/pup-fed.webp" alt="" width={200} height={200} className="tg-bob" />
             <h1>{who ? `Hi ${who}!` : "Hi!"} Adopt your first pet.</h1>
-            <p>It lives on NEAR in its own account, which we make for you: no wallet to set up. It thinks with private AI and writes to you here every morning.</p>
+            <p>It lives on NEAR in its own account, which we make for you: no wallet to set up. It thinks with private AI and writes to you {inTelegram ? "here" : "in Telegram"} every morning.</p>
+            {!inTelegram && <p className="tg-note">This page is Kibble&apos;s Telegram Mini App. <a href={`https://t.me/${TG_BOT}`}>Open it in Telegram</a> to adopt with Stars and get your pet&apos;s letters there.</p>}
             {inTelegram ? (
               <>
                 <button className="tg-cta tg-cta--stars" onClick={() => setSheet("adopt")}>Adopt with Telegram Stars ⭐</button>
@@ -166,7 +169,7 @@ export function TgHome() {
       )}
       <nav className="tg-tabs" aria-label="Kibble">
         <a className="on" href="/tg"><span aria-hidden>🐾</span>Pet</a>
-        <a href="/predict"><span aria-hidden>❓</span>Predict</a>
+        <a href="/predict"><span aria-hidden>❓</span>Odds</a>
         <a href="/shop"><span aria-hidden>🛍</span>Shop</a>
         <a href="/earn"><span aria-hidden>💧</span>Earn</a>
       </nav>

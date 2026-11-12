@@ -21,6 +21,12 @@
 
 .den__id{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
 .den__id h1{margin:0}
+.den__meta{max-width:100%;min-width:0}
+@media (max-width:640px){
+  .den__meta{display:flex;flex-direction:column;align-items:center}
+  .den__meta-sep{display:none}
+  .den__owner{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
 .den__brain{max-width:62ch;text-wrap:balance}
 .den__brain--life{display:none}
 

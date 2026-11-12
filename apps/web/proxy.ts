@@ -94,25 +94,35 @@ function policy(nonce: string): string {
    every page, so a page's own notFound() comes too late to change the status: the check is made here,
    from the chain, before the page starts. Answers are kept a while per instance; a failed read lets the
    page decide as before. */
-const PET_PATH = /^\/(?:pet|passport)\/([^/]+)/;
+const PET_PATH = /^\/(?:pet|passport|market)\/([^/]+)/;
+// a market stall is a pet's (/market/wanted and the market's own pages aren't ids); a duel page is checked the same way (12 Nov)
+const NOT_PET = new Set(["wanted", "offers", "sell", "mine"]);
+const DUEL_PATH = /^\/duel\/([^/]+)/;
 const known = new Map<string, { ok: boolean; at: number }>();
 async function petExists(id: string): Promise<boolean> {
+  return exists(id, "pets.kibble.near", "nft_token", { token_id: id });
+}
+async function duelExists(id: string): Promise<boolean> {
+  return /^\d{1,9}$/.test(id) && exists(`duel:${id}`, "arena.kibble.near", "get_duel", { duel_id: Number(id) });
+}
+async function exists(key: string, account: string, method: string, args: Record<string, unknown>): Promise<boolean> {
+  const id = key.replace(/^duel:/, "");
   if (!/^\d{1,10}$/.test(id)) return false;
-  const k = known.get(id);
+  const k = known.get(key);
   if (k && Date.now() - k.at < (k.ok ? 10 * 60_000 : 60_000)) return k.ok;
   try {
     // the keyed endpoint (NEAR_RPC_URL, server-side only) when set, the free one otherwise
     const r = await fetch(process.env.NEAR_RPC_URL || "https://rpc.mainnet.fastnear.com", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "optimistic", account_id: "pets.kibble.near", method_name: "nft_token", args_base64: btoa(JSON.stringify({ token_id: id })) } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "optimistic", account_id: account, method_name: method, args_base64: btoa(JSON.stringify(args)) } }),
       signal: AbortSignal.timeout(1500),
     });
     const j = (await r.json()) as { result?: { result: number[] } };
     if (!j.result) return true;
     const ok = new TextDecoder().decode(new Uint8Array(j.result.result)) !== "null";
     if (known.size > 2000) known.clear();
-    known.set(id, { ok, at: Date.now() });
+    known.set(key, { ok, at: Date.now() });
     return ok;
   } catch {
     return true;
@@ -128,8 +138,9 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("content-security-policy", csp);
 
-  const pet = PET_PATH.exec(request.nextUrl.pathname)?.[1];
-  const missing = pet !== undefined && !(await petExists(pet));
+  const path = request.nextUrl.pathname;
+  const pet = PET_PATH.exec(path)?.[1], duel = DUEL_PATH.exec(path)?.[1];
+  const missing = (pet !== undefined && !NOT_PET.has(pet) && !(await petExists(pet))) || (duel !== undefined && !(await duelExists(duel)));
   // a path no page answers: Next renders the not-found page with a real 404
   const response = missing
     ? NextResponse.rewrite(new URL("/__no-such-pet", request.url), { request: { headers: requestHeaders } })

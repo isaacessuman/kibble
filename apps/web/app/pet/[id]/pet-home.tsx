@@ -376,7 +376,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
 
       <div className="den__id">
         <h1 className="display-lg">{pet.name}</h1>
-        <span className="small muted">#{pet.id} · {cap(pet.species)} · {pet.personality} · {pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old · {isOwner ? "yours" : `owned by ${pet.owner}`}</span>
+        {/* two short lines on a phone, the owner cut short if it's long (12 Nov) */}
+        <span className="small muted den__meta"><span>#{pet.id} · {cap(pet.species)} · {pet.personality} · {pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old</span><span className="den__meta-sep"> · </span><span className="den__owner" title={isOwner ? undefined : pet.owner}>{isOwner ? "yours" : `owned by ${pet.owner}`}</span></span>
         <span className="small muted den__brain">Thinks with {tier.model} ({tier.note}), {thoughtNear(level)} NEAR a thought, up to {dailyCapNear(level).toFixed(2)} NEAR a day. XP from thoughts, meals, duels and jobs.</span>
       </div>
 

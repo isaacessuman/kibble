@@ -112,6 +112,27 @@ export function ShopClient() {
     return { head: o.head ?? null, neck: o.neck ?? null, face: o.face ?? null, room: worn.room ?? null, dye: worn.dye ?? null, frame: worn.frame ?? null, voice: worn.voice ?? null };
   }, [mine, worn]);
   useEffect(() => { setFit(equipped); setHistory([]); setExtras([]); }, [equipped]);
+  // on a phone the preview starts full size, then folds to a slim strip once you scroll down to the outfits (12 Nov)
+  const stageCol = useRef<HTMLElement | null>(null);
+  const [mini, setMini] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const phone = window.matchMedia("(max-width: 980px)");
+    let top = 0, raf = 0;
+    const measure = () => { const el = stageCol.current; if (el) top = el.getBoundingClientRect().top + window.scrollY; };
+    const check = () => {
+      raf = 0;
+      if (!phone.matches) { setMini(false); return; }
+      const y = window.scrollY - top;
+      // two thresholds so the strip doesn't flicker at the edge while the page reflows
+      setMini((m) => (m ? y > 40 : y > 220));
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(check); };
+    measure(); check();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", measure); if (raf) cancelAnimationFrame(raf); };
+  }, []);
   const owned = useMemo(() => new Set([...(mine ? data?.looks?.owned ?? [] : []), ...(mine?.wardrobe ?? [])]), [mine, data]);
   const titles = mine ? data?.looks?.titles ?? 0 : 0;
 
@@ -255,7 +276,7 @@ export function ShopClient() {
     <div className="ft">
       <header className="ft-top">
         <div><span className="ft-lbl ft-lbl--accent">The fitting room · Season 1 until {day(SEASON_END)}</span><h1 className="ft-h1">Dress {mine ? mine.name : "a pet"} up.</h1></div>
-        <p className="ft-trust"><Shield /> Looks only: nothing here changes a riddle answer, a level, a field or a price on Predict and Trade. Try anything on for free.</p>
+        <p className="ft-trust"><Shield /> Looks only: nothing here changes a riddle answer, a level, a field or a price on Kibble Odds. Try anything on for free.</p>
       </header>
 
       <div className="ft-grid">
@@ -268,7 +289,7 @@ export function ShopClient() {
           ))}
         </nav>
 
-        <section className="ft-stagecol" aria-label="Your pet">
+        <section ref={stageCol} className={`ft-stagecol${mini ? " is-mini" : ""}`} aria-label="Your pet">
           <div className="ft-who" role="radiogroup" aria-label="Try things on">
             {pets.map((p) => (
               <button key={p.id} type="button" role="radio" aria-checked={who === p.id} className={`ft-chip${who === p.id ? " is-on" : ""}`} onClick={() => setWho(p.id)}>
@@ -296,7 +317,7 @@ export function ShopClient() {
         </section>
 
         <section className={`ft-shelf${sheet ? " is-open" : ""}`} aria-label={CATS.find((c) => c.id === cat)?.label}>
-          <div className="ft-shelf__head"><h2 className="ft-h2">{CATS.find((c) => c.id === cat)?.label}</h2><span className="ft-small">{cat === "outfit" ? "Head, neck and face: one piece each, all worn together." : cat === "pass" ? `${pet.name} has played ${mine ? data?.played ?? 0 : 0} of 4 Sundays; ${sundaysLeft()} left to play, so up to ${Math.min(4, (mine ? data?.played ?? 0 : 0) + sundaysLeft())} rewards.` : ""}</span></div>
+          <div className="ft-shelf__head"><h2 className="ft-h2">{CATS.find((c) => c.id === cat)?.label}</h2><span className="ft-small">{cat === "outfit" ? "Head, neck and face: one piece each, all worn together." : cat === "pass" ? (mine ? `${pet.name} has played ${data?.played ?? 0} of 4 Sundays; ${sundaysLeft()} left to play, so up to ${Math.min(4, (data?.played ?? 0) + sundaysLeft())} rewards.` : `A pass rewards each of 4 Sundays your pet plays; ${sundaysLeft()} left this season.`) : ""}</span></div>
           {cat === "sponsor" ? <Sponsor data={data} wallet={wallet} onDone={(t) => { setNote({ tone: "ok", text: t }); void loadShop(); }} /> : cat === "name" ? (
             <div className="ft-name">
               <label className="ft-field"><span className="ft-lbl">New name for {mine ? mine.name : "your pet"}</span><input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={24} placeholder={pet.name} /></label>
@@ -405,13 +426,14 @@ const itemName = (sku: string) => lookBySku(sku)?.name.toLowerCase() ?? CLASSIC.
 function Art({ item, species }: { item: Item; species: Species }) {
   // eslint-disable-next-line @next/next/no-img-element
   const img = (src: string, style?: CSSProperties, cls?: string) => <img src={src} alt="" style={style} className={cls} draggable={false} />;
-  if (item.kind === "outfit") return img(ITEM_ART[item.sku] ?? cutoutFor(species, item.sku), undefined, "ft-art-product");
+  // earned looks have their own drawings too (12 Nov: they showed "Aa")
+  if (item.kind === "outfit" || (item.kind === "earned" && ITEM_ART[item.sku])) return img(ITEM_ART[item.sku] ?? cutoutFor(species, item.sku), undefined, "ft-art-product");
   if (item.sku === "dye-aurora" || item.kind === "dye") return <span className="ft-art-dye">{img(cutoutFor(species, null), item.sku === "dye-aurora" ? undefined : { filter: DYES[item.sku] }, item.sku === "dye-aurora" ? "pl-aurora" : undefined)}</span>;
   if (SCENES[item.sku] && (item.kind === "room" || item.sku === "room-frost")) return <span className="ft-art-scene" style={{ backgroundImage: `url(${SCENES[item.sku]})` }} />;
   if (SCENES[item.sku]) return <span className="ft-art-scene ft-art-scene--portrait" style={{ backgroundImage: `url(${SCENES[item.sku]})` }}>{img(cutoutFor(species, null))}</span>;
   if (item.slot === "frame") return <span className={`ft-art-frame ft-art-frame--${item.sku}`}>{img(cutoutFor(species, null))}</span>;
   if (item.kind === "voice") return <span className="ft-art-voice"><span className="ft-eq" aria-hidden="true">{Array.from({ length: 9 }).map((_, i) => <i key={i} style={{ animationDelay: `${-i * 0.13}s` }} />)}</span></span>;
-  if (item.kind === "pass") return <span className="ft-art-pass">{["room-frost", "frame-night", "dye-aurora", "portrait-s1"].map((s) => <span key={s} className="ft-art-pass__cell"><Art item={{ sku: s, name: s, price: 0, kind: lookBySku(s)!.kind === "reward" ? (s.startsWith("room") ? "room" : s.startsWith("frame") ? "frame" : s.startsWith("dye") ? "dye" : "portrait") : "x", slot: null, finish: "holo" }} species={species} /></span>)}</span>;
+  if (item.kind === "pass") return <span className="ft-art-pass">{["room-frost", "frame-night", "dye-aurora", "portrait-s1"].map((s) => <span key={s} className="ft-art-pass__cell"><Art item={{ sku: s, name: s, price: 0, kind: lookBySku(s)!.kind === "reward" ? (s.startsWith("room") ? "room" : s.startsWith("frame") ? "frame" : s.startsWith("dye") ? "dye" : "portrait") : "x", slot: s.startsWith("frame") ? "frame" : null, finish: "holo" }} species={species} /></span>)}</span>;
   return <span className="ft-art-name">Aa</span>;
 }
 

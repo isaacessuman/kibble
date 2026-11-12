@@ -248,7 +248,8 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
     ? NAV_GROUPS.map((g) => (g.id === "learn" ? { ...g, entries: [...g.entries, { label: "Admin", href: "/admin", desc: "Balances, top-ups and the treasury", img: "/brand/mark@2x.webp" }] } : g))
     : NAV_GROUPS;
   const activeGroup = groupOf(active) ?? (active === "Admin" ? "learn" : undefined);
-  const mineActive = active === "My pets" || active === "Adopt";
+  // a pet page is "My pets" only for someone with pets: a visitor on another pet's page saw "Adopt" lit (12 Nov)
+  const mineActive = (active === "My pets" && hasPet) || active === "Adopt";
   const openGroup = groups.find((g) => g.id === open);
   return (
     <>

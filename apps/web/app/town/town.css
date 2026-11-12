@@ -217,3 +217,8 @@
 .tw-bring__nft:hover,.tw-bring__nft:focus-visible{border-color:var(--kibble)}
 .tw-bring__nft img,.tw-bring__nft i{width:84px;height:84px;object-fit:cover;border-radius:12px;background:var(--cream-000);font-style:normal;font-size:34px;line-height:84px}
 .tw-bring__nft b{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tw-bring__nft span{font-size:11px;color:var(--ink-soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tw-bring__nft em{font-size:11px;font-style:normal;color:var(--kibble);font-weight:800}
+/* 12 Nov: on the crowded lawn, pets' name tags hid the place signs and each other. Signs sit above the tags; other
+   pets' tags are a little smaller and lighter, and come up full when you point at the pet (your own pet's stays as it was) */
+.tw-sign{z-index:3}
+.tw-pet:not(.tw-pet--mine) .tw-tag{font-size:11px;padding:2px 7px 2px 6px;opacity:.86}
+.tw-pet:not(.tw-pet--mine):hover .tw-tag,.tw-pet--on .tw-tag{opacity:1;z-index:4}

@@ -286,6 +286,12 @@ export async function getPetView(id: string): Promise<PetView | null> {
   await displayNearPrice();
   return cached(`pet:${id}`, 2500, () => getPetViewLive(id));
 }
+/** The pet's NFT record (its owner), on the same short cache as its view: a pet page read it twice per visit
+    (metadata, then the page) and once more for each pet in its friends list, uncached (12 Nov). The key sits
+    under `pet:<id>`, so forget(`pet:<id>`) drops it with the view. Ownership checks read the chain directly. */
+export function getPetToken(id: string): Promise<{ owner_id?: string } | null> {
+  return cached(`pet:${id}:token`, 2500, () => near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>);
+}
 async function getPetViewLive(id: string): Promise<PetView | null> {
   return (await near().view(PETS, "get_pet", { pet_id: id })) as PetView | null;
 }
