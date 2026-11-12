@@ -319,7 +319,7 @@ Answers to the rules' questions ([HACKATHON.md](https://nearhackathon.com/HACKAT
 | --- | --- |
 | Q-001, Q-003, Q-004: code from before the window | None. The repository's first commit is `42f6699` on 21 Oct 2026, two days after the announcement; the whole history is hackathon work, so there is no `pre-hackathon` tag. The tag `hackathon-submission` will mark the commit that is submitted. |
 | Q-002: a product on another chain | None. Kibble exists only on NEAR (the Base pocket is a NEAR Chain Signatures account). |
-| Q-005: libraries and AI-written code | Listed under [How it was built](#how-it-was-built): almost all the code was written by Claude Code with Isaac. |
+| Q-005: libraries and AI-written code | Listed under [How it was built](#how-it-was-built): almost all the code was written by Claude Code under Isaac's direction; what Isaac did is listed there. |
 | Q-006: 1Click key | Kibble uses a 1Click API key from partners.near-intents.org (set on the server; requests without it pay the 0.2% fee). |
 | Q-009: RPC | The server reads and sends through a keyed RPC endpoint and falls back to the public ones on a rate limit (`apps/web/lib/near.ts`); `pnpm verify` uses the public RPC only. |
 | Q-010, Q-012: network and demo | Mainnet, with a hosted demo at [playkibble.com](https://playkibble.com), kept up through 25 Nov 2026. |
@@ -353,17 +353,20 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 ## How it was built
 
 - **When:** 21 Oct to 14 Nov 2026, inside the NEAR HACKATHON window (it opened with the announcement on 19 Oct). There is no code from before the hackathon.
-- **Team:** Isaac Essuman, solo.
-- **AI-written code:** almost all the code was written by Claude Code (Anthropic), working with Isaac. That covers the five contracts (`contracts/pets`, `contracts/arena`, `contracts/odds`, `contracts/market`, `contracts/lottery`), the web app (`apps/web`) and the libraries (`packages/kibble-kit`, `packages/kibble-mcp`).
+- **Team:** Isaac Essuman, solo: Kibble's founder, product lead, designer and operator.
 - **What Isaac did:**
-  - came up with the product and decided what was built;
-  - reviewed the code and every change before it shipped;
-  - chose every design;
-  - set the rules for money and safety;
-  - tested the flows on mainnet;
-  - approved every mainnet deploy and made every payment himself (Claude ran some deploys and admin calls at his request).
-- **Reviews:** security and fairness reviews after each big release (eleven reports so far, plus the 4 Nov scan's fixes in `docs/DEPLOY-FOLLOWUP-4NOV.md`), AI-assisted and checked by Isaac. Every finding was verified with tests or live reads, and every fix is listed in `docs/AUDIT-*.md`, `docs/ODDS-REVIEW-2026-10-28.md` and, for the 4–8 Nov scans, `docs/DEPLOY-FOLLOWUP-4NOV.md` and `docs/DEPLOY-*SCAN*.md`.
-- **Design and media:** the design system and screen designs were made with Claude Design; the hero film was made with Higgsfield.
+  - came up with Kibble and its world: pets that own their money and memory, the town, riddle duels, the Sunday tournament, Kibble Odds, the market and the lottery; he decided every feature, and what to cut;
+  - designed the game and its economy: the price of a thought by brain size, the fee on every action, the duel and tournament rules, and the season format;
+  - set the safety rules the code follows: a pet never moves money without its owner, the server's keys can't send a pet's balance anywhere, and no secret goes into a chat or a commit;
+  - directed the build: set the brief for each feature, reviewed the code and every change before it shipped, and sent work back until it was right;
+  - chose every design: the pets, the town, the screens and the films, picking between options at each step;
+  - approved the words on the site, with one rule: no claim the code or the chain can't back;
+  - runs Kibble on mainnet: he holds the admin keys and every account, approved every mainnet deploy, funded the contracts and made every payment himself (Claude ran some deploys and admin calls at his request);
+  - tested the flows on mainnet and turned each round of test findings into fixes;
+  - set up and pays for the services: NEAR AI Cloud, Supabase, Netlify and the Telegram bot.
+- **Code:** written with Claude Code (Anthropic) under Isaac's direction; almost all of it was typed by Claude Code. That covers the five smart contracts live on mainnet (`contracts/pets`, `contracts/arena`, `contracts/odds`, `contracts/market`, `contracts/lottery`), the web app (`apps/web`) and the libraries (`packages/kibble-kit`, `packages/kibble-mcp`). Kibble's other accounts (the shelter, the relayer, the brain) are server accounts with no contract of their own.
+- **Reviews:** security and fairness reviews after each big release, AI-assisted and checked by Isaac. Every finding was verified with tests or live reads; the reports and their fixes are in `docs/AUDIT-*.md`, `docs/ODDS-REVIEW-2026-10-28.md` and `contracts/market/REVIEW.md`, and for the 2–8 Nov follow-ups and scans in `docs/DEPLOY-FOLLOWUP-*.md` and `docs/DEPLOY-*SCAN*.md`.
+- **Design and media:** the design system and screen designs were made with Claude Design, and the films with Higgsfield, both to Isaac's direction.
 - **Main open-source libraries:**
   - Contracts: `near-sdk`, `near-contract-standards` (Rust).
   - App: Next.js, React, `near-kit`, `@hot-labs/near-connect`, `viem`, `three`, `@gltf-transform`, `lightweight-charts`, `@noble/curves`, `@noble/hashes`, `@scure/base`, `openai` (the client used for NEAR AI Cloud), `sharp`, `qrcode`, `@rhea-finance/rnear-sdk`, `@phala/dcap-qvl`, `@auth0/auth0-spa-js`.
