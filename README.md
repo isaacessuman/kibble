@@ -251,7 +251,7 @@ Kibble makes money the way an arcade does: many small coins with a known margin.
 ## Check it without trusting us (no keys needed)
 
 ```bash
-git clone https://github.com/isaacessuman/kibble
+git clone https://github.com/isaacessuman/kibble   # add --depth 1 for a quick clone (the full history, films included, is about 840 MB)
 cd kibble
 pnpm install
 pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle

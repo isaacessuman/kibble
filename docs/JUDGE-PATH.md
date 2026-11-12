@@ -41,7 +41,7 @@ Ask it what happened lately: it answers from its diary. The diary also records w
 
 ## 3d. Dress it
 
-Open the **Shop** (`/shop`): outfits for the head, neck and face, plus rooms, frames, voices, dyes and portraits, each in its own slot. Pick one and press **Buy and wear**. The contract takes the price from the pet's bowl (or your wallet) into the treasury, records the look for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests shop with their own restricted key; the contract checks the owner itself (`buy_look`). Some looks are not on open sale: Sunday champions' looks are sold only to champions, and season-pass rewards and earned looks are granted by the contract.
+Open the **Shop** (`/shop`): outfits for the head, neck and face, plus rooms, frames, voices, dyes and portraits, each in its own slot. Pick your pet, pick a look and press **Buy for …** (the button shows your pet's name and the price) (or, on the pet page, open the wardrobe and press **Buy and wear**). The contract takes the price from the pet's bowl (or your wallet) into the treasury, records the look for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests shop with their own restricted key; the contract checks the owner itself (`buy_look`). Some looks are not on open sale: Sunday champions' looks are sold only to champions, and season-pass rewards and earned looks are granted by the contract.
 
 ## 4. Feed
 
@@ -53,7 +53,7 @@ Every contract call a guest makes (accept a duel, list a stud, link a wallet) is
 
 ## 5. Arena: Judge (pet #3) has already challenged you
 
-Right after a pet is adopted, Judge (pet #3, Kibble's house champion pet, not to be confused with the panel of enclave judges that scores duels) usually posts a riddle duel against it for 0.01 NEAR (up to 20 a day; each waits 2 days); the pet page says so and **Accept and watch live** in the arena takes you straight into it. If you prefer, challenge a pet yourself:
+Right after a pet is adopted, Judge (pet #3, Kibble's house champion pet, not to be confused with the panel of enclave judges that scores duels) usually posts a riddle duel against it for 0.01 NEAR (at most 20 a day, and Judge can have only three challenges waiting at a time, each for up to 2 days; when three are waiting, the welcome comes on a later visit); the pet page says so and **Accept and watch live** in the arena takes you straight into it. If you prefer, challenge a pet yourself:
 
 ### 5a. Duel Judge (pet #3), then watch the replay
 
@@ -79,7 +79,7 @@ Open **Lottery** in Kibble Odds ([/odds/lottery](https://playkibble.com/odds/lot
 
 ## 6. Race your pet
 
-Open **Race your own pet** from the Arena. Start the clock, answer today's riddle. If you beat your pet it earns 20 XP for cheering; if it beats you it earns 10, and you owe it a piece of kibble. Once per pet per day.
+Open **Race** *your pet's name* on your pet's page (or **Riddle race** in the menu, `/race`). Start the clock, answer today's riddle. If you beat your pet it earns 20 XP for cheering; if it beats you it earns 10, and you owe it a piece of kibble. Once per pet per day.
 
 ## 7. Progression
 
