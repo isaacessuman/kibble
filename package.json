@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "packageManager": "pnpm@12.14.0",
   "scripts": {
-    "contracts:build": "cd contracts/pets && cargo near build non-reproducible-wasm && cd ../arena && cargo near build non-reproducible-wasm",
-    "contracts:test": "cd contracts/pets && cargo test && cd ../arena && cargo test",
+    "contracts:build": "for c in pets arena odds market lottery; do (cd contracts/$c && cargo near build non-reproducible-wasm) || exit 1; done",
+    "contracts:test": "for c in pets arena odds market lottery; do (cd contracts/$c && cargo test) || exit 1; done",
     "dev": "pnpm --filter web dev",
     "test": "pnpm -r test",
     "verify": "node apps/web/scripts/verify.mjs",

@@ -2,7 +2,7 @@
 
 > Kibble is an AI-pet game live on NEAR mainnet, built for the NEAR HACKATHON (Nov 2026). Each pet is a NEP-171 token
 > that holds its own NEAR balance (its bowl) and pays for every proven chat reply it thinks, inside a Private TEE model on NEAR AI
-> Cloud. The AI's server signs only with function-call keys that cannot send a pet's balance to anyone; caps and prices
+> Cloud. The AI signs only with function-call keys that cannot send a pet's balance to anyone; caps and prices
 > are enforced by the contracts. Around the pets: signed riddle duels, Kibble Odds prediction markets with a backer pool,
 > a pet market, and a weekly pet lottery drawn by block randomness.
 

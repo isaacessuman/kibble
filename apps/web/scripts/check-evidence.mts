@@ -11,8 +11,14 @@ import { checkReport } from "../lib/tee-attest.ts";
 const model = process.argv[2];
 if (!model) throw new Error("usage: check-evidence.mts <model>");
 const RPC = process.env.NEAR_RPC ?? "https://rpc.mainnet.fastnear.com";
-const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: "pets.kibble.near", method_name: "enclave_keys", args_base64: Buffer.from(JSON.stringify({ model })).toString("base64") } }) });
-const keys = JSON.parse(Buffer.from((await r.json()).result.result).toString()) as Array<{ address: string; evidence_sha256: string; evidence_cid: string; evidence_tx: string; active_from: string; retired_at: string | null }>;
+// a busy public RPC answers 429: try the next one
+let view: { result?: { result: number[] } } | null = null;
+for (const url of [RPC, "https://free.rpc.fastnear.com", "https://rpc.mainnet.near.org"]) {
+  view = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: "pets.kibble.near", method_name: "enclave_keys", args_base64: Buffer.from(JSON.stringify({ model })).toString("base64") } }) }).then((x) => x.json()).catch(() => null);
+  if (view?.result) break;
+}
+if (!view?.result) throw new Error("no RPC answered; set NEAR_RPC to another mainnet endpoint");
+const keys = JSON.parse(Buffer.from(view.result.result).toString()) as Array<{ address: string; evidence_sha256: string; evidence_cid: string; evidence_tx: string; active_from: string; retired_at: string | null }>;
 /** The evidence bytes: from a NEARFS gateway, or else from the args of the transaction that stored them. */
 async function evidence(k: { evidence_cid: string; evidence_tx: string }): Promise<Buffer> {
   const g = await fetch(`https://ipfs.web4.near.page/ipfs/${k.evidence_cid}`).catch(() => null);
