@@ -237,7 +237,8 @@ export default async function Guide() {
         <section className="wrap g2-chapter" id="day" aria-labelledby="day-h">
           <div className="g2-head"><span className="label">A day in a pet&apos;s life</span><h2 id="day-h" className="display-lg">Six things happen, and all of them are real.</h2><p className="muted">Pick a moment on the dial. Under each one, the machinery shows which contract does what.</p></div>
           <DayDial moments={moments} />
-          <details className="g2-more g2-film"><summary>▶ Watch the two-minute film, narrated by Judge (pet #3)</summary><HeroFilm film="/film/kibble-tour.mp4" poster="/film/kibble-tour-poster.jpg" captions="/film/kibble-tour-captions.json" captionsVtt="/film/kibble-tour.vtt" label="Watch Judge's tour · 2 min" ariaLabel="Play Judge's tour of Kibble with sound, under two minutes" title="Judge's tour of Kibble, narrated by pet #3" /></details>
+          {/* shown, not folded away (12 Nov, Isaac) */}
+          <figure className="g2-film"><figcaption className="g2-film__cap">The two-minute film, narrated by Judge (pet #3)</figcaption><HeroFilm film="/film/kibble-tour.mp4" poster="/film/kibble-tour-poster.jpg" captions="/film/kibble-tour-captions.json" captionsVtt="/film/kibble-tour.vtt" label="Watch Judge's tour · 2 min" ariaLabel="Play Judge's tour of Kibble with sound, under two minutes" title="Judge's tour of Kibble, narrated by pet #3" /></figure>
         </section>
 
         <nav className="g2-bar" aria-label="Chapters">

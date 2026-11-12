@@ -14,6 +14,32 @@ const CAPTIONS = "/film/kibble-captions.json";
 const CAPTIONS_VTT = "/film/kibble-captions.vtt";
 type Cue = { start: number; end: number; text: string };
 
+/** A narrated line can run 170 characters over 16 seconds: on screen that was a big blob over the picture
+    (12 Nov, Isaac). Each cue is cut at its sentences and commas into pieces of a line or two (about 60
+    characters), and each piece gets its share of the cue's time by length, so it keeps pace with the voice. */
+export function shortCues(cues: Cue[], max = 60): Cue[] {
+  const out: Cue[] = [];
+  for (const c of cues) {
+    const parts = c.text.split(/(?<=[.:;!?,])\s+/).flatMap((p) => {
+      if (p.length <= max) return [p];
+      const words = p.split(/\s+/), lines: string[] = [];
+      let cur = "";
+      for (const w of words) { if (cur && (cur + " " + w).length > max) { lines.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; }
+      if (cur) lines.push(cur);
+      return lines;
+    });
+    const chunks: string[] = [];
+    for (const p of parts) {
+      const last = chunks[chunks.length - 1];
+      if (last !== undefined && (last + " " + p).length <= max) chunks[chunks.length - 1] = last + " " + p; else chunks.push(p);
+    }
+    const total = chunks.reduce((a, x) => a + x.length, 0) || 1;
+    let t = c.start;
+    for (const ch of chunks) { const d = ((c.end - c.start) * ch.length) / total; out.push({ start: t, end: t + d, text: ch }); t += d; }
+  }
+  return out;
+}
+
 /** The landing film by default; other films (Judge's tour on How it works) pass their own files and label. */
 export function HeroFilm({ film = FILM, poster = POSTER, captions = CAPTIONS, captionsVtt = CAPTIONS_VTT, label = "Watch with sound · 2 min", ariaLabel = "Play the Kibble film with sound, two minutes", title = "The Kibble film, narrated" }: { film?: string; poster?: string; captions?: string; captionsVtt?: string; label?: string; ariaLabel?: string; title?: string } = {}) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -42,7 +68,7 @@ export function HeroFilm({ film = FILM, poster = POSTER, captions = CAPTIONS, ca
   }, []);
 
   useEffect(() => {
-    fetch(captions).then((r) => r.json()).then((d: { cues?: Cue[] }) => setCues(d.cues ?? [])).catch(() => undefined);
+    fetch(captions).then((r) => r.json()).then((d: { cues?: Cue[] }) => setCues(shortCues(d.cues ?? []))).catch(() => undefined);
   }, [captions]);
 
   const onTime = () => {
