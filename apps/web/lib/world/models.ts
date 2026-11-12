@@ -6,4 +6,4 @@ export const MODEL_SPECIES = ["blob", "bot", "cat", "frog", "owl", "pup"] as con
 /** The species a model exists for; anything else is drawn as a pup. */
 export const modelSpecies = (s: string): string => ((MODEL_SPECIES as readonly string[]).includes(s) ? s : "pup");
 export const townModel = (species: string) => `/world/pets/${modelSpecies(species)}.glb`;
-export const ownModel = (species: string) => `/pets/3d/${modelSpecies(species)}.glb`;
+export const ownModel = (species: string) => `/pets/3d/lite/${modelSpecies(species)}.glb`;

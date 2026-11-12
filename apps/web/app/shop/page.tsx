@@ -9,7 +9,7 @@ export const metadata = { title: "Shop · Kibble", description: "The fitting roo
 
 export default function Shop() {
   // the fitting room opens on a pup: fetch its 3D model while the page is still starting up
-  preload("/pets/3d/pup.glb", { as: "fetch", crossOrigin: "anonymous" });
+  preload("/pets/3d/lite/pup.glb", { as: "fetch", crossOrigin: "anonymous" });
   return (
     <>
       <Nav active="Shop" />

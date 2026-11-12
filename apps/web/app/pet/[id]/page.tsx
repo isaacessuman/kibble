@@ -35,7 +35,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const pet = await livePet(id);
   if (!pet) notFound();
   // its 3D model, fetched while the page is still starting up (components/pet3d)
-  if (has3d(pet.species)) preload(`/pets/3d/${pet.species}.glb`, { as: "fetch", crossOrigin: "anonymous" });
+  if (has3d(pet.species)) preload(`/pets/3d/lite/${pet.species}.glb`, { as: "fetch", crossOrigin: "anonymous" });
   const live = true;
   // a crawler's visit writes nothing (1 Nov audit: every page view saved a care snapshot)
   const bot = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|headless/i.test((await headers()).get("user-agent") ?? "");

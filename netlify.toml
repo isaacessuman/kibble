@@ -40,3 +40,7 @@
   for = "/pets/3d/*.glb"
   [headers.values]
     Content-Type = "model/gltf-binary"
+[[headers]]
+  for = "/pets/3d/lite/*.glb"
+  [headers.values]
+    Content-Type = "model/gltf-binary"

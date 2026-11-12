@@ -42,13 +42,18 @@ export function TvChart({ trades, startPrice, now, bucketMs, events, palette }: 
     // prices live between 0 and 1: let the scale move, never past those bounds
     const clamp = (orig: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
       const r = orig();
-      return r ? { priceRange: { minValue: Math.max(0, r.priceRange.minValue), maxValue: Math.min(1, r.priceRange.maxValue) } } : null;
+      if (!r) return null;
+      // never zoom tighter than 0.04: a flat price would otherwise blow float noise up to the full height (12 Nov)
+      let lo = r.priceRange.minValue, hi = r.priceRange.maxValue;
+      if (hi - lo < 0.04) { const mid = (hi + lo) / 2; lo = mid - 0.02; hi = mid + 0.02; }
+      return { priceRange: { minValue: Math.max(0, lo), maxValue: Math.min(1, hi) } };
     };
     const fmt = { type: "price" as const, precision: 3, minMove: 0.001 };
     let main: ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
     const history: Array<{ at: number; p: number; v: number }> = [{ at: Math.min(from, trades[0]?.at ?? from) - 1, p: startPrice, v: 0 }, ...trades.map((t) => ({ at: t.at, p: t.p, v: t.v }))];
     {
       const cs = candles(history, bucketMs, Math.floor(from / bucketMs) * bucketMs, now + 1);
+      const moved = cs.some((c) => Math.abs(c.h - c.l) > 1e-6 || Math.abs(c.c - cs[0].c) > 1e-6);
       const series = chart.addSeries(CandlestickSeries, { upColor: up, downColor: dn, borderUpColor: up, borderDownColor: dn, wickUpColor: up, wickDownColor: dn, priceFormat: fmt, autoscaleInfoProvider: clamp });
       series.setData(cs.map((c) => ({ time: sec(c.t), open: c.o, high: c.h, low: c.l, close: c.c })));
       // volume in its own short pane under the price, so the price axis never runs below 0
@@ -56,9 +61,10 @@ export function TvChart({ trades, startPrice, now, bucketMs, events, palette }: 
       chart.panes()[1]?.setHeight(70);
       vol.setData(cs.map((c) => ({ time: sec(c.t), value: c.v, color: c.c >= c.o ? `${up}66` : `${dn}66` })));
       // the moving averages the header names: MA(3) gold, MA(7) violet, on closes
-      for (const [per, color] of [[3, "#f0b90b"], [7, "#c46cf0"]] as const) {
-        const ma = chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: fmt });
-        ma.setData(cs.map((c, i) => { const w = cs.slice(Math.max(0, i - per + 1), i + 1); return { time: sec(c.t), value: w.reduce((a, x) => a + x.c, 0) / w.length }; }));
+      // ...only once the price has moved: on a flat chart they'd be two lines lying over the candles (12 Nov)
+      if (moved) for (const [per, color] of [[3, "#f0b90b"], [7, "#c46cf0"]] as const) {
+        const ma = chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: fmt, autoscaleInfoProvider: clamp });
+        ma.setData(cs.map((c, i) => { const w = cs.slice(Math.max(0, i - per + 1), i + 1); return { time: sec(c.t), value: Math.round((w.reduce((a, x) => a + x.c, 0) / w.length) * 1e6) / 1e6 }; }));
       }
       main = series;
     }
@@ -85,7 +91,8 @@ export function TvChart({ trades, startPrice, now, bucketMs, events, palette }: 
   return (
     <div className="kt-tv">
       <div className="kt-tv__legend" aria-live="off">
-        {read === null ? <span>Candles · volume below · arrows mark trades · last <b>{last.toFixed(3)}</b></span>
+        {read === null ? (trades.length ? <span>Candles · volume below · arrows mark trades · last <b>{last.toFixed(3)}</b></span>
+          : <span>No trades yet: each candle is flat at <b>{last.toFixed(3)}</b> until the first trade.</span>)
           : "o" in read ? <span>{new Date(read.t).toISOString().slice(5, 16).replace("T", " ")} UTC · O <b>{read.o.toFixed(3)}</b> H <b>{read.h.toFixed(3)}</b> L <b>{read.l.toFixed(3)}</b> C <b className={read.c >= read.o ? "is-up" : "is-dn"}>{read.c.toFixed(3)}</b> Vol <b>{read.v.toFixed(2)}</b></span>
           : <span>{new Date(read.t).toISOString().slice(5, 16).replace("T", " ")} UTC · <b>{read.p.toFixed(3)}</b></span>}
       </div>

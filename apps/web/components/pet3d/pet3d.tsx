@@ -123,7 +123,7 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
     };
     const shadowed = (o: THREE.Object3D) => o.traverse((x) => { if ((x as THREE.Mesh).isMesh) (x as THREE.Mesh).castShadow = true; });
 
-    loadModel(src ?? `/pets/3d/${species}.glb`).then((model) => {
+    loadModel(src ?? `/pets/3d/lite/${species}.glb`).then((model) => {
       if (!alive) return;
       model.traverse((o) => {
         const m = o as THREE.Mesh;
