@@ -151,7 +151,7 @@ function WorldMap({ api, onGo, onClose }: { api: WorldApi; onGo: (x: number, z: 
         <canvas ref={ref} aria-hidden />
         <span className="wd-region" style={at(0, -9)}>Kibble Harbour</span>
         {ISLANDS.map((i) => <span key={i.id} className="wd-region" style={at(i.cx, i.cz - i.rz * 0.72)}>{i.name}</span>)}
-        {DOORS.map((d) => <button key={d.place.id} className="wd-pin" title={d.place.name} aria-label={`Go to ${d.place.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.place.icon}</button>)}
+        {DOORS.map((d) => <button key={d.place.id} className="wd-pin wd-pin--door" title={d.place.name} aria-label={`Go to ${d.place.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.place.icon}</button>)}
         {LANDMARKS.map((l) => <button key={l.id} className="wd-pin" title={l.name} aria-label={`Go to ${the(l.name)}`} style={at(l.x, l.z)} onClick={() => onGo(l.x, l.z + l.r + 3)}>⭐</button>)}
         {ways.docks.map((d) => <button key={d.id} className="wd-pin wd-pin--way" title={d.plane ? `Ferry and seaplane, ${d.name}` : `Ferry pier, ${d.name}`} aria-label={`Go to the ${d.plane ? "ferry and seaplane" : "ferry"} pier on ${d.name}`} style={at(d.x, d.z)} onClick={() => onGo(d.x, d.z)}>{d.plane ? "✈️" : "⛵"}</button>)}
         {ways.karts.map((k, i) => <button key={i} className="wd-pin wd-pin--kart" title="Go-kart" aria-label="Go to this go-kart" style={at(k.x, k.z)} onClick={() => onGo(k.sx, k.sz)}>🏎️</button>)}
@@ -440,7 +440,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   }, [state.prompt, panel]);
   // Escape closes whatever is open
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key !== "Escape") return; setPanel(null); setShowMap(false); setPeople(false); setBring(null); setShowTravel(false); setShowFeed(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key !== "Escape") return; setPanel(null); setShowMap(false); setPeople(false); setBring(null); setShowTravel(false); setShowFeed(false); setGame(null); }; // (the Riddle Stones and the shrine's song too: a game is always there to come back to)
     window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc);
   }, []);
 
@@ -834,6 +834,13 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
   // the music: on by default, and started by the first key or tap, as browsers require
   const [nowPlaying, setNowPlaying] = useState<Track | null>(null), [songCard, setSongCard] = useState<Track | null>(null);
   // what just happened on NEAR: fireworks, a card, and the arena's scoreboard (./town-live.tsx)
+  const [landNote, setLandNote] = useState<string | null>(null);
+  // fullscreen (12 Nov), where the browser allows it: most phones' browser bars take a lot of the town
+  const [canFull, setCanFull] = useState(false), [isFull, setIsFull] = useState(false);
+  useEffect(() => {
+    setCanFull(typeof document.documentElement.requestFullscreen === "function");
+    const on = () => setIsFull(!!document.fullscreenElement); document.addEventListener("fullscreenchange", on); return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
   const [showFeed, setShowFeed] = useState(false), [photo, setPhoto] = useState(false), [showTravel, setShowTravel] = useState(false), [guiding, setGuiding] = useState(false), [tip, setTip] = useState(false);
   const openPhoto = () => { if (api.current?.photo(true)) { setPanel(null); setShowFeed(false); setPhoto(true); } else setLiveNote("Land or step off the ferry first, then take a photo."); };
   const closePhoto = useCallback(() => { api.current?.photo(false); setPhoto(false); }, []);
@@ -951,6 +958,7 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
             {!narrating && !game && !arcade && !inArena && !inRoom && <button className="wd-chip wd-chip--btn" onClick={openPhoto} aria-label="Photo mode" title="Photo mode">📷</button>}
             {!narrating && !game && !arcade && <button className="wd-chip wd-chip--btn" onClick={() => { setPanel(null); setShowTravel(false); setPeople(false); setShowFeed(true); }} aria-label="What just happened on NEAR" title="What just happened on NEAR">📡</button>}
             {!narrating && !game && !arcade && !inArena && !inRoom && !state.sailing && !state.flying && <button className={`wd-chip wd-chip--btn${showTravel ? " on" : ""}`} onClick={() => { setPanel(null); setTip(false); setShowFeed(false); setPeople(false); setShowTravel((v) => !v); }} aria-label="Ways to get around: go-karts, ferries, seaplanes" title="Ways to get around">🧭</button>}
+            {canFull && <button className={`wd-chip wd-chip--btn${isFull ? " on" : ""}`} onClick={() => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); else void document.documentElement.requestFullscreen().catch(() => undefined); }} aria-pressed={isFull} aria-label={isFull ? "Leave fullscreen" : "Fullscreen"} title={isFull ? "Leave fullscreen" : "Fullscreen"}>{isFull ? "🗗" : "⛶"}</button>}
           </div>
           {/* inside, the card stays mounted while the story speaks or a game runs (hidden, not closed), so a replay
               keeps its place and the room doesn't read the chain again */}
@@ -992,8 +1000,8 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {panel && !narrating && !game && (panel.kind === "pet" || panel.kind === "player" || panel.kind === "landmark" || (panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner")) && (
             <aside className="wd-panel">
               {panel.kind === "door" && panel.door.place.id !== "lawn" && panel.door.place.id !== "diner" && (<><h2>{panel.door.place.icon} {panel.door.place.name}</h2><p>{panel.door.place.about}</p><div className="wd-row">{panel.door.place.id === "arena" && <button className="wd-btn" onClick={() => { if (api.current?.enterArena()) setPanel(null); }}>Walk in and watch</button>}{isRoomPlace(panel.door.place.id) && <button className="wd-btn" onClick={() => { const id = panel.door.place.id; if (isRoomPlace(id) && api.current?.enterRoom(id, ROOMS[id])) setPanel(null); }}>Walk in</button>}<Link className={`wd-btn${panel.door.place.id === "arena" || isRoomPlace(panel.door.place.id) ? " wd-btn--2" : ""}`} href={hrefOf(panel.door.place.id)}>{panel.door.place.cta}</Link><Postcard href={postcardFor(panel.door.place.id)} /><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Stay outside</button></div></>)}
-              {panel.kind === "pet" && (<><h2>{panel.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine">{panel.pet.species}{panel.pet.mood ? ` · ${panel.pet.mood}` : ""}</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(panel.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(panel.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${panel.pet.id}`}>Open page</Link></div>{mine && <p className="wd-small">A chat is two thoughts from {mine.name}&apos;s bowl, and both pets keep it in their diaries.</p>}<button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>)}
-              {panel.kind === "player" && (() => { const pl = panel.player, row = livePlayers.find((x) => x.id === pl.id); return (<><h2>{pl.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine">{pl.pet.species} · online now</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(pl.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(pl.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${pl.pet.id}`}>Open page</Link></div><div className="wd-row" style={{ marginTop: 10 }}><button className="wd-mini" onClick={() => muteLive(pl.id, !row?.muted)}>{row?.muted ? "Unmute" : "Mute"}</button><button className="wd-mini" disabled={reported.includes(pl.id)} onClick={() => void reportLive(pl.id)}>{reported.includes(pl.id) ? "Reported" : "Report"}</button></div><button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>); })()}
+              {panel.kind === "pet" && (<><h2>{panel.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine wd-fine--cap">{panel.pet.species}{panel.pet.mood ? ` · ${panel.pet.mood}` : ""}</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(panel.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(panel.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${panel.pet.id}`}>Open page</Link></div>{mine && <p className="wd-small">A chat is two thoughts from {mine.name}&apos;s bowl, and both pets keep it in their diaries.</p>}<button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>)}
+              {panel.kind === "player" && (() => { const pl = panel.player, row = livePlayers.find((x) => x.id === pl.id); return (<><h2>{pl.pet.name}</h2>{hello && <p className="wd-say">“{hello}”</p>}<p className="wd-fine wd-fine--cap">{pl.pet.species} · online now</p><div className="wd-row">{mine && <button className="wd-btn" disabled={chat !== null} onClick={() => void sayHi(pl.pet)}>{chat ?? "Say hi · 2 thoughts"}</button>}<button className="wd-btn wd-btn--2" onClick={() => setFeeding(pl.pet as Pet)}>Feed</button><Link className="wd-btn wd-btn--2" href={`/pet/${pl.pet.id}`}>Open page</Link></div><div className="wd-row" style={{ marginTop: 10 }}><button className="wd-mini" onClick={() => muteLive(pl.id, !row?.muted)}>{row?.muted ? "Unmute" : "Mute"}</button><button className="wd-mini" disabled={reported.includes(pl.id)} onClick={() => void reportLive(pl.id)}>{reported.includes(pl.id) ? "Reported" : "Report"}</button></div><button className="wd-link" onClick={() => setPanel(null)}>Walk on</button></>); })()}
               {panel.kind === "landmark" && (<><h2>{panel.landmark.name}</h2><p>{LANDMARK_LINE[panel.landmark.id][isLit(done).includes(panel.landmark.id) ? 1 : 0]}</p><div className="wd-row"><button className="wd-btn wd-btn--2" onClick={() => setPanel(null)}>Walk on</button></div></>)}
             </aside>
           )}
@@ -1023,9 +1031,9 @@ export function WorldClient({ pets, liveVoice }: { pets: Pet[]; liveVoice: boole
           {panel?.kind === "flight" && state.flying && !narrating && !game && (
             <aside className="wd-panel" aria-label="The seaplane">
               <h2>✈️ Where to?</h2>
-              <p>Pick a pier and the plane flies there and lands on its own.</p>
+              <p>Pick a pier and the plane flies there and lands on its own.</p>{landNote && <p className="wd-small" role="status">{landNote}</p>}
               <div className="wd-dests">{(api.current?.airports() ?? []).map((d) => <button key={d.id} className={`wd-btn wd-btn--2${state.flying?.to === d.name ? " on" : ""}`} onClick={() => { api.current?.flyTo(d.id); setPanel(null); }}>{d.name}</button>)}</div>
-              <div className="wd-row"><button className="wd-btn" onClick={() => { api.current?.land(); setPanel(null); }}>Land at the nearest pier</button>{state.flying.to && <button className="wd-btn wd-btn--2" onClick={() => { api.current?.flyTo(null); setPanel(null); }}>Fly it myself</button>}</div>
+              <div className="wd-row"><button className="wd-btn" onClick={() => { if (api.current?.land() === false) setLandNote("The plane is still taking off. Ask again once it's in the air."); else { setLandNote(null); setPanel(null); } }}>Land at the nearest pier</button>{state.flying.to && <button className="wd-btn wd-btn--2" onClick={() => { api.current?.flyTo(null); setPanel(null); }}>Fly it myself</button>}</div>
               <button className="wd-link" onClick={() => setPanel(null)}>Keep flying</button>
             </aside>
           )}

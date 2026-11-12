@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useWallet, describeTxError } from "@/lib/wallet";
-import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
+import { candles, cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
 import { refFor } from "@/lib/referral-client";
@@ -65,12 +65,23 @@ function useSeason(id?: string) {
   return s && (!id || s.season?.id === id) ? s : null;
 }
 
-function Spark({ pts, w = 120, h = 34 }: { pts: number[]; w?: number; h?: number }) {
-  if (pts.length < 2) return <svg width={w} height={h} aria-hidden="true" />;
-  const lo = Math.min(...pts), hi = Math.max(...pts);
+/* The standings' "Last 7 days": one small candle a day (12 Nov, Isaac: candles, not lines), from the same
+   price history as the pet's own chart. A quiet day is a flat bar at the last price. */
+function Spark({ pts, now, w = 120, h = 34 }: { pts: Array<{ at: number; p: number }>; now: number; w?: number; h?: number }) {
+  const DAY = 86_400_000, from = Math.floor((now - 6 * DAY) / DAY) * DAY;
+  const cs = pts.length ? candles([...pts.map((x) => ({ at: x.at, p: x.p, v: 0 })), { at: now, p: pts[pts.length - 1].p, v: 0 }], DAY, from, now + 1) : [];
+  if (!cs.length) return <svg width={w} height={h} aria-hidden="true" />;
+  const lo = Math.min(...cs.map((c) => c.l)), hi = Math.max(...cs.map((c) => c.h));
   const Y = (v: number) => 3 + (h - 6) * (1 - (v - lo) / Math.max(hi - lo, 1e-6));
-  const up = pts[pts.length - 1] >= pts[0];
-  return <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true"><polyline points={pts.map((v, i) => `${((i * w) / (pts.length - 1)).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")} fill="none" stroke={up ? "#2ebd85" : "#f6465d"} strokeWidth={1.8} /></svg>;
+  const step = w / cs.length, bw = Math.max(3, step * 0.55);
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      {cs.map((c, i) => {
+        const x = step * i + step / 2, col = c.c >= c.o ? "#2ebd85" : "#f6465d", top = Y(Math.max(c.o, c.c)), body = Math.max(1.5, Y(Math.min(c.o, c.c)) - top);
+        return <g key={c.t}><line x1={x} x2={x} y1={Y(c.h)} y2={Y(c.l)} stroke={col} strokeWidth={1} /><rect x={x - bw / 2} y={top} width={bw} height={body} fill={col} rx={0.5} /></g>;
+      })}
+    </svg>
+  );
 }
 
 function Ladder({ m, o }: { m: Market; o: number }) {
@@ -230,7 +241,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
   const before = [...hist].reverse().find((h) => h.at <= weekAgo) ?? hist[0]; // the price a week ago
   const base = (i: number) => before?.p[i] ?? 1 / m.outcomes.length;
   const start = (i: number) => hist[0]?.p[i] ?? 1 / m.outcomes.length;
-  const list = m.outcomes.map((id, i) => ({ id, i, p: pets[id], now: m.prices[i] / 1e6, week: (m.prices[i] / 1e6 - base(i)) * 100, season: start(i) ? ((m.prices[i] / 1e6 - start(i)) / start(i)) * 100 : 0, st: byId.get(id), spark: [...(before && before.at < weekAgo ? [before] : []), ...hist.filter((h) => h.at >= weekAgo)].map((h) => h.p[i]) }))
+  const list = m.outcomes.map((id, i) => ({ id, i, p: pets[id], now: m.prices[i] / 1e6, week: (m.prices[i] / 1e6 - base(i)) * 100, season: start(i) ? ((m.prices[i] / 1e6 - start(i)) / start(i)) * 100 : 0, st: byId.get(id), spark: [...(before && before.at < weekAgo ? [before] : []), ...hist.filter((h) => h.at >= weekAgo)].map((h) => ({ at: h.at, p: h.p[i] })) }))
     .sort((a, b) => b.now - a.now);
   const shown = tab === "up" ? list.filter((r) => r.week > 0).sort((a, b) => b.week - a.week) : tab === "down" ? list.filter((r) => r.week < 0).sort((a, b) => a.week - b.week) : list;
   const s = info?.season;
@@ -259,7 +270,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
             <span className="kt-spet">{r.p && <img src={r.p.art} alt="" width={34} height={34} />}<span><b><PetLink id={r.id} pets={pets} m={m} /></b><em>{sym(r.p, r.id, seasonOf(m))} · level {r.p?.level ?? "?"} · {r.p ? `${brainOf(r.p.level).tier} brain` : ""}{r.p?.personality ? ` · ${r.p.personality.toLowerCase()}` : ""}</em></span></span>
             <b className="kt-mono">{r.now.toFixed(3)}</b>
             <span className={`kt-mono ${Math.abs(r.season) < 0.05 ? "" : r.season > 0 ? "is-up" : "is-dn"}`}>{Math.abs(r.season) < 0.05 ? "0.0" : `${r.season > 0 ? "+" : ""}${r.season.toFixed(1)}`}%</span>
-            <span className="kt-spark"><Spark pts={r.spark} /></span>
+            <span className="kt-spark"><Spark pts={r.spark} now={Date.now()} /></span>
             <span className="kt-mono">{r.st?.points ?? 0}</span>
             <span className="kt-mono kt-sund">{r.st?.titles ? `${r.st.titles} title${r.st.titles > 1 ? "s" : ""}` : r.st?.played ? `played ${r.st.played}` : "–"}</span>
             <span className="kt-sbtns">{tradable(m) && <><button type="button" className="kt-mbuy" aria-label={`Buy ${r.p?.name ?? r.id}`} onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Buy</button><button type="button" className="kt-msell" aria-label={`Sell ${r.p?.name ?? r.id}`} onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Sell</button></>}</span>

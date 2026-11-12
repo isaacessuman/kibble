@@ -59,8 +59,9 @@ export default async function Rob() {
           <h2 id="rb-keys-h">What Kibble&apos;s AI can sign</h2>
           <p className="rb-muted">
             Read from chain just now: the keys on <code>{BRAIN}</code> that the server uses for <code>{PETS}</code>. A function-call key can call only the
-            methods listed, on that one contract, and can never send NEAR. None of these methods pays a wallet. Two move money inside the contract. <code>charge_inference</code> takes the fixed price of one thought from a pet&apos;s bowl to Kibble&apos;s treasury, and only with a fresh reply signed by the enclave. The other,
-            <code>award</code>, puts a tournament prize of at most 0.05 NEAR into the bowl of the pet that won that week&apos;s market, once.
+            methods listed, on that one contract, and can never send NEAR. None of these methods pays a wallet. Three move money inside the contract. <code>charge_inference</code> takes the fixed price of one thought from a pet&apos;s bowl to Kibble&apos;s treasury, and only with a fresh reply signed by the enclave.{" "}
+            <code>award</code> puts a tournament prize of at most 0.05 NEAR into the bowl of the pet that won that week&apos;s market, once.{" "}
+            <code>run_order</code> moves NEAR only between a pet&apos;s own bowl and its own savings jar, under rules its owner signed.
           </p>
           {onPets.length ? (
             <ul className="rb-keylist">

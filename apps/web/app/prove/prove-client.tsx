@@ -224,7 +224,7 @@ function PetProof({ pets, initialId, onPet }: { pets: PickPet[]; initialId: stri
           <span>{result ? (allIn ? verdict : "checking") : "not checked yet"}</span>
         </div>
       </div>
-      <p className="sr-only" aria-live="polite">{allIn ? `${result?.pet.name}: ${passed} of ${checks.length} links hold. ${verdict}.` : busy ? "Checking" : ""}</p>
+      <p className="sr-only" aria-live="polite">{allIn ? `${result?.pet.name}: ${passed} of ${checks.length} links hold${passed === checks.length ? "" : `; ${verdict}`}.` : busy ? "Checking" : ""}</p>
 
       {result && (
         <>

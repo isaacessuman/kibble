@@ -182,6 +182,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/nav/guide.webp" },
     { label: "Prover", href: "/prove", desc: "Check a pet's prompt, diary and signature yourself", img: "/nav/prover.webp" },
     { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/nav/judges.webp" },
+    { label: "Ways to earn", href: "/money", desc: "Every way to earn, safest first, and an estimator", img: "/nav/earn.webp" },
     { label: "Stats", href: "/stats", desc: "Pets, thoughts, treasuries and top pets, from the chain", img: "/nav/stats.webp" },
     { label: "Hire a pet", href: "/hire", desc: "The API: agents and apps pay a pet to do an errand", img: "/nav/hire.webp" },
     { label: "Rob Pudding", href: "/rob", desc: "Try to talk a pet out of its money, and watch NEAR refuse", img: "/nav/rob.webp" },

@@ -1,0 +1,50 @@
+/* Ways to earn (/money, 12 Nov): site tokens only (app/tokens.css), so it follows the site's light and dark. */
+.mn { display: grid; gap: 40px; padding-bottom: 72px; }
+.mn-h2 { font-family: var(--font-display); font-size: clamp(24px, 3vw, 32px); font-weight: 700; margin: 0 0 16px; text-wrap: balance; }
+.mn-eyebrow { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+.mn-fine { font-size: 13px; line-height: 1.5; color: var(--ink-soft); margin: 0; }
+.is-down { color: var(--coral); }
+
+.mn-lands { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+.mn-lands div { display: grid; gap: 6px; background: var(--cream-100); border-radius: var(--radius-md); padding: 18px 20px; box-shadow: var(--shadow-card); }
+.mn-lands b { font-size: 17px; }
+.mn-lands span { font-size: 15px; line-height: 1.5; color: var(--ink-soft); }
+
+.mn-est { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+@media (min-width: 980px) { .mn-est { grid-template-columns: minmax(0, 1fr) 360px; } .mn-est__out { position: sticky; top: 96px; } }
+.mn-est__knobs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.mn-group { margin: 0; border: 0; background: var(--cream-100); border-radius: var(--radius-md); padding: 16px 18px 12px; box-shadow: var(--shadow-card); display: grid; gap: 12px; min-width: 0; }
+.mn-group legend { float: left; width: 100%; padding: 0; margin-bottom: 4px; font-size: 16px; }
+.mn-group legend span { font-size: 13px; color: var(--ink-soft); font-weight: 600; }
+.mn-knob { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "l v" "r r"; gap: 4px 10px; align-items: baseline; }
+.mn-knob__label { grid-area: l; font-size: 14px; font-weight: 700; }
+.mn-knob__label small { display: block; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.mn-knob__val { grid-area: v; font-family: var(--font-mono); font-size: 14px; font-weight: 700; }
+.mn-knob input { grid-area: r; width: 100%; accent-color: var(--kibble); margin: 2px 0 0; }
+
+.mn-est__out { display: grid; gap: 10px; background: var(--ink); color: var(--cream-000); border-radius: var(--radius-lg); padding: 22px 24px; }
+.mn-est__out .mn-eyebrow, .mn-est__out .mn-fine, .mn-week { color: color-mix(in srgb, var(--cream-000) 72%, transparent); }
+.mn-total { font-family: var(--font-display); font-size: clamp(26px, 4vw, 34px); line-height: 1.1; font-weight: 700; }
+.mn-total.is-down, .mn-est__out .is-down { color: var(--coral-soft); }
+.mn-week { font-size: 14px; }
+.mn-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0; }
+.mn-split div { background: color-mix(in srgb, var(--cream-000) 10%, transparent); border-radius: var(--radius-sm); padding: 10px 12px; }
+.mn-split dt { font-size: 12px; font-weight: 700; opacity: .8; }
+.mn-split dd { margin: 2px 0 0; font-family: var(--font-mono); font-size: 13px; font-weight: 700; }
+.mn-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.mn-lines li { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid color-mix(in srgb, var(--cream-000) 16%, transparent); padding-top: 6px; }
+.mn-lines b { font-family: var(--font-mono); font-size: 13px; white-space: nowrap; }
+
+.mn-ways { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.mn-way { display: flex; gap: 14px; background: var(--cream-100); border-radius: var(--radius-md); padding: 16px 18px; box-shadow: var(--shadow-card); }
+.mn-way__n { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--cream-200); font-weight: 800; font-size: 14px; }
+.mn-way__body { display: grid; gap: 6px; min-width: 0; }
+.mn-way__name { font-weight: 800; font-size: 17px; color: var(--ink); }
+.mn-way p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink-soft); }
+.mn-way__tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.mn-tag { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: var(--radius-pill); background: var(--cream-200); color: var(--ink); }
+.mn-tag--safe { background: var(--mint-soft); color: var(--mint); }
+.mn-tag--risk { background: var(--coral-soft); color: var(--coral); }
+.mn-tag--bowl { background: var(--gold-soft); color: var(--ink); }
+
+.mn-not ul { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; line-height: 1.5; }

@@ -19,7 +19,7 @@ const MIN = Number(rule("minDeposit").value);
 const MIN_TXT = num("minDeposit");
 const PERF = rule("perfFee").value;
 /** The odds contract's source at the commit deployed (odds upgrade 20), so each link keeps pointing at its line. */
-const SRC = "https://github.com/isaacessuman/kibble/blob/45774db3533aa1feb813be3f5f00a539b00f2cd3/contracts/odds/src/";
+const SRC = "https://github.com/isaacessuman/kibble/blob/be247d7157647898b3db6592521bb8b277a1c6d6/contracts/odds/src/";
 type Pool = { total_shares: string; value: string; value_low: string; value_high: string; free: string; reserved: string; max_loss_open: string; open_markets: number };
 type Backer = { shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
 type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; withdrawGross?: string | null; unlock?: { deposit_at: string; withdraw_at: string } | null; houseShare?: number | null; exposure?: Exposure[] | null };
@@ -219,6 +219,7 @@ export function EarnClient() {
           <span className="bk-eyebrow">Kibble Odds · Earn</span>
           <h1 id="bk-h">Back the pool: share its fees and its losses</h1>
           <p>Deposit NEAR into KLP, the pool that pays every market&apos;s winners. You get KLP shares: they gain when the house comes out ahead on a market and from the backers&apos; half of the house&apos;s fees, and they lose when it comes out behind.</p>
+          <p className="bk-more">Backing the pool is one of fourteen ways to earn in Kibble. <a href="/money">See them all, safest first</a>.</p>
           <div className="bk-band__chips">
             <div><span>Pool value</span><b>{pool ? `${fmt(pool.value, 2)} NEAR` : "–"}</b></div>
             <div><span>Free to withdraw today</span><b>{pool ? `${fmt(pool.free, 2)} NEAR` : "–"}</b></div>
@@ -297,12 +298,12 @@ export function EarnClient() {
       <section className="bk-risks" id="bk-risks" aria-labelledby="bk-risks-h">
         <h2 id="bk-risks-h" className="bk-h2">Six things to know</h2>
         <ul className="bk-five">
-          <li><b>You can lose most of your deposit.</b> If markets end against the house, the pool pays their winners: up to the part set aside, {pool ? `${setAsidePct.toFixed(0)}% of the pool today` : "most of the pool when it's busy"}, and more as new markets open.<a href={`${SRC}lib.rs#L2528`} target="_blank" rel="noreferrer" aria-label="From the contract: the payout cap (opens GitHub)">from the contract</a></li>
+          <li><b>You can lose most of your deposit.</b> If markets end against the house, the pool pays their winners: up to the part set aside, {pool ? `${setAsidePct.toFixed(0)}% of the pool today` : "most of the pool when it's busy"}, and more as new markets open.<a href={`${SRC}lib.rs#L2629`} target="_blank" rel="noreferrer" aria-label="From the contract: the payout cap (opens GitHub)">from the contract</a></li>
           <li><b>Withdrawing at once returns less.</b> The deposit box shows how much before you sign. While markets are open, shares are bought at the pool&apos;s best case and sold at its worst, so nobody can jump in ahead of a known win or out ahead of a known loss.<a href={`${SRC}pool.rs#L287`} target="_blank" rel="noreferrer" aria-label="From the contract: the best and worst case pricing (opens GitHub)">from the contract</a></li>
           <li><b>Withdrawals wait an hour after you deposit.</b> Any top-up restarts the hour, both ways wait ten minutes after your own trade, and withdrawals come only from the free part of the pool.<a href={`${SRC}pool.rs#L32`} target="_blank" rel="noreferrer" aria-label="From the contract: the one-hour lock (opens GitHub)">from the contract</a></li>
           <li><b>Kibble keeps {PERF} of any gain when you withdraw.</b> Nothing on a loss, and the amount shown to withdraw already has it off. The house&apos;s own stake pays none.<a href={`${SRC}pool.rs#L457`} target="_blank" rel="noreferrer" aria-label="From the contract: the fee on gains (opens GitHub)">from the contract</a></li>
           <li><b>The pool pays for new markets&apos; storage when Kibble&apos;s treasury can&apos;t.</b> About 0.06 NEAR for each market opened, up to 30 markets a day. It comes off the pool&apos;s value whether the markets win or lose, and it is not paid back.</li>
-          <li><b>kibble.near runs it.</b> It can pause a market, rule on a disputed result, change the odds brain and the enclave keys (each change waits a day), and upgrade the contract, which could change any rule. Pets never move your money.<a href={`${SRC}lib.rs#L2252`} target="_blank" rel="noreferrer" aria-label="From the contract: the admin's powers (opens GitHub)">from the contract</a></li>
+          <li><b>kibble.near runs it.</b> It can pause a market, rule on a disputed result, change the odds brain and the enclave keys (each change waits a day), and upgrade the contract, which could change any rule. Pets never move your money.<a href={`${SRC}lib.rs#L2350`} target="_blank" rel="noreferrer" aria-label="From the contract: the admin's powers (opens GitHub)">from the contract</a></li>
         </ul>
         <div className="bk-faq">
           <details><summary>Where does my money go?</summary><p>Into the pool held by odds.kibble.near. When a market opens it sets aside its worst case from the pool; the rest stays free. Traders&apos; money in a market is held apart from the pool until the market ends.</p></details>

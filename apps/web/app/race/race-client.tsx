@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { Badge, Button, PetSprite, Strip, PageHero } from "@/components/kibble";
 import { renderFor, type Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
-import { cachedToken, guestOwnerToken } from "@/lib/chat-auth";
+import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
+import { useWallet } from "@/lib/wallet";
 
 type Result = { human: { answer: string; correct: boolean; ms: number }; pet: { answer: string; correct: boolean; ms: number }; winner: "you" | "pet" | "nobody"; xp: number };
 
@@ -23,15 +24,35 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
   const [error, setError] = useState<string | null>(null);
   const started = useRef(0);
 
-  // the racer: this browser's guest pet
+  // the racer: this browser's guest pet, or (12 Nov) any pet of the connected wallet, picked from a list
+  const wallet = useWallet();
+  const [mine, setMine] = useState<Pet[]>([]);
   useEffect(() => markSeen("race"), []);
   useEffect(() => {
     const s = loadSession();
-    if (!s) return;
-    setPetId(s.petId);
-    fetch(`/api/pets/of?account=${encodeURIComponent(s.accountId)}`).then((r) => r.json()).then((d: { pets?: Pet[] }) => setPet(d.pets?.find((p) => p.id === s.petId) ?? null)).catch(() => undefined);
-    fetch(`/api/race?pet=${encodeURIComponent(s.petId)}`).then((r) => r.json()).then((d: { done?: Result | null }) => { if (d.done) { setResult(d.done); setPhase("already"); } }).catch(() => undefined);
-  }, []);
+    const guest = s ? fetch(`/api/pets/of?account=${encodeURIComponent(s.accountId)}`).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets?.filter((p) => p.id === s.petId) ?? []).catch(() => [] as Pet[]) : Promise.resolve([] as Pet[]);
+    const owned = wallet.account ? fetch(`/api/pets/of?account=${encodeURIComponent(wallet.account)}`).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets ?? []).catch(() => [] as Pet[]) : Promise.resolve([] as Pet[]);
+    Promise.all([guest, owned]).then(([g, w]) => {
+      const all = [...g, ...w.filter((p) => !g.some((x) => x.id === p.id))];
+      setMine(all);
+      setPetId((id) => (id && all.some((p) => p.id === id) ? id : all[0]?.id ?? s?.petId ?? null));
+    });
+  }, [wallet.account]);
+  useEffect(() => {
+    setPet(mine.find((p) => p.id === petId) ?? null);
+    setResult(null); setPhase("idle");
+    if (!petId) return;
+    fetch(`/api/race?pet=${encodeURIComponent(petId)}`).then((r) => r.json()).then((d: { done?: Result | null }) => { if (d.done) { setResult(d.done); setPhase("already"); } }).catch(() => undefined);
+  }, [petId, mine]);
+  // an owner sign-in for the picked pet: this browser's guest key, else the wallet's one sign-in (no transaction)
+  const tokenFor = async (id: string) => {
+    const c = cachedToken(id);
+    if (c?.kind === "owner") return c.token;
+    const g = await guestOwnerToken(id).catch(() => null);
+    if (g) return g;
+    if (wallet.account) return walletOwnerToken(wallet.account, wallet.signMessage);
+    throw new Error("Connect the wallet that owns this pet");
+  };
 
   useEffect(() => {
     if (phase !== "open") return;
@@ -49,7 +70,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
     if (!petId) return;
     setError(null);
     try {
-      const token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
+      const token = await tokenFor(petId);
       const r = await fetch("/api/race", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, token, start: true }) });
       const d = (await r.json()) as { error?: string; elapsed?: number; riddle?: { text: string; hint: string } };
       if (!r.ok) throw new Error(d.error);
@@ -67,7 +88,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
     setPhase("judging");
     setError(null);
     try {
-      const token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
+      const token = await tokenFor(petId);
       const r = await fetch("/api/race", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, token, answer }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
@@ -102,9 +123,9 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
             <p className="display-md" style={{ margin: 0, fontWeight: 500, lineHeight: 1.2, minHeight: 80 }}>{phase === "idle" ? "The riddle appears when you start the clock." : riddle.text}</p>
             {phase === "idle" && (
               !petId ? (
-                <div className="stack" style={{ gap: 8 }}><span className="body muted">You race the pet adopted in this browser. A pet that lives on a wallet can&apos;t race here yet. Adopt one here, or open Kibble in the browser where you adopted yours.</span><div className="row"><Button href="/adopt">Adopt a pet</Button></div></div>
+                <div className="stack" style={{ gap: 8 }}><span className="body muted">{wallet.account ? `${wallet.account} has no pets yet.` : "Race a pet you own: connect its NEAR wallet, or adopt one here."}</span><div className="row" style={{ gap: 8 }}>{!wallet.account && <Button onClick={() => { void wallet.connect().catch(() => undefined); }}>Connect wallet</Button>}<Button variant={wallet.account ? "primary" : "secondary"} href="/adopt">Adopt a pet</Button></div></div>
               ) : (
-                <div className="row"><Button onClick={start} disabled={!pet || pet.mood === "asleep"}>{pet?.mood === "asleep" ? `${pet.name} is asleep` : "Start the clock"}</Button></div>
+                <div className="row" style={{ gap: 10 }}>{mine.length > 1 && <select className="input" aria-label="Which pet races" value={petId ?? ""} onChange={(e) => setPetId(e.target.value)} style={{ width: "auto" }}>{mine.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}<Button onClick={start} disabled={!pet || pet.mood === "asleep"}>{pet?.mood === "asleep" ? `${pet.name} is asleep` : "Start the clock"}</Button></div>
               )
             )}
             {phase === "open" && (

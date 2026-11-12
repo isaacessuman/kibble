@@ -29,7 +29,8 @@
 .wd-panel h2 { margin: 0 0 6px; font-size: 22px; font-weight: 800; }
 .wd-panel p { margin: 0 0 12px; font-size: 16px; line-height: 1.45; }
 .wd-say { font-style: italic; }
-.wd-fine { font-size: 14px !important; opacity: .7; text-transform: capitalize; }
+.wd-fine { font-size: 14px !important; opacity: .7; }
+.wd-fine--cap { text-transform: capitalize; } /* a pet card's species and mood; not the games' "Riddle 1 of 3" */
 .wd-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .wd-btn { flex: 1 1 auto; text-align: center; background: #e2613f; color: #fff; border: 0; border-radius: 12px; padding: 12px 16px; font: inherit; font-weight: 800; text-decoration: none; cursor: pointer; }
 .wd-btn--2 { background: #eadcc0; color: #33291f; }
@@ -282,3 +283,24 @@
 .wd-pin--race { background: #33291f; width: 28px; height: 28px; font-size: 15px; z-index: 1; }
 /* a narrow phone: what a kart was ("its owner said yes", "left the race") goes under its name, not off the edge */
 @media (max-width: 480px) { .wd-race-table span { white-space: normal; } .wd-race-table small { display: block; } .wd-race-table li { grid-template-columns: 18px 1fr auto 52px; gap: 6px; padding: 5px 8px; } }
+
+/* 12 Nov, from the town walk-through on phones */
+/* a card never runs off the screen: the ways-round card and others scroll inside themselves */
+.wd-panel { max-height: calc(100dvh - max(48px, env(safe-area-inset-top) + env(safe-area-inset-bottom) + 48px)); overflow-y: auto; overscroll-behavior: contain; }
+/* the first tip sits low and small on phones, under the pet rather than over it */
+@media (pointer: coarse) { .wd-toast--tip { bottom: max(232px, calc(env(safe-area-inset-bottom) + 232px)); font-size: 13px; line-height: 1.4; max-width: min(340px, calc(100vw - 32px)); padding: 10px 14px; } }
+/* phone held sideways: the pills drop to the bottom edge between the stick and the jump button, so the kart and
+   the pet stay clear; the story card gets smaller */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .wd-prompt, .wd--live .wd-prompt { bottom: max(14px, calc(env(safe-area-inset-bottom) + 14px)); }
+  .wd-way, .wd--live .wd-way { bottom: max(66px, calc(env(safe-area-inset-bottom) + 66px)); }
+  .wd-toast, .wd-toast--tip { bottom: max(112px, calc(env(safe-area-inset-bottom) + 112px)); }
+  .wd-goal { max-width: min(260px, 34vw); padding: 6px 10px; font-size: 13px; }
+  .wd-goal small { font-size: 11px; }
+  .wd-goal-note { font-size: 12px; }
+}
+/* the big map (12 Nov): the harbour's many doors were piling up over the island names, so the door pins are
+   smaller and let the map show through until a finger or the mouse finds them */
+.wd-pin--door { width: 20px; height: 20px; font-size: 11px; background: rgba(255,248,234,.78); }
+.wd-pin--door:hover, .wd-pin--door:focus-visible { transform: translate(-50%, -50%) scale(1.35); }
+@media (max-width: 700px) { .wd-pin { width: 22px; height: 22px; font-size: 12px; } .wd-pin--door { width: 16px; height: 16px; font-size: 9px; } .wd-pin--race { width: 24px; height: 24px; } }

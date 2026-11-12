@@ -87,7 +87,7 @@ export type WorldApi = {
   /** The ferry: where a boat from this dock can sail, and setting off with the player aboard. */
   destinations: (dockId: string) => Array<{ id: string; name: string }>; sail: (fromId: string, toId: string) => boolean;
   /** The seaplane: take off from this pier (flying it yourself, or to a pier on its own), steer to a pier mid-air or take back the stick, land at the nearest. */
-  fly: (dockId: string, toId: string | null) => boolean; flyTo: (dockId: string | null) => void; land: () => void; airports: () => Array<{ id: string; name: string }>; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
+  fly: (dockId: string, toId: string | null) => boolean; flyTo: (dockId: string | null) => void; land: () => boolean; airports: () => Array<{ id: string; name: string }>; callPet: (p: WorldPet, x: number, z: number) => void; mapImage: () => HTMLCanvasElement;
   stats: () => { fps: number; calls: number; tris: number; tier: number; /** drawn the phone's way: one level, straight to the screen */ phone: boolean; /** the rung of the quality ladder (0 best), the picture's pixel ratio, and what a frame costs in ms */ rung: number; ratio: number; cost: number; x: number; z: number; y: number; flying: boolean; sailing: boolean; driving: boolean; /** in a race on Kartwheel Cay */ racing: boolean; heading: number; moving: boolean };
   view: () => { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number };
   resume: (s: { x: number; z: number; heading: number; yaw: number; pitch: number; dist: number }) => void;
@@ -433,7 +433,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const meModel = await loadModel(ownModel(opts.me.species)); opts.onProgress(0.88);
   const meP = { ...opts.me, species: species(opts.me.species) };
   dress(meModel, meP, !phone);
-  const me = makeBody(wearing(meModel, meP, 1.9, true, !phone), SPAWN.x, SPAWN.z); me.heading = Math.PI; me.root.rotation.order = "YXZ";
+  const me = makeBody(wearing(meModel, meP, 1.9, true, !phone), SPAWN.x, SPAWN.z); me.root.rotation.order = "YXZ";
+  me.heading = Math.atan2(SPAWN.x - FOUNTAIN.x, SPAWN.z - FOUNTAIN.z) + Math.PI / 2; // side-on to the fountain, along the lawn: the first W no longer walks into it (12 Nov), and the camera behind stays out of the basin
 
   type Npc = Body & { pet: WorldPet; home: { x: number; z: number }; tx: number; tz: number; wait: number; moving: boolean; asleep: boolean };
   const npcs: Npc[] = [];
@@ -754,7 +755,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
   const keys = new Set<string>();
   const joy = { x: 0, y: 0 };
   let sprint = false, wantJump = false;
-  const cam = { yaw: 0, pitch: 0.34, dist: 10.5, actual: 10.5, lastDrag: -10, tx: me.x, ty: me.y + 1.5, tz: me.z };
+  const cam = { yaw: me.heading + Math.PI, pitch: 0.34, dist: 10.5, actual: 10.5, lastDrag: -10, tx: me.x, ty: me.y + 1.5, tz: me.z };
   let drag: { id: number; x: number; y: number } | null = null;
   const typing = () => { const a = document.activeElement; return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement; };
   const onKey = (e: KeyboardEvent) => {
@@ -963,8 +964,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     for (const k of run.karts.values()) lendKart(k, false);
     lendKart(run.mine, false); kartsOn = run.kartsWere; run = null; raceDrift = false;
     circuit.setLights(0, false); circuit.setPuddles([]); circuit.setYarn([], 0); circuit.setBubbles([], 0);
-    me.x = PADDOCK.x + across; me.z = PADDOCK.z + 3.4; me.y = heightAt(me.x, me.z); me.heading = Math.PI; me.root.rotation.x = me.root.rotation.z = 0; vx = vz = vy = speedNow = leanNow = 0; grounded = true; keys.clear();
-    cam.yaw = 0; cam.pitch = 0.3; cam.dist = 8; cam.tx = me.x; cam.tz = me.z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
+    me.x = PADDOCK.x + across; me.z = PADDOCK.z + 3.4; me.y = heightAt(me.x, me.z); me.heading = 0; /* facing the open paddock, not the back of the grandstand */ me.root.rotation.x = me.root.rotation.z = 0; vx = vz = vy = speedNow = leanNow = 0; grounded = true; keys.clear();
+    cam.yaw = me.heading + Math.PI; cam.pitch = 0.3; cam.dist = 8; cam.tx = me.x; cam.tz = me.z; cam.ty = me.y + 1.5; cam.actual = cam.dist; cam.lastDrag = clock;
     calmFrom = clock + 3; updatePrompt(); stream();
   };
   const bubbleAt: Array<{ x: number; y: number; z: number }> = [], pudAt: Array<{ x: number; z: number }> = [], yarnAt: Array<{ x: number; z: number }> = [], SIDES = [-1, 1];
@@ -1792,7 +1793,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: Opts): Promis
     sail: (fromId, toId) => { const ok = sail(fromId, toId); if (ok) updatePrompt(); return ok; },
     fly: (dockId, toId) => { const ok = fly(dockId, toId); if (ok) updatePrompt(); return ok; },
     flyTo: (dockId) => { if (flight?.stage !== "air") return; const h = dockId ? HANGARS.find((x) => x.dock.id === dockId) : null; if (setAuto(flight.plane.f, h ? landingAt(h, flight.plane) : null)) updatePrompt(); },
-    land: () => { if (flight?.stage !== "air") return; const f = flight.plane.f; if (setAuto(f, landingAt(nearestHangar(f.x, f.z), flight.plane))) updatePrompt(); },
+    land: () => { if (flight?.stage !== "air") return false; const f = flight.plane.f; const ok = setAuto(f, landingAt(nearestHangar(f.x, f.z), flight.plane)); if (ok) updatePrompt(); return ok; }, // false on the take-off run: the page says so
     airports: () => HANGARS.map((h) => ({ id: h.dock.id, name: h.dock.name })),
     addPlayer: (p) => {
       if (remotes.has(p.id) || loadingRemote.has(p.id) || (!staged(p.id) && ([...remotes.keys(), ...loadingRemote.keys()].filter((k) => !staged(k)).length >= MAX_REMOTE || p.pet.id === opts.me.id))) return;

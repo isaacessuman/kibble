@@ -604,6 +604,14 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   // a buy that would pay less than it costs even if the pick wins is refused, with the largest that can profit
   const maxWin = useMemo(() => maxProfitableBuy(m, i, fresh, firstTrade), [m, i, fresh, firstTrade]);
   const losing = side === "buy" && amount >= minBuy && pv.pays <= amount;
+  // 12 Nov: a buy can lose for the opposite reason too: too small, when the one-off storage is a large part of it.
+  // Then the smallest buy that can profit is shown, not "the market isn't deep enough"
+  const minWin = useMemo(() => {
+    if (!losing || !(maxWin > amount)) return 0;
+    let lo = amount, hi = maxWin;
+    for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (preview(m, i, "buy", mid, holding, fresh, firstTrade).pays > mid) hi = mid; else lo = mid; }
+    return Math.ceil(hi * 1000) / 1000;
+  }, [losing, maxWin, amount, m, i, holding, fresh, firstTrade]);
   const closed = !tradable(m);
   const slip = useSlippage();
   const before = m.prices[i] / 1e6;
@@ -678,7 +686,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {m.paused_until && m.open && <div className="ko-note">Trading is paused until {new Date(ms(m.paused_until)).toISOString().slice(11, 16)} UTC {pauseWhy(m)}.</div>}
       {side === "sell" && holding <= 0 && <div className="ko-note">You don’t hold any {name} shares here yet. Buy some first; you can sell them back any time before it closes.</div>}
       {side === "buy" && amount >= minBuy && storageDue(m.id, fresh, firstTrade) > 0 && <div className="ko-note">Includes {nearFmt(storageDue(m.id, fresh, firstTrade), 3)} NEAR one-off storage for {firstTrade ? "your account and " : ""}this position. It pays for the chain records and isn’t refunded, even if the market is voided.</div>}
-      {losing && <div className="ko-note is-warn" role="alert">This buy pays {nearFmt(pv.pays)} NEAR if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} wins`}: less than the {nearFmt(amount)} NEAR it costs. The market isn&rsquo;t deep enough for a buy this big: each extra NEAR now buys shares at nearly 1 NEAR each. {maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less.` : "No buy here can profit right now."}</div>}
+      {losing && <div className="ko-note is-warn" role="alert">This buy pays {nearFmt(pv.pays)} NEAR if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} wins`}: less than the {nearFmt(amount)} NEAR it costs. {minWin > 0 ? <>On a buy this small the one-off storage takes too big a share. From about {nearFmt(minWin, 3)} NEAR (up to {nearFmt(maxWin)} NEAR) it can profit.</> : <>The market isn&rsquo;t deep enough for a buy this big: each extra NEAR now buys shares at nearly 1 NEAR each. {maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less.` : "No buy here can profit right now."}</>}</div>}
       {side === "buy" && amount > 0 && amount < minBuy && <div className="ko-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{minBuy > 0.01 ? " (it includes the one-off storage)" : ""}.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
       {closed && !(pay === "chain" && side === "buy" && dry && dryOk) ? <div className="ko-note">{m.guardian_paused ? "The admin (kibble.near) has paused this market while its result is reviewed. No more trading: the admin settles it, or voids it and refunds everyone." : m.paused_until && ms(m.paused_until) > Date.now() && Date.now() < ms(m.close_at) ? `Trading resumes when the pause ends (${pauseWhy(m)}).` : `This market has closed${m.status === "open" ? "; the result is on its way." : "."}`}</div>

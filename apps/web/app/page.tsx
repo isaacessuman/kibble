@@ -155,6 +155,7 @@ export default async function Landing() {
             </div>
           ))}
         </div>
+        <p className="kb-trail__more small muted" style={{ textAlign: "center", margin: "8px 0 0" }}>There are fourteen ways to earn in Kibble. <a href="/money">See them all, safest first</a>, with an estimator.</p>
       </section>
 
       <section id="meet" className="kb-play kb-play--bleed" aria-labelledby="species-title">
@@ -224,7 +225,6 @@ export default async function Landing() {
               ))}
             </div>
           </div>
-          <div style={{ alignSelf: "center" }}><Button size="lg" href="/town">Walk Kibble Town</Button></div>
         </section>
       )}
 

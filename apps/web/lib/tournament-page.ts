@@ -89,6 +89,9 @@ export async function tournamentView(asked?: string, now = Date.now()): Promise<
   const seeded = seating === "seeded" || seating === "fixed";
 
   const rounds = board(seats, played.map((m) => m.winner));
+  // before the seats are drawn, a later round's waiting pet is only an artefact of the listed order: shown as
+  // "still to play", not by name (12 Nov: the lowest seed read as already in the semi-final)
+  if (seating === "draw-pending") for (const r of rounds.slice(1)) r.bye = null;
   const chainBracket = market ? await upgrade10(market.id).then((u) => u?.market?.bracket ?? null, () => null) : null;
   const committed = chainBracket?.bracket.winners.length ?? 0;
   const txs = new Map<number, string>();
