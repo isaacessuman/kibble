@@ -99,7 +99,7 @@ so a rerun (about 400 signed calls) would give exact counts.
   difference show. Opening odds for duel markets (`lib/opening-odds.ts`, from `content/duel-odds.json`)
   should be set near even for judged duels.
 
-## Steps (Isaac, auto mode off)
+## Steps (Isaac, with the admin key)
 
 1. Deploy (no init call), the reproducible wasm:
 
@@ -107,7 +107,7 @@ so a rerun (about 400 signed calls) would give exact counts.
 near contract deploy arena.kibble.near use-file target/near/kibble_arena/kibble_arena.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
-2. The brain's arena key with the new method. Claude generates the key and writes it to `.env` and Netlify
+2. The brain's arena key with the new method. A new key is generated locally and stored in `.env` and Netlify
    (the current one moves to `BRAIN_ARENA_KEY_PREV`); Isaac adds the public key:
 
 ```bash

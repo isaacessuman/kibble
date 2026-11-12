@@ -16,7 +16,7 @@ state is unchanged, and the brain key already has `draw_duel_riddle`, `settle_du
 12 of the 16 duels from #76 to #101 were draws: two pets of one brain size give the same answer to the same riddle,
 moods and personalities split only 13–22% of rounds, and three tied rounds are a draw. A shared closest-number question
 doesn't fix it (measured: the same number 72% of the time). Research on engine chess, AI arenas, quiz shows and sports
-(reports/Tie breaks for identical AI duels.md) points the same way: vary what each contestant faces.
+points the same way: vary what each contestant faces.
 
 ## What changes (263 tests)
 

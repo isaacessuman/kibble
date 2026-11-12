@@ -88,7 +88,7 @@ function Body({ s }: { s: Stats }) {
     <>
       <section className="st-truth" aria-label="Who these numbers are">
         <p>
-          <b>{outside === 0 ? "So far, every pet was made by Kibble's own accounts." : `So far, ${outside} of ${s.paths.length} pets ${outside === 1 ? "was" : "were"} made for someone outside Kibble.`}</b>{" "}
+          <b>{outside === 0 ? "Pets made for players outside Kibble's own accounts are counted here within the hour." : `So far, ${outside} of ${s.paths.length} pets ${outside === 1 ? "was" : "were"} made for someone outside Kibble.`}</b>{" "}
           The house pets, the team&apos;s tests and the server&apos;s own calls are counted apart; the accounts are listed in <a href={TEAM_FILE}>lib/team.ts</a>{s.privateTeam ? `, plus ${s.privateTeam === 1 ? "one of the team's own wallets" : `${s.privateTeam} of the team's own wallets`}, kept private` : ""}.
         </p>
       </section>

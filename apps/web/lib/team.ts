@@ -1,5 +1,5 @@
 /* Kibble's own accounts: the team, the house pets' owner, the server's signers, the contracts, and the
-   guest accounts the team made to test with. The Stats page counts activity by these apart from everyone
+   guest accounts Kibble made to test with. The Stats page counts activity by these apart from everyone
    else's, so "outside Kibble" means people who are not us. Public on purpose: if a name here is wrong,
    the page is wrong, and anyone can see it. Add a test account here the day it is made.
    The team's personal wallets are kept out of the repository: they are listed, comma-separated, in the
@@ -19,7 +19,7 @@ const LISTED = [
   "odds.kibble.near",
   "market.kibble.near",
   "lottery.kibble.near",
-  // guest accounts the team made to test with (Oct–Nov 2026)
+  // test accounts Kibble made (Oct–Nov 2026)
   "pickle.players.kibble.near",
   "maame.players.kibble.near",
   "isaac.players.kibble.near",

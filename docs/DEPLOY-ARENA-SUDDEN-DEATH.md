@@ -75,7 +75,7 @@ app vitest 192 (`lib/duel-rule.test.ts` sudden death against the contract's vect
 `lib/arena-signed.test.ts`: round 2 decides, three ties and both-wrong draws, a run cut off at round 2
 resumes there).
 
-## Steps (Isaac, auto mode off)
+## Steps (Isaac, with the admin key)
 
 0. Rebuild and compare (anyone can):
 

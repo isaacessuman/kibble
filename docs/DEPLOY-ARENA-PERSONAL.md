@@ -74,7 +74,7 @@ a personal duel where both miss round 1 and round 2 comes from the easier pool).
 the live duels (89 checks) and checks rule-4 duels too (each answer asked as the recorded personality, the
 path's pool and pick).
 
-## Steps (Isaac, auto mode off)
+## Steps (Isaac, with the admin key)
 
 0. Rebuild and compare (anyone can):
 

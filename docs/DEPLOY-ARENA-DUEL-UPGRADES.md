@@ -95,7 +95,7 @@ growth margin. **Top up the arena with 1 NEAR first.**
 
 Tests: arena 142 (17 for this release and sudden death), app vitest 195.
 
-## Steps (Isaac, auto mode off)
+## Steps (Isaac, with the admin key)
 
 0. Push the branch, then rebuild and compare:
 
@@ -125,7 +125,7 @@ near tokens kibble.near send-near arena.kibble.near '1 NEAR' network-config main
 near contract deploy arena.kibble.near use-file /tmp/kibble-up/target/near/kibble_arena/kibble_arena.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
-4. The brain's arena key gains `auto_accept`. Claude generates the key and writes it to `.env` and
+4. The brain's arena key gains `auto_accept`. A new key is generated locally and stored in `.env` and
    Netlify; the current key becomes `BRAIN_ARENA_KEY_PREV`. Isaac adds the public key:
 
 ```bash

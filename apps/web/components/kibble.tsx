@@ -173,7 +173,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "Odds home", href: "/odds", desc: "The pool, the volume and what's open now", img: "/nav/odds.webp" },
     { label: "Predict", href: "/predict", desc: "Duels, riddles and Sundays to bet on", img: "/nav/predict.webp" },
     { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/nav/trade.webp" },
-    { label: "Earn", href: "/earn", desc: "Back the pool: share its fees, and its losses", img: "/nav/earn.webp" },
+    { label: "Earn", href: "/earn", desc: "Back the pool, or stake NEAR with RHEA", img: "/nav/earn.webp" },
     { label: "Lottery", href: "/odds/lottery", desc: "One pet drawn each Saturday: its tickets share the pot", img: "/nav/lottery.webp" },
     { label: "My positions", href: "/predict?view=mine", desc: "Your shares, fills and claims", img: "/nav/positions.webp" },
     { label: "Rules", href: "/odds/rules", desc: "How markets open, settle and pay", img: "/nav/rules.webp" },

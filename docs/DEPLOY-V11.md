@@ -2,7 +2,7 @@
 
 > **Historical record** of one release, as prepared on its date; any "not deployed" note below was true when written. Don't run these commands today: the contracts have moved on. Current code hashes are in `docs/releases.json`.
 
-The last open item of the 23 Oct audit (`docs/AUDIT-2026-10-22.md`, "Fourth pass"): a Chain Signatures signature an owner asked for through `pocket_sign` before a sale, a link or a shelter adoption could still be broadcast on Base after the pet changed hands. The chain side needs the admin key, which lives only in Isaac's keychain, so the deploy command is his, run with the app's auto mode off. v11 changes storage, so the deploy carries an init call, `migrate_v11`, which runs once.
+The last open item of the 23 Oct audit (`docs/AUDIT-2026-10-22.md`, "Fourth pass"): a Chain Signatures signature an owner asked for through `pocket_sign` before a sale, a link or a shelter adoption could still be broadcast on Base after the pet changed hands. The chain side needs the admin key, which lives only in Isaac's keychain, so the deploy command is his, run by hand. v11 changes storage, so the deploy carries an init call, `migrate_v11`, which runs once.
 
 ## The choice: count Base nonces, keep the address
 
@@ -71,7 +71,7 @@ sha256 bs58 GmtPSXszyt7qTNTQGyxsD6D42d3gFHsk4VzLrpGGvUA
 
 A non-reproducible build can differ across toolchains. If your hash differs, the source is what counts: check `git log -1 -- contracts/pets` is this commit, and record the hash you actually deploy under "Status".
 
-## 2. Deploy with the migration (Isaac, auto mode off)
+## 2. Deploy with the migration (Isaac, with the admin key)
 
 ```bash
 near contract deploy pets.kibble.near use-file target/near/kibble_pets/kibble_pets.wasm with-init-call migrate_v11 json-args '{}' prepaid-gas '50 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send

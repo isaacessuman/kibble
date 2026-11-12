@@ -70,9 +70,9 @@ near contract deploy lottery.kibble.near use-file "target/near/kibble_lottery/ki
 near account add-key brain.kibble.near grant-function-call-access --allowance '1 NEAR' --contract-account-id lottery.kibble.near --function-names 'open_week, draw, pay, withdraw_fees' use-manually-provided-public-key ed25519:HLzuwA7sSW5J7LxVQuNv183bgXbD2e5eiriLox8SHb9Q network-config mainnet sign-with-keychain send
 ```
 
-4. Then Claude: sets BRAIN_LOTTERY_KEY, LOTTERY_CONTRACT and NEXT_PUBLIC_LOTTERY_CONTRACT on Netlify, merges
-   the `lottery` branch (the page, the jobs and the admin box ship), opens this week, records the release in
-   docs/releases.json and apps/web/lib/releases.json, and runs `pnpm verify`.
+4. Then: set BRAIN_LOTTERY_KEY, LOTTERY_CONTRACT and NEXT_PUBLIC_LOTTERY_CONTRACT on Netlify, merge
+   the `lottery` branch (the page, the jobs and the admin box ship), open this week, record the release in
+   docs/releases.json and apps/web/lib/releases.json, and run `pnpm verify`.
 
 Optional: brain.kibble.near holds 0.66 NEAR spendable; the lottery adds a few calls a week (well under 0.01
 NEAR), but the account is low overall.

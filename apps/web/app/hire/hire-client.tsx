@@ -164,7 +164,7 @@ export function HireWorkbench({ site, pets, kinds, firstPet }: { site: string; p
       <section className="hi-roster" aria-labelledby="hi-roster-h">
         <div className="hi-sec-head">
           <h2 id="hi-roster-h" className="hi-h2">The roster</h2>
-          <p className="hi-muted">Every pet can be hired. Its level picks its brain: small below level 5 (Qwen3.8-27B), bigger from 5 and great from 10 (both on Qwen3.6-35B for now). Errands counted since 1 Nov.</p>
+          <p className="hi-muted">Every pet can be hired. Its level picks its brain: small below level 5 (Qwen3.8-27B), bigger from 5 and great from 10 (both on Qwen3.6-35B). Errands counted since 1 Nov.</p>
         </div>
         <ul className="hi-roster__grid">
           {pets.map((p) => (

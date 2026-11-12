@@ -1,5 +1,7 @@
 # kibble-market adversarial review (30 Oct 2026)
 
+AI-assisted review, checked by Isaac.
+
 Scope: `src/lib.rs`, read against `contracts/pets/src/lib.rs` and near-sdk / near-contract-standards 5.29.1.
 `cargo test -p kibble-market`: 24/24 pass. `src/attack_tests.rs` adds 5 tests. At review time they ran only
 on a scratch copy; `mod attack_tests` was added with the fixes below.

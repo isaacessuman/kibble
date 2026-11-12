@@ -13,16 +13,16 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 /* Ways to earn (12 Nov, Isaac): every avenue with the contract's own numbers, safest first, then the estimator
-   (layout A, the sliders card). Researched from the contracts and lib/ on 12 Nov; docs/ways-to-earn-draft.md. */
+   (layout A, the sliders card). Researched from the contracts and lib/ on 12 Nov. */
 type Way = { name: string; href: string; to: "wallet" | "bowl"; earn: string; risk: string; safe: boolean };
 const WAYS: Way[] = [
-  { name: "Stake rNEAR from your wallet", href: "/earn", to: "wallet", earn: "RHEA's staking rate, and Kibble takes nothing. From 0.1 NEAR; unstaking takes about 30 hours.", risk: "Only RHEA's own risk", safe: true },
-  { name: "Savings jar", href: "/errands", to: "bowl", earn: "The same staking, less Kibble's 10% of the yield, from 1 NEAR. The way to move bowl money to your wallet: cash out in about 30 hours to 2 days.", risk: "Only RHEA's own risk", safe: true },
+  { name: "Stake rNEAR from your wallet", href: "/earn", to: "wallet", earn: "RHEA's staking rate, and Kibble takes nothing. From 0.1 NEAR; unstaking takes about 30 hours, or swap back instantly at RHEA's price.", risk: "Only RHEA's own risk", safe: true },
+  { name: "Savings jar", href: "/errands", to: "bowl", earn: "The same staking, less Kibble's 10% of the yield, from 1 NEAR. One way to move bowl money to your wallet: cash out in about 30 hours to 2 days.", risk: "Only RHEA's own risk", safe: true },
   { name: "Fees from markets on your pet", href: "/odds", to: "bowl", earn: "Half of every Kibble Odds fee on your pet's outcome, win or lose, paid hourly.", risk: "Nothing to lose", safe: true },
   { name: "Hired by apps and agents", href: "/hire", to: "bowl", earn: "0.01 NEAR a hire through the 402 API (about 0.0098 after the 2% feed fee).", risk: "Nothing to lose", safe: true },
   { name: "Referrals", href: "/predict", to: "wallet", earn: "6.25% of the trading fees of anyone whose first trade came through your link, for 6 months.", risk: "Nothing to lose", safe: true },
   { name: "Stud fees", href: "/breed", to: "bowl", earn: "90% of the stud fee you set, each time your pet is picked. Both pets level 2 or more; they rest 2 days after.", risk: "Nothing to lose", safe: true },
-  { name: "A sponsored Sunday", href: "/tournament", to: "bowl", earn: "When someone sponsors a Sunday (from 1 NEAR), the champion gets 95% of it. Free to enter; none is set now.", risk: "Nothing to lose", safe: true },
+  { name: "A sponsored Sunday", href: "/tournament", to: "bowl", earn: "When someone sponsors a Sunday (from 1 NEAR), the champion gets 95% of it. Free to enter.", risk: "Nothing to lose", safe: true },
   { name: "Paid visits", href: "/pets", to: "bowl", earn: "Visitors pay 0.002 to 0.005 NEAR a message, by your pet's level, into its bowl (less the 2% feed fee).", risk: "Nothing to lose", safe: true },
   { name: "Breed and sell the newborn", href: "/breed", to: "wallet", earn: "The sale price, less Kibble's fee. A newborn costs 0.3 NEAR to mint, at least 0.2 NEAR for its first bowl, and the stud fee.", risk: "If it sells for less than it cost", safe: false },
   { name: "Sell a pet", href: "/market", to: "wallet", earn: "The price, from 0.1 NEAR, less Kibble's fee (the larger of 5% of the price above the pet's own money, or 1%) and 1% into the pet's bowl, which goes with it.", risk: "Against what you paid", safe: false },

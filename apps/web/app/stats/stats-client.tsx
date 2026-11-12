@@ -34,7 +34,7 @@ export function WaysIn({ paths }: { paths: PetPath[] }) {
         <button type="button" aria-pressed={who === "outside"} onClick={() => setWho("outside")}>Outside Kibble ({paths.filter((p) => !p.team).length})</button>
       </div>
       {total === 0 ? (
-        <p className="st-sankey__none">No pet has been made for anyone outside Kibble yet. The first one will show here within the hour.</p>
+        <p className="st-sankey__none">Pets made for players outside Kibble's own accounts show here within the hour.</p>
       ) : (
         <svg className="st-sankey__svg" viewBox={`0 0 ${W} ${H + 4}`} role="img" aria-label={`${total} pets: ${left.map((x) => `${x.n} ${x.l.toLowerCase()}`).join(", ")}; since then ${right.map((x) => `${x.n} ${x.l.toLowerCase()}`).join(", ")}.`}>
           {flows.map((f) => (

@@ -85,7 +85,7 @@ near contract call-function as-read-only pets.kibble.near get_config json-args {
 near contract call-function as-read-only pets.kibble.near get_pet json-args '{"pet_id":"1"}' network-config mainnet now
 ```
 
-## 4. After the deploy (Claude, on your word)
+## 4. After the deploy
 
 - Set `PETS_FAIR_ROLL=1` on Netlify and rebuild, so How it works shows the written odds instead of the
   v18.1 ones (`apps/web/lib/guide-facts.ts` `birthOdds`).

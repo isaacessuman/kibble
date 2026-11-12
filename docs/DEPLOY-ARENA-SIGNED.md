@@ -58,7 +58,7 @@ is registered, an accept with an L10+ pet is refused while `pet_big` has no sign
 Prompt hashes (`lib/signed-rules.ts`): pet answer `a41fef2a7099524f46f8e50c73d63eacf0aa488a7da34417e56fe3a120270f5d`,
 duel referee (the match referee prompt) `e53f83abb59e83cb0d9c281dc7d32139a3378ced9fa75879ab07d73e649e5493`.
 
-## Steps (Isaac, auto mode off)
+## Steps (Isaac, with the admin key)
 
 1. Top up the arena:
 
@@ -75,7 +75,7 @@ near contract deploy arena.kibble.near use-file target/near/kibble_arena/kibble_
 (build it there first after merging, and check the sha256 above; or deploy this worktree's
 `target/near/kibble_arena/kibble_arena.wasm`).
 
-3. A brain key that may also commit and settle signed duels. Claude generates the key and writes it
+3. A brain key that may also commit and settle signed duels. A new key is generated locally and written
    into `.env` and Netlify (`BRAIN_ARENA_KEY`, nothing printed but the public key); Isaac adds the public key
    to brain.kibble.near as a function-call key for arena.kibble.near, methods `settle_duel, deliver,
    commit_duel_riddle, settle_duel_signed`, allowance 1 NEAR:

@@ -4,7 +4,7 @@
 
 Kibble Odds is the prediction and trading feature: share markets on duels and the Sunday tournament. The research and rules are in `docs/ODDS-RESEARCH.md`, the contract in `contracts/odds`, and the app in `apps/web/app/predict`, `apps/web/app/trade`, `lib/odds.ts` and `lib/odds-ops.ts`. The app is already live and shows "opening soon" until the contract below exists.
 
-Everything here is Isaac's to run, with the app's auto mode off: creating an account and deploying both need the keychain.
+Everything here is Isaac's to run, by hand: creating an account and deploying both need the keychain.
 
 ## What it needs
 
@@ -82,7 +82,7 @@ Expect `pool` at 7 NEAR, nothing reserved, no markets. Then:
   - **The bell:** it runs the duel (sealed riddle, no whispers) and settles the market.
   - **Monday:** it opens the Sunday market.
   - **Pets:** it pays each pet its fee share.
-- **To try it now:** run the hourly check by hand from the admin page, or ask Claude to.
+- **To try it now:** run the hourly check by hand from the admin page.
 
 ## Money, in one place
 

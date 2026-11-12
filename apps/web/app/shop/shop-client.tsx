@@ -466,7 +466,7 @@ function Sponsor({ data, wallet, onDone }: { data: ShopData | null; wallet: Retu
         <div className="sh-card sh-card--gold sh-card--wide"><span className="sh-sheen" aria-hidden="true" />
           <div className="sh-sponsor__card"><span className="sh-h3">{when} · presented by {s?.sponsor ? s.sponsor.name : name.trim() || "[your name]"}</span><span className="sh-mono">champion&rsquo;s prize 40 XP + {s?.sponsor ? fmt(near(s.sponsor.amount) * 0.95) : fmt((Number(amount) || SPONSOR_MIN_NEAR) * 0.95)} NEAR</span></div>
         </div>
-        <p className="sh-small">95% goes to the champion, the winner of that week&rsquo;s resolved Kibble Odds market, and 5% to Kibble. You get your name on the bracket, never a say in it. Unpaid a week after that Sunday, the contract lets you reclaim it; no button yet.</p>
+        <p className="sh-small">95% goes to the champion, the winner of that week&rsquo;s resolved Kibble Odds market, and 5% to Kibble. You get your name on the bracket, never a say in it. Unpaid a week after that Sunday, the contract lets you reclaim it.</p>
       </div>
       <div className="sh-panel">
         {s?.sponsor ? (

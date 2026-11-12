@@ -51,7 +51,7 @@ bytes against the contract's vectors, the prompt hash, a rule-5 duel run end to 
 near contract deploy arena.kibble.near use-file "target/near/kibble_arena/kibble_arena.wasm" without-init-call network-config mainnet sign-with-keychain send
 ```
 
-2. Claude merges `arena-moods` to main (the app for rule 5) and records the release in both releases.json.
+2. `arena-moods` is merged to main (the app for rule 5) and records the release in both releases.json.
 
 3. Register the three answer keys with moods. Each replaces the key now waiting for its role and waits a
    day again:

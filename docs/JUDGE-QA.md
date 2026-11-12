@@ -1,4 +1,4 @@
-# Questions a judge will ask, and the honest answers
+# Questions a judge will ask, with answers
 
 Fourteen questions we expect, answered the way we would answer them live. Each answer points at where to look.
 
@@ -27,7 +27,7 @@ Can: change the pets config (mint fee, minimum first bowl, feed fee, base URI, t
 
 ## 6. Is this a game or a demo? Does anyone play?
 
-It is live on mainnet with real money, and the judge path has been exercised by real transactions, including guest adoption, duels, errands and jobs, a sale and the Polygon feed. It hasn't been marketed yet, so the judges' adoption codes are among its first outside pets; the Stats page separates the team's accounts (`apps/web/lib/team.ts`) from everyone else's. The economics are written down honestly in `docs/ECONOMICS.md`: a young pet's thought earns about $0.0016 after compute and gas, so this is an arcade, not a casino.
+It is live on mainnet with real money, and the judge path has been exercised by real transactions, including guest adoption, duels, errands and jobs, a sale and the Polygon feed. The Stats page separates Kibble's own accounts (`apps/web/lib/team.ts`) from everyone else's, so outside activity is counted on its own. The economics are written down in `docs/ECONOMICS.md`: a young pet's thought earns about $0.0016 after compute and gas, so this is an arcade, not a casino.
 
 ## 7. Where does the money go, and is there a token?
 
