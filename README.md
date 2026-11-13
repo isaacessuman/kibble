@@ -4,7 +4,7 @@
 
 **A digital pet that is alive because it pays its own bills.**
 
-<!-- verify:start -->**172/172 live checks pass** against NEAR mainnet: `pnpm verify` on 2026-11-11, no keys needed (code hashes, money held vs owed, every signed verdict, drawn riddle and judged duel, and the lottery).<!-- verify:end -->
+<!-- verify:start -->**185/185 live checks pass** against NEAR mainnet: `pnpm verify` on 2026-11-13, no keys needed (code hashes, money held vs owed, every signed verdict, drawn riddle and judged duel, and the lottery).<!-- verify:end -->
 
 ## Check it in two minutes
 
@@ -43,7 +43,7 @@ NEP-171 pets that think in Private TEE enclaves on NEAR AI Cloud, eat through NE
 - Tracks: Games With Real Economies (`games`) · NFTs That Do Something (`nfts`) · Privacy & Private AI (`privacy`) · Agent Economy (`agents`) · AI Security & Defense (`security`) · Unstoppable DeFi (`defi`). What each one means here, and where to check it, is in [Tracks](#tracks-and-where-to-check-each).
 - Built with: NEAR AI Cloud (private TEE inference) · NEAR Intents (1-Click) · Chain Signatures · [RHEA Finance](https://rhea.finance) on NEAR (rNEAR liquid staking, cross-chain swap). Each is in [Tracks](#tracks-and-where-to-check-each).
 - Easy to miss: Kibble Town in 3D (with go-karts and the Kibble Grand Prix), Rob Pudding, the Telegram Mini App, daily letters and alerts, Telegram Stars, a pet on NEAR Agent Market, other NEAR NFTs visiting the town, the hire API, the MCP server, voice, your pet in your room in AR, and more, each with where to try it and its code: [Everything else that is built](#everything-else-that-is-built-easy-to-miss).
-<!-- submission day: the demo video and X post links go on this line -->
+- Demo: the film and thread on X, https://x.com/playkibble/status/2121069494290481353 (the full film also plays on [playkibble.com](https://playkibble.com))
 
 All of it was built in the hackathon window, from 21 October (the hackathon was announced on 19 October; rules Q-001). The pets, the arena and the play features came first; then Kibble Odds (markets, the backer pool, signed verdicts), duels judged by a panel of enclave models with sudden death, the Sunday tournament played and committed on chain, and back-to-back seasons; then the pet market (31 Oct), duels where each pet answers in its own personality and in a mood the draw gives it (3 Nov), and the weekly lottery (4 Nov), followed the same day by a forensic scan's contract fixes (the lottery's pick moved to its own receipt, gas floors on every riddle draw, paid adoptions no longer locked as sponsored); the estimate round that breaks three tied rounds (rule 7, 7 Nov) and that day's scan fixes; then sealed chats, NVIDIA's signed GPU verdict and Rob Pudding (10 Nov), and Kibble Town in 3D with go-karts and the Kibble Grand Prix (10–11 Nov). The git history is the record.
 
@@ -246,7 +246,11 @@ Kibble makes money the way an arcade does: many small coins with a known margin.
 
 **Play as guest** on the adopt page gives you a free single-use code, so most judges won't need these. They are a backup: for when free pets have run out, or one connection has used its five free codes for the day. Each code below adopts one pet; open its link, or choose **Play as guest — a real pet on NEAR · free · no wallet needed** on the adopt page and type it. AI judges can pass one to `kibble_adopt` in kibble-mcp, or set `KIBBLE_ADOPT_CODE`.
 
-<!-- submission day: the five backup codes go here -->
+- [`KIBBLE-BGPM-WFWC`](https://playkibble.com/adopt#code=KIBBLE-BGPM-WFWC)
+- [`KIBBLE-FPTH-UQKC`](https://playkibble.com/adopt#code=KIBBLE-FPTH-UQKC)
+- [`KIBBLE-NN8F-6V25`](https://playkibble.com/adopt#code=KIBBLE-NN8F-6V25)
+- [`KIBBLE-BBKQ-L8DN`](https://playkibble.com/adopt#code=KIBBLE-BBKQ-L8DN)
+- [`KIBBLE-EBF6-6Q4P`](https://playkibble.com/adopt#code=KIBBLE-EBF6-6Q4P)
 
 ## Check it without trusting us (no keys needed)
 
@@ -262,7 +266,7 @@ KIBBLE_ADOPT_CODE=YOURCODE pnpm --filter web test:judge:live   # Playwright walk
 pnpm check:readme              # fails if a test count in this README differs from the code; warns if the verify line above is over a week old
 ```
 
-`pnpm verify` needs Node 22, pnpm 12, `pnpm install` and the public RPC, no keys (five of its checks compare a local contract build, so a fresh clone runs the others; the riddle-pool checks also fetch the published pools from playkibble.com and check them against the roots on chain). The contract tests need a Rust toolchain (`cargo`). To rebuild a contract yourself and match the hash on chain: clone without `--depth 1`, check out the commit named in that contract's `build` field in [docs/releases.json](docs/releases.json), run `cargo near build reproducible-wasm` in its folder (it needs Docker), and compare the wasm's sha256, in base58, with the account's `code_hash`. It prints ✓ or ✗ for each claim: the code on each contract is the release in `docs/releases.json`, every contract holds at least what it owes, every settled riddle market's verdict was signed by the enclave the contract pinned, every riddle drawn on chain came from its committed pool, every judged duel's winner follows from its signed flags, every lottery draw picks the pet its block's seed gives (no week had sold a ticket by 12 Nov, so there was no draw to re-pick yet), and which keys can still upgrade a contract.
+`pnpm verify` needs Node 22, pnpm 12, `pnpm install` and the public RPC, no keys (five of its checks compare a local contract build, so a fresh clone runs the others; the riddle-pool checks also fetch the published pools from playkibble.com and check them against the roots on chain). The contract tests need a Rust toolchain (`cargo`). To rebuild a contract yourself and match the hash on chain: clone without `--depth 1`, check out the commit named in that contract's `build` field in [docs/releases.json](docs/releases.json), run `cargo near build reproducible-wasm` in its folder (it needs Docker), and compare the wasm's sha256, in base58, with the account's `code_hash`. It prints ✓ or ✗ for each claim: the code on each contract is the release in `docs/releases.json`, every contract holds at least what it owes, every settled riddle market's verdict was signed by the enclave the contract pinned, every riddle drawn on chain came from its committed pool, every judged duel's winner follows from its signed flags, every lottery draw picks the pet its block's seed gives (the first tickets were sold in the week that draws on 14 Nov at 19:00 UTC; until then there is no draw to re-pick), and which keys can still upgrade a contract.
 
 ## What is built, what is live, what is not
 
@@ -308,7 +312,7 @@ The full list, row by row, is [docs/TRUST.md](docs/TRUST.md). The headline claim
 | Riddles are drawn from pools committed before the draw, by block randomness | Contract (arena, odds) | `pnpm verify` re-draws every riddle; a duel's [proof page](https://playkibble.com/duel/88/proof) |
 | A duel's winner follows from the signed verdicts | Contract (arena) | `pnpm verify` replays every judged duel; the duel's proof page in your browser |
 | Contracts hold at least what they owe | Contract, and you | `pnpm verify` (balance vs `owed` / `solvency` on each contract) |
-| The lottery draws each pet with the same chance, from a block made after sales closed | Contract (lottery) | `pnpm verify` re-picks each draw from its seed (none drawn by 12 Nov); *Check it yourself on NEAR* on [/odds/lottery](https://playkibble.com/odds/lottery) |
+| The lottery draws each pet with the same chance, from a block made after sales closed | Contract (lottery) | `pnpm verify` re-picks each draw from its seed (the first draw is 14 Nov, 19:00 UTC); *Check it yourself on NEAR* on [/odds/lottery](https://playkibble.com/odds/lottery) |
 | A buyer never reads the seller's chats | Server | `memoryForOwner` in `apps/web/lib/store.ts`; marked **Trusted** in TRUST.md |
 
 ## Hackathon disclosures
