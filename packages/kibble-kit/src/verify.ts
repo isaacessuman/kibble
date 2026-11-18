@@ -108,7 +108,8 @@ export async function verifyReply(c: CloudConfig, opts: { model: string; request
   const ok =
     sig.signature_kind === "gateway"
       ? report.gateway_attestation?.signing_address?.toLowerCase() === addr
-      : (report.model_attestations ?? []).filter((m) => m.signing_address?.toLowerCase() === addr && (m.signing_algo ?? "ecdsa") === "ecdsa").length === 1;
+      : // Since NEAR AI's 13 Nov 2026 update the report lists every replica, and replicas of one model can share a key, so one or more matches is fine.
+        (report.model_attestations ?? []).some((m) => m.signing_address?.toLowerCase() === addr && (m.signing_algo ?? "ecdsa") === "ecdsa");
   if (!ok) return { verified: false, reason: "that address is not in the model's attestation report", recovered, expectedText };
   return { verified: true, recovered, expectedText, signedBy: sig.signature_kind === "gateway" ? "gateway" : "model" };
 }
