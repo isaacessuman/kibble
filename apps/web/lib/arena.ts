@@ -416,7 +416,7 @@ export async function petAnswer(pet: PetView, riddleText: string, whisper?: stri
 }
 
 export async function refereeVerdict(riddle: { text: string; answer: string; accepted: string[] }, a: string, b: string) {
-  const model = "z-ai/glm-5.3-flash";
+  const model = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
   const ask = async (strict: boolean) => {
     const r = await ai().chat.completions.create({
       model,

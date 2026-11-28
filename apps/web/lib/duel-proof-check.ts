@@ -24,7 +24,7 @@ export async function chainView<T>(account: string, method: string, args: Record
 
 const hex = (s: string) => sha256(toBytes(s)).slice(2);
 export const short = (s: string, n = 6) => (s.length > n + 5 ? `${s.slice(0, n)}…${s.slice(-4)}` : s);
-const MODEL: Record<string, string> = { "z-ai/glm-5.3-flash": "GLM-5.3", "Qwen/Qwen3.6-35B-A3B-FP8": "Qwen3.6 35B", "Qwen/Qwen3.8-27B": "Qwen3.8 27B" };
+const MODEL: Record<string, string> = { "z-ai/glm-5.3-flash": "GLM-5.3", "deepseek-ai/DeepSeek-V4.1-Flash-1017": "DeepSeek V4.1 Flash", "Qwen/Qwen3.6-35B-A3B-FP8": "Qwen3.6 35B", "Qwen/Qwen3.8-27B": "Qwen3.8 27B" };
 export const modelName = (m: string) => MODEL[m] ?? m.split("/").pop() ?? m;
 
 export const pinFor = (p: Pins, role: Role): Pin | undefined =>

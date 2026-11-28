@@ -436,7 +436,7 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   };
 }
 
-const LIGHT_MODEL = "z-ai/glm-5.3-flash";
+const LIGHT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 
 /** Pet names that must survive the privacy filter: the town's, and this pet's own. */
 async function townNames(petId: string): Promise<string[]> {

@@ -1035,7 +1035,7 @@ async function tournamentWatch(now: number): Promise<string | null> {
   const run = await getDoc<{ t: { matches: unknown[]; players: unknown[] } }>(`misc-tournament-run-${week}`).catch(() => null);
   const played = run?.t.matches.length ?? 0;
   const total = Math.max(0, (run?.t.players.length ?? 0) - 1);
-  const text = `Sunday tournament ${week} isn't finished ${Math.round((now - start) / 60_000)} minutes after the start: ${run ? `${played} of ${total} matches played` : "it hasn't started"}. Check NEAR AI (credit, the glm enclave) and the town clock log.`;
+  const text = `Sunday tournament ${week} isn't finished ${Math.round((now - start) / 60_000)} minutes after the start: ${run ? `${played} of ${total} matches played` : "it hasn't started"}. Check NEAR AI (credit, the judge enclaves) and the town clock log.`;
   const chat = process.env.STARS_SUPPORT_CHAT;
   if (chat) await sendTelegram(chat, text).catch(() => false);
   return text;

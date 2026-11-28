@@ -21,7 +21,7 @@ import { MATCH_REFEREE_PROMPT, PET_ANSWER_PROMPT, PET_DUEL_PROMPT, PET_MOOD_PROM
    pet-answer model, and a Sunday match is judged the same way by the match referee. The model and the
    prompt hash each market must use are the ones pinned on chain when it opened (`upgrade_10`). */
 
-export const REFEREE_MODEL = "z-ai/glm-5.3-flash";
+export const REFEREE_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 export const MARKET_REFEREE_PROMPT: string = riddles.market_referee_prompt;
 /** What the admin registers on chain with set_referee_key. */
 export const marketRefereePromptSha = () => sha256hex(MARKET_REFEREE_PROMPT);

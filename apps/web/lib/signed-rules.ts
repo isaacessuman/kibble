@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 
 /** The model pets answer market riddles with. The contract checks the model of the enclave registered
     with set_signer_key("pet_answer", …); the app asks whichever model the market's pinned signer names. */
-export const PET_ANSWER_MODEL = "z-ai/glm-5.3-flash"; // the referee's enclave too (Isaac, 26 Oct)
+export const PET_ANSWER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017"; // the referee's enclave too (Isaac, 26 Oct); GLM-5.3 Flash until 28 Nov, when it stopped returning answers
 export const PET_MAX_TOKENS = 120;
 
 /** Signed duels (arena): the enclave each brain size answers with, as registered on chain with
@@ -33,9 +33,9 @@ export const DUEL_SIGNERS = {
   pet_small: { model: "Qwen/Qwen3.8-27B", address: "0x835ab53d20294ef795906dff21ae4c045336aa26" },
   pet_medium: { model: "Qwen/Qwen3.6-35B-A3B-FP8", address: "0xfdbd7952498b333206f360d71d97a1e0961e8ddf" },
   pet_big: { model: "Qwen/Qwen3.6-35B-A3B-FP8", address: "0xfdbd7952498b333206f360d71d97a1e0961e8ddf" },
-  duel_referee: { model: "z-ai/glm-5.3-flash", address: "0x3b753b4406613c5e70ae640508632b600424fa0c" },
+  duel_referee: { model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", address: "0xfe0071895500a9755c18044948ab4f4e1a7f337e" },
   /** the duel judge (30 Oct, lib/duel-rule.ts): the same enclave, its own prompt */
-  duel_judge: { model: "z-ai/glm-5.3-flash", address: "0x3b753b4406613c5e70ae640508632b600424fa0c" },
+  duel_judge: { model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", address: "0xfe0071895500a9755c18044948ab4f4e1a7f337e" },
   // the judge panel (31 Oct): two more judges on two more models, each signing in its own enclave
   // (the same enclaves the pet tiers use; check the attestation before registering)
   duel_judge_2: { model: "Qwen/Qwen3.6-35B-A3B-FP8", address: "0xfdbd7952498b333206f360d71d97a1e0961e8ddf" },
