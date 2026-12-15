@@ -15,7 +15,8 @@
 //! - **Refunds** (`refund`, 14 Dec): a buyer can hand back their own tickets in the current week for the full
 //!   price until 12 hours before its draw (`REFUND_CUTOFF`). The rollover stays in the pot.
 //! - **Nothing else moves money**: the only ways out are refunds of a buyer's own tickets (`refund`), winners'
-//!   shares (`pay`) and the fees owed (`withdraw_fees`, always to the treasury). The admin can set next weeks' price and the treasury, nothing else.
+//!   shares (`pay`), the fees owed (`withdraw_fees`, always to the treasury) and, from 14 Dec, the admin's
+//!   `sweep_carry`, which sends a rollover to the treasury only while no ticket is sold for a pot holding it. Otherwise the admin can set only next weeks' price, the draw delay and the treasury.
 //!
 //! Audit of 4 Nov, folded in: `draw` refuses less than DRAW_GAS (an attacker attaching just enough gas for
 //! the outcomes he likes could otherwise make the others run out and revert); the pets are read one small
@@ -571,6 +572,39 @@ impl Contract {
         require!(minutes <= MAX_DRAW_DELAY_MIN, "The draw delay is 0 to 1440 minutes");
         self.draw_delay = minutes as u64 * 60 * NS;
         event("draw_delay_set", near_sdk::serde_json::json!({"minutes":minutes}));
+    }
+
+    /// Admin (Isaac, 14 Dec): send the rollover waiting to the treasury, but only while no ticket is sold in
+    /// any week that would take it (every undrawn week up to this one sold none), so no buyer ever paid
+    /// for a pot that included it.
+    #[payable]
+    pub fn sweep_carry(&mut self) -> Promise {
+        near_sdk::assert_one_yocto();
+        self.assert_admin();
+        let amount = self.carry;
+        require!(amount > 0, "There is no rollover to sweep");
+        let now = week_of(env::block_timestamp());
+        require!((self.next_draw..=now).all(|w| self.sold.get(&w).copied().unwrap_or(0) == 0), "Tickets are on sale for a pot that includes the rollover: it can't be swept now");
+        self.carry = 0;
+        self.held -= amount;
+        self.assert_backed(amount);
+        self.set_in_flight(self.in_flight() + amount);
+        event("carry_swept", near_sdk::serde_json::json!({"to":self.treasury,"amount":U128(amount)}));
+        Promise::new(self.treasury.clone())
+            .transfer(NearToken::from_yoctonear(amount))
+            .then(Self::ext(env::current_account_id()).with_static_gas(PAY_CALLBACK_GAS).on_carry_swept(U128(amount)))
+    }
+
+    #[private]
+    pub fn on_carry_swept(&mut self, amount: U128, #[callback_result] r: Result<(), PromiseError>) -> bool {
+        self.set_in_flight(self.in_flight().saturating_sub(amount.0));
+        if r.is_err() {
+            // the transfer bounced: the rollover goes back in the pot
+            self.carry += amount.0;
+            self.held += amount.0;
+            return false;
+        }
+        true
     }
 
     /// Admin: where the fees go.

@@ -523,3 +523,67 @@ fn a_bounced_refund_gives_the_tickets_back() {
     assert_eq!(c.tickets_of(U64(w), acct("alice.near")), vec![("1".to_string(), U64(2))]);
     assert_eq!(c.in_flight(), 0);
 }
+
+/// A week with one ticket on pet 2, drawn on pet 1: 0.9 NEAR rolls over. Returns that week.
+fn rollover(c: &mut Contract) -> WeekId {
+    let w = open(c, MON, 3);
+    buy(c, "alice.near", MON + DAY, "2", 1);
+    draw_at(c, w, 0, seed_for(3, 0));
+    assert_eq!(c.config().carry.0, ONE_NEAR * 9 / 10);
+    w
+}
+
+#[test]
+fn the_admin_can_sweep_a_rollover_nobody_has_bought_into_to_the_treasury() {
+    let mut c = setup();
+    rollover(&mut c);
+    let ts = MON + WEEK + DAY;
+    open(&mut c, ts, 3);
+    testing_env!(ctx("alice.near", ts, 1).build());
+    refused(|| { let _ = c.sweep_carry(); }, "Only the admin");
+    testing_env!(ctx("kibble.near", ts, 0).build());
+    refused(|| { let _ = c.sweep_carry(); }, "exactly 1 yoctoNEAR");
+    let held = c.config().held.0;
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    let _ = c.sweep_carry();
+    assert_eq!(c.config().carry.0, 0);
+    assert_eq!(c.config().held.0, held - ONE_NEAR * 9 / 10);
+    assert_eq!(c.in_flight(), ONE_NEAR * 9 / 10);
+    assert!(get_logs().iter().any(|l| l.contains("carry_swept")));
+    callback(ts, PromiseResult::Successful(vec![]));
+    assert!(c.on_carry_swept(U128(ONE_NEAR * 9 / 10), Ok(())));
+    assert_eq!(c.in_flight(), 0);
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    refused(|| { let _ = c.sweep_carry(); }, "no rollover");
+}
+
+#[test]
+fn a_rollover_with_tickets_on_sale_for_it_cannot_be_swept() {
+    let mut c = setup();
+    rollover(&mut c);
+    let ts = MON + WEEK + DAY;
+    open(&mut c, ts, 3);
+    buy(&mut c, "bob.near", ts, "3", 1);
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    refused(|| { let _ = c.sweep_carry(); }, "Tickets are on sale");
+    // bob refunds: nobody has bought into it any more, so it can go
+    let _ = refund(&mut c, "bob.near", ts, "3", 1);
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    let _ = c.sweep_carry();
+    assert_eq!(c.config().carry.0, 0);
+}
+
+#[test]
+fn a_bounced_sweep_puts_the_rollover_back() {
+    let mut c = setup();
+    rollover(&mut c);
+    let ts = MON + WEEK + DAY;
+    let held = c.config().held.0;
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    let _ = c.sweep_carry();
+    callback(ts, PromiseResult::Failed);
+    assert!(!c.on_carry_swept(U128(ONE_NEAR * 9 / 10), Err(PromiseError::Failed)));
+    assert_eq!(c.config().carry.0, ONE_NEAR * 9 / 10);
+    assert_eq!(c.config().held.0, held);
+    assert_eq!(c.in_flight(), 0);
+}
