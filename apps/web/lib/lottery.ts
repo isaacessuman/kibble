@@ -18,7 +18,7 @@ export type Drawn = {
   fee: string; carry_in: string; prize: string; share: string; carry_out: string;
 };
 export type LotteryWeek = {
-  week: string; opens_at: string; closes_at: string; draw_at: string; price: string; opening: boolean; sales: string; tickets: string;
+  week: string; opens_at: string; closes_at: string; draw_at: string; /** from the 14 Dec contract on: tickets can be refunded until this time */ refund_until?: string; price: string; opening: boolean; sales: string; tickets: string;
   entrants: Array<[string, string]>; pot: string; drawn: Drawn | null;
 };
 export type LotteryConfig = {

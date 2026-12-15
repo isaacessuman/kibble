@@ -170,6 +170,20 @@ function Buy({ week, pets, pick, onPick, open, opening = false, contract, wallet
   const cost = price * BigInt(n);
   // the pot after this buy (90% of the new tickets goes in), split over the pet's tickets with these
   const est = ((pot + (cost * 9n) / 10n) / (on + BigInt(n))) * BigInt(n);
+  // refunds: only once the contract has them (its week view then gives `refund_until`), and until that time
+  const refundUntil = week.refund_until ? Number(BigInt(week.refund_until) / 1_000_000n) : 0;
+  const canRefund = refundUntil > 0 && Date.now() < refundUntil && !week.drawn;
+  const refundBy = refundUntil ? new Date(refundUntil).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const refund = async (id: string, count: number) => {
+    setBusy(true); setMsg(null);
+    try {
+      await wallet.call(contract, "refund", { pet_id: id, count }, "0", "30000000000000");
+      setMsg({ tone: "ok", text: `Refunded ${count} ticket${count === 1 ? "" : "s"} on ${pets[id]?.name ?? `pet #${id}`}: ${near(price * BigInt(count))} NEAR is on its way back to your wallet.` });
+      await refresh();
+    } catch (e) {
+      setMsg({ tone: "bad", text: describeTxError(e) });
+    } finally { setBusy(false); }
+  };
   const buy = async () => {
     setBusy(true); setMsg(null);
     try {
@@ -199,11 +213,11 @@ function Buy({ week, pets, pick, onPick, open, opening = false, contract, wallet
       </div>
       <div className="lt-quick" role="group" aria-label="Quick amounts">{[1, 5, 10].map((q) => <button key={q} type="button" aria-pressed={n === q} onClick={() => { setTyped(null); setN(q); }}>{q}</button>)}</div>
       <div className="lt-total"><span>Total</span><b>Pay {near(cost)} NEAR</b></div>
-      <p className="lt-est">{p?.name ?? "This pet"} has the same chance of being drawn as every other pet. If it is, about <b>{near(est)} NEAR</b> back, if nobody else buys on it; more tickets on it share the same pot. If it isn&apos;t, the tickets pay nothing. Tickets can&apos;t be sold back or refunded.</p>
+      <p className="lt-est">{p?.name ?? "This pet"} has the same chance of being drawn as every other pet. If it is, about <b>{near(est)} NEAR</b> back, if nobody else buys on it; more tickets on it share the same pot. If it isn&apos;t, the tickets pay nothing. {week.refund_until ? <>Changed your mind? Refund your tickets for the full price until 12 hours before the draw.</> : <>Tickets can&apos;t be sold back or refunded.</>}</p>
       <button type="button" className="kb-btn kb-btn--primary lt-go" onClick={() => void buy()} disabled={busy || !open}>{opening ? "Tickets sell in a moment" : !open ? "Sales are closed" : busy ? "Confirm in your wallet…" : wallet.account ? `Buy ${n} ticket${n === 1 ? "" : "s"}` : "Connect a wallet to buy"}</button>
       {msg && <p className={msg.tone === "bad" ? "lt-small lt-err" : "lt-small lt-ok"} role="status">{msg.text}</p>}
       <p className="lt-small lt-muted">Paid straight to <a href={`${EX}/address/${contract}`} target="_blank" rel="noreferrer">{contract}</a>, which holds the pot. The pot goes only to winners, or rolls over; the {FEE}% fee goes only to Kibble&apos;s treasury.</p>
-      {mine.length > 0 && <div className="lt-mine"><span className="lt-small lt-muted">Your tickets this week</span>{mine.map(([id, t]) => <span key={id} className="lt-pill">{pets[id]?.name ?? `#${id}`} × {t}</span>)}</div>}
+      {mine.length > 0 && <div className="lt-mine"><span className="lt-small lt-muted">Your tickets this week{canRefund ? ` (refundable until ${refundBy})` : ""}</span>{mine.map(([id, t]) => <span key={id} className="lt-pill">{pets[id]?.name ?? `#${id}`} × {t}{canRefund && <> · <button type="button" className="lt-link" onClick={() => void refund(id, Number(t))} disabled={busy}>refund</button></>}</span>)}</div>}
     </aside>
   );
 }
@@ -353,12 +367,13 @@ function Rules() {
       <ol>
         <li><b>Monday 00:00 UTC</b> the week opens (Kibble&apos;s server opens it within minutes; anyone can): the contract reads every pet from the pets contract and fixes that list and the ticket price on chain.</li>
         <li><b>All week</b> buy tickets on any pet, up to 1,000 at a time and as often as you like. {POT}% of every ticket goes into the pot; {FEE}% is Kibble&apos;s fee.</li>
+        <li><b>Changed your mind?</b> Hand your tickets back for the full price, with no fee, until 12 hours before the draw (Saturday 07:00 UTC with the usual hour&apos;s delay). The rollover from earlier weeks is nobody&apos;s ticket and stays in the pot.</li>
         <li><b>Saturday 18:00 UTC</b> sales close. From the draw time fixed when the week opened (an hour after the close, unless the admin set another delay before the week opened), anyone can ask for the draw, and Kibble&apos;s server does within minutes. The contract picks in a separate step a block later, so the transaction that asked can&apos;t see the pick or undo it: that block&apos;s random seed picks one pet.</li>
         <li><b>The pick is pure chance.</b> Every pet has the same chance, whatever its level and however many tickets it has: lots of tickets on a pet don&apos;t make it likelier to win, they only split its prize more ways.</li>
         <li><b>The drawn pet&apos;s tickets</b> share {POT}% of the week&apos;s sales, plus any rollover, equally per ticket. {FEE}% of every week&apos;s sales is Kibble&apos;s fee, fixed in the contract and taken at every draw. Nobody on the drawn pet: the whole prize rolls into next week&apos;s pot, with no second fee on it (rounding dust rolls over too).</li>
         <li><b>Winners are paid</b> by Kibble&apos;s server within the hour of the draw, straight to their wallets; any winner can also claim from this page sooner.</li>
       </ol>
-      <p className="lt-small lt-muted">What stops rigging: the pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners. The admin can change only the price and the draw delay of weeks not yet open, and where the fee goes; like the other contracts, this one can still be upgraded by its full-access key. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose. 18+, and only where this is legal for you.</p>
+      <p className="lt-small lt-muted">What stops rigging: the pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners, and gives refunds only to a ticket&apos;s own buyer. The admin can change only the price and the draw delay of weeks not yet open, and where the fee goes; like the other contracts, this one can still be upgraded by its full-access key. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose. 18+, and only where this is legal for you.</p>
     </section>
   );
 }

@@ -12,8 +12,10 @@
 //! - **The split**: 10% of the week's sales is Kibble's fee (`FEE_BPS`, fixed in code). The rest, plus any
 //!   rollover, is shared equally per winning ticket (`pay`, sent to each winner; anyone may trigger it). No
 //!   ticket on the drawn pet: the prize rolls into the next week's pot. Rounding dust rolls over too.
-//! - **Nothing else moves money**: the only ways out are winners' shares (`pay`) and the fees owed
-//!   (`withdraw_fees`, always to the treasury). The admin can set next weeks' price and the treasury, nothing else.
+//! - **Refunds** (`refund`, 14 Dec): a buyer can hand back their own tickets in the current week for the full
+//!   price until 12 hours before its draw (`REFUND_CUTOFF`). The rollover stays in the pot.
+//! - **Nothing else moves money**: the only ways out are refunds of a buyer's own tickets (`refund`), winners'
+//!   shares (`pay`) and the fees owed (`withdraw_fees`, always to the treasury). The admin can set next weeks' price and the treasury, nothing else.
 //!
 //! Audit of 4 Nov, folded in: `draw` refuses less than DRAW_GAS (an attacker attaching just enough gas for
 //! the outcomes he likes could otherwise make the others run out and revert); the pets are read one small
@@ -55,6 +57,8 @@ pub const RESERVE: u128 = ONE_NEAR;
 const CALL_BYTES: u128 = 600;
 const MAX_PRICE: u128 = 100 * ONE_NEAR;
 const MAX_PER_BUY: u32 = 1_000;
+/// Tickets can be handed back for their full price until this long before the week's draw (`refund`).
+pub const REFUND_CUTOFF: u64 = 12 * 3_600 * NS;
 /// Pets read per `open_week` call (one `pets_page` call each, never chained), and the most a week enters.
 /// A pets view costs about 1 Tgas per pet: PAGE_GAS gives each page several times that.
 pub const PAGE: u64 = 20;
@@ -170,6 +174,8 @@ pub struct WeekView {
     pub closes_at: U64,
     /// the draw may be called from this time on (the close plus the week's draw delay)
     pub draw_at: U64,
+    /// tickets can be handed back (`refund`) until this time
+    pub refund_until: U64,
     pub price: U128,
     pub opening: bool,
     pub sales: U128,
@@ -366,6 +372,67 @@ impl Contract {
         event("tickets_bought", near_sdk::serde_json::json!({"week":w,"pet":pet_id,"buyer":buyer,"count":count,"paid":U128(cost),"on_pet":U64(on_pet),"pot":U128(pot)}));
         self.weeks.insert(w, week);
         self.assert_backed(0);
+    }
+
+    /// A buyer (Isaac, 14 Dec): hand back `count` of your own tickets on `pet_id` in this week, for the full
+    /// price you paid, until REFUND_CUTOFF before the week's draw. No fee is taken (the fee is only counted at
+    /// the draw). The rollover is nobody's ticket and stays in the pot.
+    pub fn refund(&mut self, pet_id: PetId, count: u32) -> Promise {
+        let now = env::block_timestamp();
+        let w = week_of(now);
+        let mut week = self.weeks.get(&w).cloned().unwrap_or_else(|| env::panic_str("No tickets this week"));
+        require!(week.drawn.is_none() && now.saturating_add(REFUND_CUTOFF) < week.draw_at.0, "Refunds close 12 hours before the draw");
+        let buyer = env::predecessor_account_id();
+        let key = (w, pet_id.clone(), buyer.clone());
+        let had = self.tickets.get(&key).copied().unwrap_or(0);
+        require!(count >= 1 && count as u64 <= had, "You don't hold that many tickets on that pet this week");
+        let amount = week.price.0 * count as u128;
+        let left = had - count as u64;
+        if left == 0 {
+            // the buyer's place in `buyers` stays (an index can't close a gap); `buyers` shows it with 0
+            self.tickets.remove(&key);
+        } else {
+            self.tickets.insert(key, left);
+        }
+        let pk = (w, pet_id.clone());
+        let on_pet = self.pet_tickets.get(&pk).copied().unwrap_or(0) - count as u64;
+        self.pet_tickets.insert(pk, on_pet);
+        week.sales = U128(week.sales.0 - amount);
+        week.tickets = U64(week.tickets.0 - count as u64);
+        self.sold.insert(w, week.tickets.0);
+        self.held -= amount;
+        self.undrawn_sales -= amount;
+        self.weeks.insert(w, week);
+        self.assert_backed(amount);
+        // in flight until `on_refunded` knows it landed, so fees can't take a bounced refund in between
+        self.set_in_flight(self.in_flight() + amount);
+        event("tickets_refunded", near_sdk::serde_json::json!({"week":w,"pet":pet_id,"buyer":buyer,"count":count,"refund":U128(amount),"on_pet":U64(on_pet)}));
+        Promise::new(buyer.clone())
+            .transfer(NearToken::from_yoctonear(amount))
+            .then(Self::ext(env::current_account_id()).with_static_gas(PAY_CALLBACK_GAS).on_refunded(w, pet_id, buyer, count, U128(amount)))
+    }
+
+    #[private]
+    pub fn on_refunded(&mut self, w: WeekId, pet_id: PetId, buyer: AccountId, count: u32, amount: U128, #[callback_result] r: Result<(), PromiseError>) -> bool {
+        self.set_in_flight(self.in_flight().saturating_sub(amount.0));
+        if r.is_ok() {
+            return true;
+        }
+        // the transfer bounced (the account is gone?): the tickets come back, as they were
+        let key = (w, pet_id.clone(), buyer.clone());
+        self.tickets.insert(key.clone(), self.tickets.get(&key).copied().unwrap_or(0) + count as u64);
+        let pk = (w, pet_id.clone());
+        self.pet_tickets.insert(pk.clone(), self.pet_tickets.get(&pk).copied().unwrap_or(0) + count as u64);
+        if let Some(mut week) = self.weeks.get(&w).cloned() {
+            week.sales = U128(week.sales.0 + amount.0);
+            week.tickets = U64(week.tickets.0 + count as u64);
+            self.sold.insert(w, week.tickets.0);
+            self.weeks.insert(w, week);
+        }
+        self.held += amount.0;
+        self.undrawn_sales += amount.0;
+        log!("refunding {} for week {} failed; the tickets are back", buyer, w);
+        false
     }
 
     /// Anyone, in any block after week `w`'s sales close: ask for its draw. The pet is picked in
@@ -582,7 +649,7 @@ impl Contract {
             // before the draw: the rollover waiting is this week's when no week before it is still to draw
             None => net + if self.takes_carry(w) { self.carry } else { 0 },
         };
-        Some(WeekView { week, opens_at: U64(week_start(w)), closes_at: U64(sales_close(w)), draw_at: wk.draw_at, price: wk.price, opening: wk.opening, sales: wk.sales, tickets: wk.tickets, entrants, pot: U128(pot), drawn: wk.drawn.clone() })
+        Some(WeekView { week, opens_at: U64(week_start(w)), closes_at: U64(sales_close(w)), draw_at: wk.draw_at, refund_until: U64(wk.draw_at.0.saturating_sub(REFUND_CUTOFF)), price: wk.price, opening: wk.opening, sales: wk.sales, tickets: wk.tickets, entrants, pot: U128(pot), drawn: wk.drawn.clone() })
     }
 
     /// An account's tickets in week `w`, per pet it holds any on.

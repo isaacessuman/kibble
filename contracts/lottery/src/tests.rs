@@ -442,3 +442,84 @@ fn a_share_in_flight_is_not_spare_for_fees() {
     assert!(c.on_paid(w, acct("a.near"), U128(45 * ONE_NEAR / 10), Ok(())));
     assert_eq!(c.config().held.0, 0);
 }
+
+fn refund(c: &mut Contract, who: &str, ts: u64, pet: &str, count: u32) -> Promise {
+    testing_env!(ctx(who, ts, 0).build());
+    c.refund(pet.into(), count)
+}
+
+#[test]
+fn a_buyer_can_hand_back_tickets_for_the_full_price_until_twelve_hours_before_the_draw() {
+    let mut c = setup();
+    let w = open(&mut c, MON, 3);
+    buy(&mut c, "alice.near", MON + DAY, "1", 3);
+    buy(&mut c, "bob.near", MON + DAY, "2", 1);
+    let held = c.config().held.0;
+    let _ = refund(&mut c, "alice.near", MON + 2 * DAY, "1", 2);
+    assert_eq!(c.config().held.0, held - 2 * ONE_NEAR);
+    let v = c.week(U64(w)).unwrap();
+    assert_eq!(v.tickets.0, 2);
+    assert_eq!(v.sales.0, 2 * ONE_NEAR);
+    assert_eq!(v.entrants[0].1 .0, 1);
+    assert_eq!(c.tickets_of(U64(w), acct("alice.near")), vec![("1".to_string(), U64(1))]);
+    assert!(get_logs().iter().any(|l| l.contains("tickets_refunded")));
+    // the last one too: the record goes, the buyer's place shows 0
+    let _ = refund(&mut c, "alice.near", MON + 2 * DAY, "1", 1);
+    assert!(c.tickets_of(U64(w), acct("alice.near")).is_empty());
+    assert_eq!(c.buyers(U64(w), "1".into(), 0, 10), vec![(acct("alice.near"), U64(0))]);
+    // the deadline: 12 hours before the draw (an hour after Saturday's close)
+    let until = c.week(U64(w)).unwrap().refund_until.0;
+    assert_eq!(until, sales_close(w) + 3_600 * NS - REFUND_CUTOFF);
+    refused(|| { let _ = refund(&mut c, "bob.near", until, "2", 1); }, "Refunds close 12 hours before the draw");
+    let _ = refund(&mut c, "bob.near", until - 1, "2", 1);
+}
+
+#[test]
+fn only_your_own_tickets_and_no_more_than_you_hold() {
+    let mut c = setup();
+    open(&mut c, MON, 3);
+    buy(&mut c, "alice.near", MON + DAY, "1", 2);
+    refused(|| { let _ = refund(&mut c, "bob.near", MON + DAY, "1", 1); }, "You don't hold that many");
+    refused(|| { let _ = refund(&mut c, "alice.near", MON + DAY, "1", 3); }, "You don't hold that many");
+    refused(|| { let _ = refund(&mut c, "alice.near", MON + DAY, "2", 1); }, "You don't hold that many");
+    refused(|| { let _ = refund(&mut c, "alice.near", MON + DAY, "1", 0); }, "You don't hold that many");
+}
+
+#[test]
+fn a_refunded_ticket_cannot_win_and_the_rollover_stays_in_the_pot() {
+    let mut c = setup();
+    let w = open(&mut c, MON, 3);
+    buy(&mut c, "alice.near", MON + DAY, "1", 1);
+    buy(&mut c, "bob.near", MON + DAY, "2", 1);
+    let _ = refund(&mut c, "alice.near", MON + DAY, "1", 1);
+    let d = draw_at(&mut c, w, 0, seed_for(3, 0));
+    assert_eq!(d.pet, "1");
+    assert_eq!(d.winning_tickets.0, 0);
+    // the fee is on bob's ticket only: the refunded one paid none
+    assert_eq!(d.fee.0, ONE_NEAR / 10);
+    refused(|| { testing_env!(ctx("alice.near", sales_close(w) + 2 * 3_600 * NS, 0).block_height(u64::MAX).build()); let _ = c.claim(U64(w)); }, "No winning tickets");
+    // a rollover from an earlier week can't be refunded by anyone: it's in no one's tickets
+    let mut c = setup();
+    let w = open(&mut c, MON, 3);
+    buy(&mut c, "alice.near", MON + DAY, "1", 1);
+    draw_at(&mut c, w, 0, seed_for(3, 1));
+    assert_eq!(c.config().carry.0, ONE_NEAR * 9 / 10);
+    let next = open(&mut c, MON + WEEK, 3);
+    refused(|| { let _ = refund(&mut c, "alice.near", MON + WEEK + DAY, "1", 1); }, "You don't hold that many");
+    assert_eq!(c.week(U64(next)).unwrap().pot.0, ONE_NEAR * 9 / 10);
+}
+
+#[test]
+fn a_bounced_refund_gives_the_tickets_back() {
+    let mut c = setup();
+    let w = open(&mut c, MON, 3);
+    buy(&mut c, "alice.near", MON + DAY, "1", 2);
+    let held = c.config().held.0;
+    let _ = refund(&mut c, "alice.near", MON + DAY, "1", 2);
+    callback(MON + DAY, PromiseResult::Failed);
+    assert!(!c.on_refunded(w, "1".into(), acct("alice.near"), 2, U128(2 * ONE_NEAR), Err(PromiseError::Failed)));
+    assert_eq!(c.config().held.0, held);
+    assert_eq!(c.week(U64(w)).unwrap().tickets.0, 2);
+    assert_eq!(c.tickets_of(U64(w), acct("alice.near")), vec![("1".to_string(), U64(2))]);
+    assert_eq!(c.in_flight(), 0);
+}
