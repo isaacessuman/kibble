@@ -20,8 +20,8 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 96dc74eeb49e8871686a135471da477deec236e7"
   },
   "lottery.kibble.near": {
-    "release": "lottery v2: the pet is picked in its own receipt (draw asks, finish_draw picks with that later block's randomness), so no transaction can batch a draw with a claim that reverts losing picks; pay refuses in the draw's own block; a share in flight is not spare for fees (4 Nov 2026 forensic scan; deploy tx 6ZV1cUahqcFFjdyVGamzMMDC1fMs6oRaqWjZKtvc1ftQ), reproducible build",
-    "code_hash": "3wkih2Yeno4BJ2nUtqFJ8FzmHo99K9k1StpfFyNe6d8Y",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6f785320333fffd619722f0c994b823267b8f4e1"
+    "release": "lottery v3: refunds (a buyer hands back their own tickets for the full price until 12 hours before the draw) and sweep_carry (the admin sends a rollover nobody has bought into to the treasury); 14 Dec 2026, deploy tx 3RDsvnKyCP1NupT54iAcVxr5BC8VgBSZGvwK6eC9rqRd, reproducible build",
+    "code_hash": "5PUhGg6ayv22xb12GbdMuaaA36QtM93zLAgLCTu37tH2",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 727ec8dc64263766cc6ef4fed9b25c2fd5009bd6"
   }
 }
